@@ -46,6 +46,17 @@ class FixtureTests(unittest.TestCase):
         import io
         self.assertEqual(diff.request(io.BytesIO(b'\r\n*1\r\n$4\r\nPING\r\n')), [b'PING'])
 
+    def test_signal_failure_requires_named_exact_expectation(self):
+        spec = importlib.util.spec_from_file_location('failures', pathlib.Path(__file__).resolve().parents[1] / 'tools/process-failures.py')
+        failures = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(failures)
+        import signal
+        expected = (b'', b'', -signal.SIGSEGV, False)
+        self.assertTrue(failures.exact_known_failure(expected))
+        self.assertFalse(failures.exact_known_failure((b'', b'', -signal.SIGABRT, False)))
+        self.assertFalse(failures.exact_known_failure((b'', b'', -signal.SIGSEGV, True)))
+        self.assertFalse(failures.exact_known_failure((b'noise', b'', -signal.SIGSEGV, False)))
+
     def test_hello_bulk_key(self):
         fixture = diff.Fixture(b'+OK\r\n')
         try:

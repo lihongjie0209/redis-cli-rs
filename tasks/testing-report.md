@@ -328,3 +328,24 @@ protocol agent's independent coverage; no duplicate work here.
 Post-main sync checks: cargo fmt --check, cargo test --locked (87lib+7main=94),
 cargo clippy all-targets/all-features/locked/-D warnings pass; Python9 harness
 unit tests pass. Reported evidence remains partial, full parity unaccepted.
+
+### Pubsub and reconnect fixes independently validated
+
+Immutable snapshot original terminal24/24 ok/exit0 in5.927s:
+artifacts/upstream-terminal-session-ready/run-7zthzom0. Separate nonTTY subscribed
+1/1 ok/exit0 in2.172s: artifacts/upstream-nontty-pubsub-ready/run-mcc_qksz. Both
+original subscription indicator and negotiated RESP3 restoration failures are
+resolved in rerun cases. Stable TTY/stdin/URI native group18/18 passes too:
+artifacts/upstream-remaining-stable-candidate/run-695dde3d (reference18/18).
+Parent informed before report commit. These are recorded-build partial results,
+not yet a full same-build original suite pass.
+
+Added tools/process-failures.py for the pinned UNKNOWN-space --test_hint NULL
+SIGSEGV case, separate from healthy reply fixtures. Exact expected stdout empty,
+stderr empty, status-SIGSEGV, no timeout passes reference and candidate with
+immutable snapshots; artifacts/process-failures/summary.json. Core dumps disabled
+in owned subprocesses only. Added failing-then-passing harness unit regression
+requiring the named exact signal result and rejecting SIGABRT/noise/timeouts.
+Ten harness tests pass. This does not relax ordinary fixture health assertions.
+Replica-ready original disk/diskless single scenario launched; key18 candidate
+and full cluster20 still await integration.

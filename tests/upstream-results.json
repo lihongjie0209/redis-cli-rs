@@ -1402,5 +1402,371 @@
         "outcome": "ok"
       }
     ]
+  },
+  {
+    "label": "remaining-stable-reference",
+    "role": "reference",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-remaining-stable-reference/run-gb0s8y3p/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-cli",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-remaining-stable-reference/run-gb0s8y3p/binaries/redis-cli",
+        "sha256": "295ffaf0bcb64dccdd61023f8b9bf7ccbc1efea269e1db61bb12c5d5f62336cb"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-remaining-stable-reference/run-gb0s8y3p/binaries/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/^Non-interactive TTY CLI",
+      "/^DUMP RESTORE",
+      "Options -X with illegal argument",
+      "/^redis-cli -u"
+    ],
+    "partial_selection": true,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 2.233987347019138,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Non-interactive TTY CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Read last argument from pipe",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Read last argument from file",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Escape character in JSON mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Options -X with illegal argument",
+        "outcome": "ok"
+      },
+      {
+        "name": "DUMP RESTORE with -x option",
+        "outcome": "ok"
+      },
+      {
+        "name": "DUMP RESTORE with -X option",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty username falls back to legacy AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with explicit username uses ACL AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u after -a overrides auth without leaking",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u after --user overrides user without leaking",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with explicit empty username clears stale --user",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty userinfo overrides previously set -a",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty userinfo skips AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty password skips AUTH",
+        "outcome": "ok"
+      }
+    ]
+  },
+  {
+    "label": "terminal-session-ready",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-terminal-session-ready/run-7zthzom0/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/target/debug/redis-cli",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-terminal-session-ready/run-7zthzom0/binaries/redis-cli",
+        "sha256": "319bc333f8ac63eec894b897990df2ac7a25dc314a58f2b4469c42bc6ddcfe0c"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-terminal-session-ready/run-7zthzom0/binaries/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/^Interactive CLI"
+    ],
+    "partial_selection": true,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 5.927409441996133,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Interactive CLI: should find first search result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find and use the first search result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should be ok if there is no result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: upon submitting search, (reverse-i-search) prompt should go away",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find second search result if user presses ctrl+r again",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find second search result if user presses ctrl+s",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses ctrl+g",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses up arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses right arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses down arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses left arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist line if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist search result if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist line and move the cursor if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: INFO response should be printed raw",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Parsing quotes",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Subscribed mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: db_num showed in redis-cli after reconnected",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: RESP3 upgrade persists across a forced reconnect",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: explicit HELLO 2 downgrade is not silently reverted by a later reconnect",
+        "outcome": "ok"
+      }
+    ]
+  },
+  {
+    "label": "nontty-pubsub-ready",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-nontty-pubsub-ready/run-mcc_qksz/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/target/debug/redis-cli",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-nontty-pubsub-ready/run-mcc_qksz/binaries/redis-cli",
+        "sha256": "319bc333f8ac63eec894b897990df2ac7a25dc314a58f2b4469c42bc6ddcfe0c"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-nontty-pubsub-ready/run-mcc_qksz/binaries/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/^Interactive non-TTY CLI"
+    ],
+    "partial_selection": true,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 2.1723690970102325,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Interactive non-TTY CLI: Subscribed mode",
+        "outcome": "ok"
+      }
+    ]
+  },
+  {
+    "label": "remaining-stable-candidate",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-remaining-stable-candidate/run-695dde3d/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/target/debug/redis-cli",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-remaining-stable-candidate/run-695dde3d/binaries/redis-cli",
+        "sha256": "7753397e58bb40571053aac0758cfc06af304b7b26b302acffcb4ebc3986bf11"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-remaining-stable-candidate/run-695dde3d/binaries/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/^Non-interactive TTY CLI",
+      "/^DUMP RESTORE",
+      "Options -X with illegal argument",
+      "/^redis-cli -u"
+    ],
+    "partial_selection": true,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 1.9779723719984759,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Non-interactive TTY CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Read last argument from pipe",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Read last argument from file",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Escape character in JSON mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Options -X with illegal argument",
+        "outcome": "ok"
+      },
+      {
+        "name": "DUMP RESTORE with -x option",
+        "outcome": "ok"
+      },
+      {
+        "name": "DUMP RESTORE with -X option",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty username falls back to legacy AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with explicit username uses ACL AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u after -a overrides auth without leaking",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u after --user overrides user without leaking",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with explicit empty username clears stale --user",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty userinfo overrides previously set -a",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty userinfo skips AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty password skips AUTH",
+        "outcome": "ok"
+      }
+    ]
   }
 ]
