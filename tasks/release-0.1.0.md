@@ -11,3 +11,13 @@ Required deliverables:
 - Tag and GitHub release 0.1.0 with downloadable archives, documented supported platforms and accurately scoped compatibility results. Do not describe unvalidated platform behavior or held upstream faults as exact parity.
 
 Current status: compatibility work remains active; no Git remote, workflow or public release has been created. Cargo package version is already 0.1.0; publish=false concerns Cargo registry publication and does not itself prevent GitHub executable releases.
+
+## Initial platform compile check
+
+At source 26c2a2d (production code e30575b), the parent ran offline, locked, default-feature `cargo check` using already installed targets and separate target directories. No target installation, linking, executable launch or platform runtime comparison occurred.
+
+- aarch64-apple-darwin: pass (24.30s).
+- x86_64-unknown-linux-musl: pass (24.47s).
+- x86_64-pc-windows-msvc: failed with E0425 at extra_diagnostics.rs:151, key_analysis.rs:698 and modes.rs:430: libc::usleep is unavailable. terminal.rs:30 also reported an unused import. A scoped portability fix is assigned; this is retained pre-fix evidence, not an accepted Windows build.
+
+Commands used `cargo check --locked --offline --target TARGET --target-dir /tmp/redis-cli-platform-check-TARGET`. TLS cross compilation/linking remains untested. Successful cargo check alone does not prove a downloadable executable or runtime compatibility.
