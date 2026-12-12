@@ -138,6 +138,65 @@ mod transport {
             len: usize,
         ) -> libc::c_int;
     }
+    type BioCallback = unsafe extern "C" fn(
+        *mut openssl_sys::BIO,
+        libc::c_int,
+        *const libc::c_char,
+        libc::c_int,
+        libc::c_long,
+        libc::c_long,
+    ) -> libc::c_long;
+    unsafe extern "C" {
+        fn BIO_set_callback(bio: *mut openssl_sys::BIO, callback: Option<BioCallback>);
+        fn BIO_set_callback_arg(bio: *mut openssl_sys::BIO, arg: *mut libc::c_char);
+        fn BIO_get_callback_arg(bio: *const openssl_sys::BIO) -> *mut libc::c_char;
+    }
+    // The legacy callback preserves the raw read count (-1 versus 0), unlike
+    // the newer callback's boolean result. No private openssl crate layout is
+    // accessed: callback_arg holds only an encoded EOF bit, never a pointer
+    // that is dereferenced or freed. Its data slot remains owned by SslStream.
+    unsafe extern "C" fn socket_eof_callback(
+        bio: *mut openssl_sys::BIO,
+        operation: libc::c_int,
+        _data: *const libc::c_char,
+        argument: libc::c_int,
+        _number: libc::c_long,
+        result: libc::c_long,
+    ) -> libc::c_long {
+        const RETURN: libc::c_int = 0x80;
+        const READ: libc::c_int = 2;
+        const CTRL: libc::c_int = 6;
+        if operation & RETURN == 0 {
+            return 1;
+        }
+        if operation == READ | RETURN && argument > 0 {
+            let flag = if result == 0 {
+                std::ptr::without_provenance_mut(1)
+            } else {
+                std::ptr::null_mut()
+            };
+            // SAFETY: OpenSSL invokes this callback with its live BIO. The
+            // callback argument is our unused, non-owning integer state slot.
+            unsafe {
+                BIO_set_callback_arg(bio, flag);
+            }
+        }
+        if operation == CTRL | RETURN && argument == openssl_sys::BIO_CTRL_EOF {
+            // SAFETY: the live BIO's callback argument was initialized below.
+            return i64::from(unsafe { BIO_get_callback_arg(bio) }.addr() == 1) as libc::c_long;
+        }
+        result
+    }
+    pub(super) fn install_socket_eof<S>(stream: &SslStream<S>) {
+        // SAFETY: SslStream owns the BIO and installs no callback of its own.
+        // rBIO and wBIO are the same custom BIO; SSL frees it with the stream.
+        unsafe {
+            let bio = openssl_sys::SSL_get_rbio(stream.ssl().as_ptr());
+            BIO_set_callback_arg(bio, std::ptr::null_mut());
+            BIO_set_callback(bio, Some(socket_eof_callback));
+        }
+    }
+
     fn tls_error(message: &str) -> io::Error {
         io::Error::other(format!("TLS: {message}"))
     }
@@ -300,6 +359,7 @@ mod transport {
         }
         let mut stream =
             SslStream::new(ssl, stream).map_err(|_| tls_error("Failed to create SSL object"))?;
+        install_socket_eof(&stream);
         if let Err(error) = stream.connect() {
             let verified = stream.ssl().verify_result();
             if let Some(identity) = identity
@@ -331,6 +391,79 @@ pub use transport::connect;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "tls")]
+    #[test]
+    fn custom_bio_reports_socket_style_eof_after_zero_read() {
+        use foreign_types::ForeignTypeRef;
+        use openssl::ssl::{Ssl, SslContextBuilder, SslMethod, SslStream};
+        let context = SslContextBuilder::new(SslMethod::tls_client())
+            .unwrap()
+            .build();
+        let ssl = Ssl::new(&context).unwrap();
+        let stream = SslStream::new(ssl, std::io::Cursor::new(Vec::<u8>::new())).unwrap();
+        super::transport::install_socket_eof(&stream);
+        // SAFETY: the stream owns this live BIO throughout all calls; output
+        // is a writable byte array. This mirrors a native socket BIO EOF oracle.
+        unsafe {
+            let bio = openssl_sys::SSL_get_rbio(stream.ssl().as_ptr());
+            assert_eq!(
+                openssl_sys::BIO_ctrl(bio, openssl_sys::BIO_CTRL_EOF, 0, std::ptr::null_mut()),
+                0
+            );
+            let mut output = [0u8; 5];
+            assert_eq!(
+                openssl_sys::BIO_read(bio, output.as_mut_ptr().cast(), output.len() as i32),
+                0
+            );
+            assert_eq!(
+                openssl_sys::BIO_ctrl(bio, openssl_sys::BIO_CTRL_EOF, 0, std::ptr::null_mut()),
+                1
+            );
+        }
+    }
+    #[cfg(feature = "tls")]
+    #[test]
+    fn custom_bio_does_not_treat_read_errors_as_eof() {
+        use foreign_types::ForeignTypeRef;
+        use openssl::ssl::{Ssl, SslContextBuilder, SslMethod, SslStream};
+        struct FailedRead(std::io::ErrorKind);
+        impl std::io::Read for FailedRead {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(self.0.into())
+            }
+        }
+        impl std::io::Write for FailedRead {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        for kind in [
+            std::io::ErrorKind::ConnectionReset,
+            std::io::ErrorKind::WouldBlock,
+        ] {
+            let context = SslContextBuilder::new(SslMethod::tls_client())
+                .unwrap()
+                .build();
+            let stream = SslStream::new(Ssl::new(&context).unwrap(), FailedRead(kind)).unwrap();
+            super::transport::install_socket_eof(&stream);
+            // SAFETY: the live stream owns this BIO and output is writable.
+            unsafe {
+                let bio = openssl_sys::SSL_get_rbio(stream.ssl().as_ptr());
+                let mut output = [0u8; 5];
+                assert_eq!(
+                    openssl_sys::BIO_read(bio, output.as_mut_ptr().cast(), output.len() as i32),
+                    -1
+                );
+                assert_eq!(
+                    openssl_sys::BIO_ctrl(bio, openssl_sys::BIO_CTRL_EOF, 0, std::ptr::null_mut()),
+                    0
+                );
+            }
+        }
+    }
     #[test]
     fn peer_list_validation_preserves_spaces_and_ip_exclusivity() {
         assert_eq!(validate_names(b" bad.invalid  localhost "), Ok(0));
