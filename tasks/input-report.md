@@ -1047,3 +1047,48 @@ Immediate .brew entries receive metadata only, bounded1000 entries; receipt fiel
 Notice inventory stays inside selected keg, max4 relative leaf components/10000 total entries, named license/licence/copying/copyright/notice; no payload copies. Symlinks/depth limits/nonpublic names explicit skips; no global scan or physical roots in JSON. Missing/unparsed inputs remain available to parent for later full-text/source-stage review. No actual native provider/source/license/architecture/linkage acceptance claimed; parent wires metadata-only GitHub jobs after review. Full notice staging/carrier/schema work remains outside scope.
 
 Verification: python3 -m unittest discover -s tests -p test_macos_openssl_provider.py -v: 7/7 PASS; python3 -m py_compile tools/macos-openssl-provider.py tests/test_macos_openssl_provider.py PASS. Synthetic tests exercise FF/NUL notice hashing without payload export, deterministic serialization, changed contents, empty/missing/invalid inputs, archive-format distinction, selected opt-link vs forbidden child links, traversal rejection, bounded depth/unknown-file exclusion, private receipt path exclusion, native platform/arch gate and exclusive output. No Cargo/CC/CLI/Brew/remote action. Commit tool/tests/report atomically, then wait for parent review.
+
+## Actual selected Mac provider metadata acceptance, run48997225906
+
+Read exact737e11bc6f94d296bd0c0b4d50520b86c1333d05 workflow BEFORE downloads: manual-only twoMac jobs, read-only permissions, frozen tool/tests at ba03de6640fe764e55049d08b8fcda99c24484c9, explicit brew --prefix openssl@3 local query/no auto-update, no install/fetch/Cargo/CC; exact10 metadata/guard export allowlist. API confirms workflow_dispatch/success/attempt1 at that SHA. No workflow writes or new native queries here.
+
+Downloaded ONLY metadata artifact wrappers: ARM16627010447 36027B SHA2567593677ca51aa6732b5e32820f4fd195c337dbbd33675971f2d70a55f2cf1b60; Intel16625972767 36263B SHA256d577e921d40604c53d9b04ab535c0ea97cfa7641a5823ff1dbcc58e96b7138ec. Both match GitHub digest. ZIP lists checked BEFORE extraction: exactly10 unique regular expected names, no symlinks/traversal/executable/archive/license/source payload members. All9 payload checksums per lane verified; tool/test pins independently match git737. Ignored receipt root artifacts/macos-provider-48997225906; verified-summary.json SHA2563ef45695c9403d088830a2c11159b44318ef7f50eeeb6cff12d11f1178c83a75.
+
+
+ARM: Darwin/arm64; metadata SHA256 b4e74e3832a9f09223389020739243401bee7ff4cd121e1cc0f136eb0934eacb.
+
+- include/openssl/opensslv.h: 3451B SHA256 d63e0e328616e5c799426073a7ff1bba3bd4d8bf26066760e50caf1f05af9802 (present).
+
+- lib/libssl.a: 1471736B SHA256 e7bcf1110a49e1e4f2ce2202e1180cb58f12c723aad0ac9917ce620a9595e84d (present).
+
+- lib/libcrypto.a: 8350096B SHA256 d0f236d6b94afd2e48069afa7ff3cc1d59308f1c2c603d4f05f592d1138bb84f (present).
+
+- INSTALL_RECEIPT.json: 1670B SHA256 20abcd12668f09f4ca46c51c397ece8a5423bef77c057c1f3206d5b8157b04c7 (present).
+
+- .brew/openssl@3.rb: 6373B SHA256 d4a2fdd45b8280f206edcb948fda3333f874c801d6e11900085f08170cf541bd (present).
+
+- LICENSE.txt: 10175B SHA256 7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a (present).
+
+Receipt whitelist: {"fields": {"built_as_bottle": true, "poured_from_bottle": true, "tap": "homebrew/core"}, "status": "parsed-whitelist"}. Skips 5618 (bounded relative paths only; symlink/depth records).
+
+
+INTEL: Darwin/x86_64; metadata SHA256 cd8265b276e10f19651898acb63b18fafe3b8db14f5210d130c204befd10a606.
+
+- include/openssl/opensslv.h: 3447B SHA256 167504e0f44d44119f977e0a255a78f98bbb911ffc7c3b1b5a963e45ecc767c6 (present).
+
+- lib/libssl.a: 1431512B SHA256 aa542ff72245c61b2e16d3e369caed549cf4e0f6d139dfdb5e90267759bb852a (present).
+
+- lib/libcrypto.a: 8788224B SHA256 71f4297ec46ebb05962f1d58d616d80812d26103dd249c7b9a457b928ff62987 (present).
+
+- INSTALL_RECEIPT.json: 1718B SHA256 4b7efb2991acc3afc6e6f82f6b08aae969365d7c5dbe1c1f327ebd4f30bc193d (present).
+
+- .brew/openssl@3.rb: 7448B SHA256 13af3e16a684c6803130942005a92e728303cad6d3e121dd61beb24566b802e8 (present).
+
+- LICENSE.txt: 10175B SHA256 7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a (present).
+
+Receipt whitelist: {"fields": {"built_as_bottle": true, "poured_from_bottle": true, "tap": "homebrew/core", "tap_git_head": "9e0071fca71f307d466b49e932a3a418931b1543"}, "status": "parsed-whitelist"}. Skips 5656 (bounded relative paths only; symlink/depth records).
+
+
+Actual header versions DIFFER: ARM OpenSSL3.5.10 1Dec2026, Intel OpenSSL3.6.3 9Jun2026. These are current explicitly selected installed kegs, NOT historical CI4/Cargo selection evidence. Both found actual .brew/openssl@3.rb and LICENSE.txt metadata; source/recipe/notice contents NOT downloaded or staged. Shared LICENSE.txt hash is an observed identity, NOT inferred grant or substitution from another provider. Intel receipt tap_git_head is observed whitelist value, NOT a parsed recipe commit; ARM has no exported tap_git_head.
+
+Both lane drivers status0, inventory_completed true/accepted false, empty metadata stdout/stderr and unit stdout. Each native run seven named synthetic guards all PASS (7/7); exact logs retained. Public projection reviewed: logical paths only; no physical prefix, /Users, /private, /opt/homebrew, /usr/local, private receipt source.path, PEM blocks or copied file contents. Every skip path is relative, no .., depth<=4. Architecture not-inspected; source declaration unparsed/no-source-bytes-verified; installed-package-version and recipe-commit unparsed. No actual source URL/SHA inferred from filename/header/tap. No full notice/source bytes, archive payloads or binaries downloaded; no patch/schema proposal or further probes/builds/fetch/staging. Phase1 metadata success ONLY, NOT packaging/release/runtime acceptance. Report commit then wait for parent next scope.
