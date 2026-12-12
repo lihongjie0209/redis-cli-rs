@@ -55,7 +55,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Source-first official reference and unchanged full91
+      - name: Source-first official reference and unchanged full original suite
         id: exercise
         timeout-minutes: 31
         shell: bash
@@ -81,10 +81,11 @@ jobs:
           BASE = '3b7072cdf0ea68c8cb734e228b767e3008daed78'
           TARGET, MACHINE = os.environ['BUILD_TARGET'], os.environ['NATIVE_MACHINE']
           CASES = ['version', 'help', 'ping', 'binary-echo', 'stdin-echo']
-          TOOLS = ['tools/build-reference.py', 'tools/run-upstream-tests.py', 'tools/platform-smoke.py']
+          TOOLS = ['tools/build-reference.py', 'tools/run-upstream-tests.py', 'tools/platform-smoke.py',
+                   'tools/check-macos-cli-result.py', 'data/oracles/macos-cli-case-names.json']
           DEADLINE = time.monotonic() + 1740
           exports = []
-          summary = dict(scope='Official native pinned macOS default CLI/server; smoke5+self and original full91, not full compatibility',
+          summary = dict(scope='Official native pinned macOS default CLI/server; smoke5+self and 91 CLI cases plus guarded Darwin cleanups, not full compatibility',
                          source_healthy=False, source_smoke_healthy=False, candidate_executed=False, accepted=False,
                          source_upstream_counts=None, candidate_upstream_counts=None,
                          nofile_before=os.environ['RCLI_NOFILE_BEFORE'], nofile_after=os.environ['RCLI_NOFILE_AFTER'],
@@ -212,15 +213,20 @@ jobs:
               for leaf in ['result.json', 'stdout.log', 'stderr.log']:
                   exports.append((run / leaf, folder.name + '-' + leaf))
               data = json.loads((run / 'result.json').read_text())
-              require(data['source_commit'] == PIN and data['suite'] == 'integration/redis-cli', 'wrong original source suite')
-              require(data['command'] == [tcl, 'tests/test_helper.tcl', '--single', 'integration/redis-cli', '--clients', '1', '--dont-clean', '--timeout', '300', '--baseport', '22111'], 'original command/selector changed')
-              require(data['binaries']['redis-cli']['sha256'] == cli_hash and data['binaries']['redis-server']['sha256'] == server_hash, 'original Tcl binary pins differ')
-              require(type(data['status']) is int and data['status'] == 0 and data['timed_out'] is False, 'original Tcl source/process unhealthy')
-              require(data['assertions_modified'] is False and data['partial_selection'] is False and data['only'] == [] and data['tls'] is False, 'original suite was modified or selected')
-              require(data['harness_blockers'] == [], 'original harness blocker')
-              counts = {name: data[name] for name in ['original_ok_count', 'original_error_count', 'original_exception_count', 'original_skip_count']}
-              require(all(type(value) is int for value in counts.values()) and list(counts.values()) == [91, 0, 0, 0], 'full91 counts unhealthy')
-              return counts
+              checked_path = REPORTS / (folder.name + '-checked.json')
+              command([sys.executable, 'tools/check-macos-cli-result.py',
+                       '--result', str(run / 'result.json'), '--stdout', str(run / 'stdout.log'),
+                       '--stderr', str(run / 'stderr.log'), '--metadata', str(REPORTS / 'source-metadata.json'),
+                       '--cli-sha256', cli_hash, '--server-sha256', server_hash,
+                       '--project-commit', head, '--target', TARGET,
+                       '--facts', 'data/oracles/macos-cli-case-names.json',
+                       '--require-checker-bindings', '--output', str(checked_path)],
+                      folder.name + '-checker', 30)
+              checked = json.loads(checked_path.read_text())
+              require(checked['accepted'] is True and checked['classification'] == 'macos-complete',
+                      'native original name/cleanup guard failed')
+              return {name: data[name] for name in ['original_ok_count', 'original_error_count',
+                                                   'original_exception_count', 'original_skip_count']}
 
           def collect_failed_reports():
               # Fixed leaf allowlist only; never follow source/ or binaries/.
@@ -269,7 +275,9 @@ jobs:
               require(head == os.environ['GITHUB_SHA'], 'project HEAD mismatch')
               git('merge-base', '--is-ancestor', BASE, head)
               changed = git('diff', '--name-only', '--no-renames', BASE, head).splitlines()
-              require(set(changed) <= {'.github/workflows/ci.yml', 'tasks/protocol-report.md'}, 'unapproved production diff')
+              require(set(changed) <= {'.github/workflows/ci.yml', 'tasks/protocol-report.md',
+                                      'tools/check-macos-cli-result.py', 'tests/test_macos_cli_result.py',
+                                      'data/oracles/macos-cli-case-names.json', 'data/oracles/macos-cli-case-names.README.md'}, 'unapproved production diff')
               require(platform.system() == 'Darwin' and platform.machine() == MACHINE, 'not a native Mac matrix lane')
               require(json.loads((ROOT / 'docs/reference.json').read_text())['commit'] == PIN, 'reference docs pin mismatch')
               clean_checkouts()
@@ -295,6 +303,8 @@ jobs:
               require(len(tcl_version) == 2 and tcl_version[0] == tcl_version[1], 'Tcl capability response invalid')
               metadata['tcl_version'] = tcl_version[0]
               write('source-metadata.json', metadata)
+              command([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests',
+                       '-p', 'test_macos_cli_result.py', '-v'], 'checker-units', 30)
 
               summary['phase'] = 'official-source-build'
               command([sys.executable, 'tools/build-reference.py', '--source', str(UP), '--output', 'artifacts/reference'], 'official-builder', 650)
@@ -308,7 +318,7 @@ jobs:
               command([sys.executable, 'tools/platform-smoke.py', '--candidate', official_cli['path'], '--reference-self', '--artifacts', 'artifacts/source-smoke'], 'source-smoke', 90)
               source_records = smoke(ROOT / 'artifacts/source-smoke', official_cli['sha256'], True)
               summary['source_smoke_healthy'] = True
-              summary['phase'] = 'source-full91'
+              summary['phase'] = 'source-full-original'
               common = ['--source', str(UP), '--server', official_server['path'], '--timeout', '300']
               command([sys.executable, 'tools/run-upstream-tests.py', *common, '--candidate', official_cli['path'], '--artifacts', 'artifacts/source-upstream'], 'source-upstream', 360)
               summary['source_upstream_counts'] = upstream(ROOT / 'artifacts/source-upstream', official_cli['sha256'], official_server['sha256'])
@@ -330,7 +340,7 @@ jobs:
                   for key in ['stdout_hex', 'stderr_hex', 'status', 'wire', 'timeout', 'failure']:
                       require(candidate_records[case, 'first'][key] == source_records[case, 'first'][key], 'candidate differs from valid native source: ' + case + '/' + key)
               summary['candidate_smoke_equal'] = True
-              summary['phase'] = 'candidate-full91'
+              summary['phase'] = 'candidate-full-original'
               command([sys.executable, 'tools/run-upstream-tests.py', *common, '--candidate', candidate['path'], '--artifacts', 'artifacts/candidate-upstream'], 'candidate-upstream', 360)
               summary['candidate_upstream_counts'] = upstream(ROOT / 'artifacts/candidate-upstream', candidate['sha256'], official_server['sha256'])
               clean_checkouts()
