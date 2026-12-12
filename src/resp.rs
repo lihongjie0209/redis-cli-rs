@@ -1,6 +1,19 @@
 //! Binary-safe RESP reader and command encoder.
 use std::io::{self, BufRead, Write};
 
+#[cfg(not(all(windows, target_env = "gnu")))]
+use libc::strtod as reply_strtod;
+
+// MinGW's C99 stdlib.h redirects strtod to this standard runtime function;
+// libc::strtod instead binds the legacy MSVCRT entry point on GNU Windows.
+// This is libmingwex, not a Redis/hiredis parser or subprocess wrapper.
+#[cfg(all(windows, target_env = "gnu"))]
+#[link(name = "mingwex")]
+unsafe extern "C" {
+    #[link_name = "__mingw_strtod"]
+    fn reply_strtod(input: *const libc::c_char, end: *mut *mut libc::c_char) -> libc::c_double;
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
     Simple(Vec<u8>),
@@ -171,7 +184,7 @@ fn read_item<R: BufRead>(r: &mut R) -> io::Result<Item> {
                 terminated.push(0);
                 let mut end = std::ptr::null_mut();
                 // SAFETY: terminated is NUL terminated; end receives a pointer inside it.
-                let value = unsafe { libc::strtod(terminated.as_ptr().cast(), &mut end) };
+                let value = unsafe { reply_strtod(terminated.as_ptr().cast(), &mut end) };
                 if s.is_empty()
                     || !value.is_finite()
                     || end as usize != terminated.as_ptr() as usize + s.len()
@@ -481,6 +494,41 @@ mod parser_parity_regressions {
             read_reply(&mut frame.as_slice()).unwrap_err().to_string(),
             "Double value is too large"
         );
+    }
+    // Provenance: parent Windows standard-C99 MinGW strtod oracle,
+    // artifacts/windows-adapter-root-checks/c99-strtod-oracle.{c,stdout}.
+    // These are RESP frames, not calls to a reference CLI/parser wrapper.
+    #[test]
+    fn c99_hex_double_finite_rounding_and_underflow_preserve_frame_bytes() {
+        for payload in [
+            b"0x1p2".as_slice(),
+            b"0X.8p+1",
+            b"0x1.fffffffffffff7p1023",
+            b"0x1p-99999",
+            b"0x0p99999",
+            b"1.25",
+            b" 0x1p2",
+        ] {
+            let frame = [b",".as_slice(), payload, b"\r\n+NEXT\r\n"].concat();
+            let mut input = frame.as_slice();
+            assert_eq!(
+                read_reply(&mut input).unwrap(),
+                Reply::Double(payload.to_vec())
+            );
+            assert_eq!(
+                read_reply(&mut input).unwrap(),
+                Reply::Simple(b"NEXT".to_vec())
+            );
+        }
+    }
+    #[test]
+    fn c99_hex_double_overflow_and_incomplete_consumption_are_bad_frames() {
+        for payload in [b"0x1.fffffffffffff8p1023".as_slice(), b"0x1p+", b"0x1p2 "] {
+            let frame = [b",".as_slice(), payload, b"\r\n"].concat();
+            let error = read_reply(&mut frame.as_slice()).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(error.to_string(), "Bad double value");
+        }
     }
     #[test]
     fn incomplete_large_headers_are_not_rejected_by_lower_private_caps() {
