@@ -6,7 +6,7 @@ use redis_cli_rs::output::{OutputMode, format_push_reply, try_format_reply};
 use redis_cli_rs::resp::Reply;
 use redis_cli_rs::session::{Session, error_text};
 use redis_cli_rs::terminal::Editor;
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -57,7 +57,9 @@ fn usage_bytes() -> &'static [u8] {
 }
 
 fn run() -> io::Result<u8> {
-    let action = match args::parse(std::env::args_os().skip(1).collect()) {
+    let action = match args::parse_cli(std::env::args_os().skip(1).collect(), |warning| {
+        let _ = io::stderr().write_all(warning);
+    }) {
         Ok(action) => action,
         Err(message) => {
             io::stderr().write_all(&message)?;
@@ -179,7 +181,8 @@ fn run() -> io::Result<u8> {
     }
     if config.stdin_last {
         let mut input = Vec::new();
-        if let Err(error) = io::stdin().read_to_end(&mut input) {
+        let result = redis_cli_rs::input::read_stdin_argument().map(|bytes| input = bytes);
+        if let Err(error) = result {
             writeln!(
                 io::stderr(),
                 "Reading from standard input: {}",
@@ -197,7 +200,8 @@ fn run() -> io::Result<u8> {
             return Ok(1);
         };
         arg.clear();
-        if let Err(error) = io::stdin().read_to_end(arg) {
+        let result = redis_cli_rs::input::read_stdin_argument().map(|bytes| *arg = bytes);
+        if let Err(error) = result {
             writeln!(
                 io::stderr(),
                 "Reading from standard input: {}",

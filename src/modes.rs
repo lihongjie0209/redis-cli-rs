@@ -4,7 +4,9 @@ use crate::input::c_string;
 use crate::output::{OutputMode, try_format_reply};
 use crate::resp::Reply;
 use crate::session::{Session, error_text};
-use std::io::{self, Read, Write};
+#[cfg(not(unix))]
+use std::io::Read;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -119,10 +121,9 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
     }
     let (sender, receiver) = std::sync::mpsc::sync_channel(8);
     std::thread::spawn(move || {
-        let mut stdin = io::stdin().lock();
         loop {
             let mut chunk = vec![0; 16384];
-            let input = match stdin.read(&mut chunk) {
+            let input = match crate::input::read_stdin_chunk(&mut chunk) {
                 Ok(0) => Input::End,
                 Ok(size) => {
                     chunk.truncate(size);

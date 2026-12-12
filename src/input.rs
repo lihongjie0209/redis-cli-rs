@@ -281,3 +281,59 @@ mod tests {
         assert_eq!(c_string(b"unmodified"), b"unmodified");
     }
 }
+
+/// The C CLI's argument/pipe readers bypass the stdio buffer used by password
+/// and REPL input. In particular, prefetched password bytes must stay there.
+#[cfg(unix)]
+fn read_raw_fd(fd: std::os::fd::RawFd, buffer: &mut [u8]) -> std::io::Result<usize> {
+    // SAFETY: the descriptor is borrowed and buffer is writable for its length.
+    let size = unsafe { libc::read(fd, buffer.as_mut_ptr().cast(), buffer.len()) };
+    if size < 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(size as usize)
+    }
+}
+pub fn read_stdin_chunk(buffer: &mut [u8]) -> std::io::Result<usize> {
+    #[cfg(unix)]
+    {
+        read_raw_fd(0, buffer)
+    }
+    #[cfg(not(unix))]
+    {
+        use std::io::Read;
+        std::io::stdin().read(buffer)
+    }
+}
+pub fn read_stdin_argument() -> std::io::Result<Vec<u8>> {
+    let mut value = Vec::new();
+    let mut chunk = [0; 1024];
+    loop {
+        let size = read_stdin_chunk(&mut chunk)?;
+        if size == 0 {
+            return Ok(value);
+        }
+        value.extend_from_slice(&chunk[..size]);
+    }
+}
+#[cfg(all(test, unix))]
+mod raw_stdin_regressions {
+    use super::*;
+    use std::io::{BufRead, Read, Write};
+    use std::os::fd::AsRawFd;
+    #[test]
+    fn argument_reader_does_not_reuse_password_reader_prefetched_payload() {
+        let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
+        writer.write_all(b"pw\npayload").unwrap();
+        writer.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut buffered = std::io::BufReader::new(&reader);
+        let mut password = String::new();
+        buffered.read_line(&mut password).unwrap();
+        assert_eq!(password, "pw\n");
+        let mut bytes = [0; 1024];
+        assert_eq!(read_raw_fd(reader.as_raw_fd(), &mut bytes).unwrap(), 0);
+        let mut retained = Vec::new();
+        buffered.read_to_end(&mut retained).unwrap();
+        assert_eq!(retained, b"payload");
+    }
+}

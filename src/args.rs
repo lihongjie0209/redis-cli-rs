@@ -146,7 +146,84 @@ pub fn parse(args: Vec<OsString>) -> Result<Action, Vec<u8>> {
     parse_with_auth(args, std::env::var_os("REDISCLI_AUTH").map(bytes))
 }
 
+pub fn parse_cli(
+    args: Vec<OsString>,
+    mut diagnostic: impl FnMut(&[u8]),
+) -> Result<Action, Vec<u8>> {
+    let program = std::env::args_os()
+        .next()
+        .map(bytes)
+        .unwrap_or_else(|| b"redis-cli".to_vec());
+    parse_dispatch(
+        args,
+        std::env::var_os("REDISCLI_AUTH").map(bytes),
+        &program,
+        true,
+        &mut diagnostic,
+    )
+}
 fn parse_with_auth(args: Vec<OsString>, env_auth: Option<Vec<u8>>) -> Result<Action, Vec<u8>> {
+    parse_dispatch(args, env_auth, b"redis-cli", false, &mut |_| {})
+}
+fn parse_dispatch(
+    args: Vec<OsString>,
+    env_auth: Option<Vec<u8>>,
+    program: &[u8],
+    emitted: bool,
+    diagnostic: &mut dyn FnMut(&[u8]),
+) -> Result<Action, Vec<u8>> {
+    let mut earlier = Vec::new();
+    let result = parse_body(args, env_auth, program, &mut |warning| {
+        earlier.extend_from_slice(warning);
+        if emitted {
+            diagnostic(warning);
+        }
+    });
+    match result {
+        Err(mut error) => {
+            if emitted && !earlier.is_empty() && error.starts_with(&earlier) {
+                error.drain(..earlier.len());
+            } else if !emitted && !earlier.is_empty() && !error.starts_with(&earlier) {
+                earlier.extend(error);
+                return Err(earlier);
+            }
+            Err(error)
+        }
+        Ok(Action::Run(mut config)) => {
+            if emitted && config.warnings.starts_with(&earlier) {
+                config.warnings.drain(..earlier.len());
+            }
+            Ok(Action::Run(config))
+        }
+        Ok(Action::HelpWithWarnings(mut warnings)) => {
+            if emitted && warnings.starts_with(&earlier) {
+                warnings.drain(..earlier.len());
+            }
+            Ok(if warnings.is_empty() {
+                Action::Help
+            } else {
+                Action::HelpWithWarnings(warnings)
+            })
+        }
+        Ok(Action::VersionWithWarnings(mut warnings)) => {
+            if emitted && warnings.starts_with(&earlier) {
+                warnings.drain(..earlier.len());
+            }
+            Ok(if warnings.is_empty() {
+                Action::Version
+            } else {
+                Action::VersionWithWarnings(warnings)
+            })
+        }
+        other => other,
+    }
+}
+fn parse_body(
+    args: Vec<OsString>,
+    env_auth: Option<Vec<u8>>,
+    program: &[u8],
+    diagnostic: &mut dyn FnMut(&[u8]),
+) -> Result<Action, Vec<u8>> {
     let args: Vec<Vec<u8>> = args.into_iter().map(bytes).collect();
     let mut c = Config::default();
     let mut i = 0;
@@ -166,31 +243,33 @@ fn parse_with_auth(args: Vec<OsString>, env_auth: Option<Vec<u8>>) -> Result<Act
             i = next;
             continue;
         }
-        if let Some(next) = crate::cluster::parse_option(&mut c.cluster_manager, &args, i)? {
+        if let Some(next) =
+            crate::cluster::parse_option(&mut c.cluster_manager, &args, i).map_err(|error| {
+                if cfg!(feature = "tls") && error == include_bytes!("../data/help.txt") {
+                    include_bytes!("../data/help-tls.txt").to_vec()
+                } else {
+                    error
+                }
+            })?
+        {
             if arg == b"--cluster" {
                 if c.stdin_last {
-                    let mut input = Vec::new();
-                    std::io::Read::read_to_end(&mut std::io::stdin(), &mut input).map_err(
-                        |error| {
-                            format!(
-                                "Reading from standard input: {}\n",
-                                crate::session::error_text(&error)
-                            )
-                            .into_bytes()
-                        },
-                    )?;
+                    let input = crate::input::read_stdin_argument().map_err(|error| {
+                        format!(
+                            "Reading from standard input: {}\n",
+                            crate::session::error_text(&error)
+                        )
+                        .into_bytes()
+                    })?;
                     c.cluster_manager.args.push(input);
                 } else if let Some(tag) = &c.stdin_tag {
-                    let mut input = Vec::new();
-                    std::io::Read::read_to_end(&mut std::io::stdin(), &mut input).map_err(
-                        |error| {
-                            format!(
-                                "Reading from standard input: {}\n",
-                                crate::session::error_text(&error)
-                            )
-                            .into_bytes()
-                        },
-                    )?;
+                    let input = crate::input::read_stdin_argument().map_err(|error| {
+                        format!(
+                            "Reading from standard input: {}\n",
+                            crate::session::error_text(&error)
+                        )
+                        .into_bytes()
+                    })?;
                     let Some(target) = c.cluster_manager.args.iter_mut().find(|argument| {
                         crate::input::c_string(argument) == crate::input::c_string(tag)
                     }) else {
@@ -301,11 +380,14 @@ fn parse_with_auth(args: Vec<OsString>, env_auth: Option<Vec<u8>>) -> Result<Act
                         Some(b'n') => c.show_pushes = Some(false),
                         Some(b'y') => c.show_pushes = Some(true),
                         _ => {
-                            c.warnings
-                                .extend_from_slice(b"Unknown --show-pushes value '");
-                            c.warnings.extend_from_slice(v);
-                            c.warnings
-                                .extend_from_slice(b"' (valid: '[y]es', '[n]o')\n");
+                            let warning = [
+                                b"Unknown --show-pushes value '".as_slice(),
+                                v,
+                                b"' (valid: '[y]es', '[n]o')\n",
+                            ]
+                            .concat();
+                            diagnostic(&warning);
+                            c.warnings.extend(warning);
                         }
                     },
                     b"--eval" => c.eval = Some(v.clone()),
@@ -401,7 +483,12 @@ fn parse_with_auth(args: Vec<OsString>, env_auth: Option<Vec<u8>>) -> Result<Act
     }
     if c.ldb && c.eval.is_none() {
         // The executable spelling is substituted by main for this diagnostic.
-        return Err(b"Options --ldb and --ldb-sync-mode require --eval.\nTry redis-cli --help for more information.\n".to_vec());
+        return Err([
+            b"Options --ldb and --ldb-sync-mode require --eval.\nTry ".as_slice(),
+            crate::input::c_string(program),
+            b" --help for more information.\n",
+        ]
+        .concat());
     }
     if !c.no_auth_warning && c.auth.is_some() {
         c.warnings.extend_from_slice(AUTH_WARNING);
@@ -658,6 +745,16 @@ mod tests {
                 b"Unknown --show-pushes value 'other' (valid: '[y]es', '[n]o')\n"
             );
         }
+    }
+    #[test]
+    fn cluster_usage_has_matching_build_profile_help() {
+        let error = parse_with_auth(vec!["--cluster".into()], None).unwrap_err();
+        let expected = if cfg!(feature = "tls") {
+            include_bytes!("../data/help-tls.txt").as_slice()
+        } else {
+            include_bytes!("../data/help.txt").as_slice()
+        };
+        assert_eq!(error, expected);
     }
     #[test]
     fn uri_errors_are_exact() {

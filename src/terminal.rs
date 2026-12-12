@@ -31,6 +31,45 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::PathBuf;
 
+// Upstream uses stdio for non-TTY/unsupported terminals and read(2) for
+// editing. Sharing the C stdin buffer preserves password prefetch boundaries
+// when subsequent -x/-X or pipe input deliberately bypasses stdio.
+struct TerminalInput {
+    buffered: bool,
+}
+impl Read for TerminalInput {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        #[cfg(unix)]
+        {
+            if self.buffered {
+                // SAFETY: getchar borrows the process stdin stream and serializes access.
+                let value = unsafe { libc::getchar() };
+                if value == libc::EOF {
+                    return Ok(0);
+                }
+                bytes[0] = value as u8;
+                Ok(1)
+            } else {
+                crate::input::read_stdin_chunk(bytes)
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            io::stdin().read(bytes)
+        }
+    }
+}
+fn unsupported_terminal() -> bool {
+    std::env::var("TERM").is_ok_and(|t| {
+        ["dumb", "cons25", "emacs"]
+            .iter()
+            .any(|v| t.eq_ignore_ascii_case(v))
+    })
+}
+
 const MAX_LINE: usize = 4096;
 type Completion<'a> = dyn FnMut(&[u8]) -> Vec<Vec<u8>> + 'a;
 type Hints<'a> = dyn FnMut(&[u8]) -> Option<Vec<u8>> + 'a;
@@ -183,7 +222,9 @@ impl Editor {
     ) -> io::Result<Option<Vec<u8>>> {
         let fake = std::env::var_os("FAKETTY_WITH_PROMPT").is_some();
         let tty = io::stdin().is_terminal();
-        let mut input = io::stdin().lock();
+        let mut input = TerminalInput {
+            buffered: !fake && (!tty || unsupported_terminal()),
+        };
         let mut output = io::stdout().lock();
         if !fake && !tty {
             return fgets(&mut input, usize::MAX).map(|line| {
@@ -195,11 +236,7 @@ impl Editor {
                 })
             });
         }
-        let unsupported = std::env::var("TERM").is_ok_and(|t| {
-            ["dumb", "cons25", "emacs"]
-                .iter()
-                .any(|v| t.eq_ignore_ascii_case(v))
-        });
+        let unsupported = unsupported_terminal();
         if !fake && unsupported {
             output.write_all(cstr(prompt))?;
             output.flush()?;
