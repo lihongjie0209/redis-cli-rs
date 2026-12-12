@@ -143,8 +143,7 @@ impl Session {
     pub fn connect(config: &Config) -> io::Result<Self> {
         #[cfg(unix)]
         let stream = if let Some(path) = &config.socket_bytes {
-            use std::os::unix::ffi::OsStrExt;
-            Transport::Unix(UnixStream::connect(std::ffi::OsStr::from_bytes(path))?)
+            Transport::Unix(connect_unix(path, config.connect_timeout)?)
         } else {
             Transport::Tcp(connect_tcp(config)?)
         };
@@ -293,6 +292,187 @@ impl Session {
     }
 }
 
+/// Native sockaddr construction from pinned hiredis net.c
+/// redisContextConnectUnix/redisContextWaitReady (666220065). In particular,
+/// full sockaddr size gives empty paths abstract-address semantics on Linux.
+#[cfg(unix)]
+fn connect_unix(path: &[u8], timeout: f64) -> io::Result<UnixStream> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    // SAFETY: socket has no pointer arguments and returns a new owned fd.
+    let raw = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
+    if raw < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: socket returned a new live descriptor, transferred exactly once.
+    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+    unix_set_blocking(fd.as_raw_fd(), false)?;
+    let timeout_ms = unix_timeout_millis(timeout)?;
+    // SAFETY: all-zero is a valid initialized representation for sockaddr_un.
+    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    address.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    let path = crate::input::c_string(path);
+    let count = path.len().min(address.sun_path.len() - 1);
+    for (to, &from) in address.sun_path.iter_mut().zip(&path[..count]) {
+        *to = from as libc::c_char;
+    }
+    // Source strncpy copies at most107 bytes, but leaves its final byte
+    // uninitialized. Zeroing it matches the observed default safely; allocator
+    // perturbation changes upstream behavior, so universal UB parity is not
+    // claimed. Full sizeof, rather than pathname length, is intentional.
+    if unix_connect_call(fd.as_raw_fd(), &address) < 0 {
+        let error = io::Error::last_os_error();
+        // Hiredis WaitReady accepts only EINPROGRESS. Unix backlog EAGAIN must
+        // be fatal immediately, even when a positive timeout was requested.
+        if error.raw_os_error() != Some(libc::EINPROGRESS) {
+            return Err(error);
+        }
+        unix_wait_ready(fd.as_raw_fd(), &address, timeout_ms)?;
+    }
+    unix_set_blocking(fd.as_raw_fd(), true)?;
+    Ok(UnixStream::from(fd))
+}
+
+#[cfg(unix)]
+fn unix_set_blocking(fd: std::os::fd::RawFd, blocking: bool) -> io::Result<()> {
+    // SAFETY: fd is owned by the caller; these fcntl commands use integer args.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 {
+        return Err(io::Error::other(format!(
+            "fcntl(F_GETFL): {}",
+            error_text(&io::Error::last_os_error())
+        )));
+    }
+    let flags = if blocking {
+        flags & !libc::O_NONBLOCK
+    } else {
+        flags | libc::O_NONBLOCK
+    };
+    // SAFETY: fd is live, and flags came from F_GETFL with O_NONBLOCK adjusted.
+    if unsafe { libc::fcntl(fd, libc::F_SETFL, flags) } < 0 {
+        return Err(io::Error::other(format!(
+            "fcntl(F_SETFL): {}",
+            error_text(&io::Error::last_os_error())
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn unix_timeout_millis(seconds: f64) -> io::Result<i32> {
+    // parseOptions first truncates into timeval seconds/microseconds; wrapper
+    // treats an all-zero timeval as no timeout. Hiredis rounds microseconds UP
+    // to milliseconds, checks long overflow, then clamps to poll's INT_MAX.
+    // Rust's saturating casts avoid C float-to-integer UB for out-of-range input;
+    // those cases are held separately in differential evidence.
+    let whole = seconds as libc::c_long;
+    let micros = (seconds * 1_000_000.0) as i64 % 1_000_000;
+    if whole == 0 && micros == 0 {
+        return Ok(-1);
+    }
+    if whole > (libc::c_long::MAX - 999) / 1000 {
+        return Err(io::Error::other("Invalid timeout specified"));
+    }
+    let millis = i128::from(whole) * 1000 + i128::from((micros + 999) / 1000);
+    Ok(if millis < 0 || millis > i128::from(i32::MAX) {
+        i32::MAX
+    } else {
+        millis as i32
+    })
+}
+
+#[cfg(unix)]
+fn unix_connect_call(fd: std::os::fd::RawFd, address: &libc::sockaddr_un) -> libc::c_int {
+    // SAFETY: address is fully initialized and lives for the call; fd is live.
+    unsafe {
+        libc::connect(
+            fd,
+            std::ptr::from_ref(address).cast(),
+            std::mem::size_of_val(address) as libc::socklen_t,
+        )
+    }
+}
+
+#[cfg(unix)]
+fn unix_socket_error(fd: std::os::fd::RawFd) -> io::Result<i32> {
+    let mut error: libc::c_int = 0;
+    let mut length = std::mem::size_of_val(&error) as libc::socklen_t;
+    // SAFETY: error and length are writable initialized values of correct sizes.
+    if unsafe {
+        libc::getsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_ERROR,
+            std::ptr::from_mut(&mut error).cast(),
+            &mut length,
+        )
+    } < 0
+    {
+        Err(io::Error::other(format!(
+            "getsockopt(SO_ERROR): {}",
+            error_text(&io::Error::last_os_error())
+        )))
+    } else {
+        Ok(error)
+    }
+}
+
+#[cfg(unix)]
+fn unix_wait_ready(
+    fd: std::os::fd::RawFd,
+    address: &libc::sockaddr_un,
+    mut millis: i32,
+) -> io::Result<()> {
+    let start = std::time::Instant::now();
+    let budget = millis;
+    loop {
+        let mut event = libc::pollfd {
+            fd,
+            events: libc::POLLOUT,
+            revents: 0,
+        };
+        // SAFETY: event is a writable pollfd and contains the owned socket fd.
+        let result = unsafe { libc::poll(&mut event, 1, millis) };
+        if result < 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::EINTR) {
+                return Err(io::Error::other(format!("poll(2): {}", error_text(&error))));
+            }
+        } else if result == 0 {
+            return Err(io::Error::from_raw_os_error(libc::ETIMEDOUT));
+        } else if unix_connect_call(fd, address) == 0 {
+            return Ok(());
+        } else {
+            let mut error = io::Error::last_os_error();
+            if error.raw_os_error() == Some(libc::EINPROGRESS) {
+                let code = unix_socket_error(fd)?;
+                if code == 0 {
+                    return Ok(());
+                }
+                error = io::Error::from_raw_os_error(code);
+            }
+            match error.raw_os_error() {
+                Some(libc::EISCONN) => return Ok(()),
+                Some(libc::EALREADY) | Some(libc::EWOULDBLOCK) => {}
+                _ => {
+                    let code = unix_socket_error(fd)?;
+                    return Err(if code == 0 {
+                        error
+                    } else {
+                        io::Error::from_raw_os_error(code)
+                    });
+                }
+            }
+        }
+        if budget >= 0 {
+            let elapsed = start.elapsed().as_millis();
+            if elapsed >= budget as u128 {
+                return Err(io::Error::from_raw_os_error(libc::ETIMEDOUT));
+            }
+            millis = budget - elapsed as i32;
+        }
+    }
+}
+
 fn connect_tcp(config: &Config) -> io::Result<TcpStream> {
     use std::net::ToSocketAddrs;
     let mut last = io::Error::from(io::ErrorKind::AddrNotAvailable);
@@ -338,6 +518,130 @@ mod tests {
     use std::io::BufReader;
     use std::net::TcpListener;
     use std::thread;
+
+    #[cfg(unix)]
+    struct UnixFixture(std::path::PathBuf);
+    #[cfg(unix)]
+    impl UnixFixture {
+        fn new() -> Self {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "rcli-unix-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+    #[cfg(unix)]
+    impl Drop for UnixFixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_timeout_uses_timeval_then_ceil_milliseconds() {
+        for (seconds, expected) in [
+            (0.0, -1),
+            (0.0000009, -1),
+            (0.000001, 1),
+            (0.02, 20),
+            (0.020001, 21),
+            (0.999999, 1000),
+            (2147483.648, i32::MAX),
+        ] {
+            assert_eq!(unix_timeout_millis(seconds).unwrap(), expected, "{seconds}");
+        }
+        assert_eq!(
+            unix_timeout_millis(1e16).unwrap_err().to_string(),
+            "Invalid timeout specified"
+        );
+    }
+
+    // Pinned hiredis net.c redisContextConnectUnix: full sockaddr size and
+    // nonblocking connect, not Rust's pathname-length address constructor.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unix_empty_full_sockaddr_reports_connection_refused() {
+        let config = Config {
+            socket_bytes: Some(Vec::new()),
+            ..Config::default()
+        };
+        assert_eq!(
+            Session::connect(&config).err().unwrap().raw_os_error(),
+            Some(libc::ECONNREFUSED)
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unix_truncates_long_raw_path_and_restores_blocking() {
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+        use std::os::unix::net::UnixListener;
+        let root = UnixFixture::new();
+        let mut path = root.0.as_os_str().as_bytes().to_vec();
+        path.push(b'/');
+        path.resize(107, 0xff);
+        let listener = UnixListener::bind(std::ffi::OsString::from_vec(path.clone())).unwrap();
+        path.extend_from_slice(b"ignored");
+        let config = Config {
+            socket_bytes: Some(path),
+            connect_timeout: 0.02,
+            ..Config::default()
+        };
+        let mut session = Session::connect(&config).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        server
+            .set_read_timeout(Some(std::time::Duration::from_secs(1)))
+            .unwrap();
+        session.write_raw(b"PING").unwrap();
+        let mut bytes = [0; 4];
+        server.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, b"PING");
+        // SAFETY: the connected Session owns this valid socket descriptor.
+        let flags = unsafe { libc::fcntl(session.raw_fd(), libc::F_GETFL) };
+        assert!(flags >= 0);
+        assert_eq!(flags & libc::O_NONBLOCK, 0);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unix_full_backlog_eagain_is_immediate_even_with_timeout() {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::net::UnixListener;
+        let root = UnixFixture::new();
+        let path = root.0.join("peer");
+        let listener = UnixListener::bind(&path).unwrap();
+        // SAFETY: listener owns a live Unix socket; shrinking backlog is valid.
+        assert_eq!(unsafe { libc::listen(listener.as_raw_fd(), 1) }, 0);
+        let first = UnixStream::connect(&path).unwrap();
+        let second = UnixStream::connect(&path).unwrap();
+        let config = Config {
+            socket_bytes: Some(path.as_os_str().as_bytes().to_vec()),
+            connect_timeout: 0.02,
+            ..Config::default()
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            let result = Session::connect(&config)
+                .err()
+                .and_then(|e| e.raw_os_error());
+            let _ = tx.send(result);
+        });
+        let result = rx.recv_timeout(std::time::Duration::from_secs(1));
+        // Release all owned sockets even when testing a blocking regression.
+        drop(listener);
+        drop(first);
+        drop(second);
+        worker.join().unwrap();
+        assert_eq!(result.unwrap(), Some(libc::EAGAIN));
+    }
 
     #[test]
     fn disconnect_closes_socket_and_discards_buffered_replies() {
