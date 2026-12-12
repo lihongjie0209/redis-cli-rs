@@ -124,7 +124,7 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | Standard/raw/CSV/JSON/quoted JSON/custom delimiters | Every deterministic fixture reply across every mode |
 | Command stdout PTY with separate stderr | `--pty` entry point; stdin is a pipe |
 | Fully interactive stdin PTY, completion, history, signals | Original candidate reverse-search failures; terminal agent implementation pending |
-| Hints and malformed help | Original reference11 passed; candidate1 passed/10 failed; input agent implementation pending |
+| Hints and malformed help | Original reference11 passed; integrated help candidate11 passed; malformed and asset scenarios retained |
 | Real isolated Redis / sorted key+DUMP state | Executable partial coverage; other state effects GAP |
 | AUTH/URI | Eight real URI regressions; ACL variants beyond default user remain GAP |
 | RESP negotiation/reconnect | GAP (fixture supports handshake, not assertions for every path) |
@@ -151,7 +151,7 @@ Every upstream declaration below remains unmigrated unless explicitly mapped abo
 |---|---|---|
 | `tests/integration/redis-cli.tcl:108` | test "Interactive CLI: $name" $code | reference ok (reference-original-cli); candidate err (candidate-original-cli-initial) |
 | `tests/integration/redis-cli.tcl:115` | test "Interactive non-TTY CLI: $name" $code | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:172` | test "Non-interactive non-TTY CLI: $name" $code | reference ok (reference-nontty); reference ok (help-reference); candidate ok (candidate-nontty); candidate err (help-candidate) |
+| `tests/integration/redis-cli.tcl:172` | test "Non-interactive non-TTY CLI: $name" $code | reference ok (reference-nontty); reference ok (help-reference); candidate ok (candidate-nontty); candidate ok (help-candidate-ready) |
 | `tests/integration/redis-cli.tcl:178` | test "Non-interactive TTY CLI: $name" $code | reference ok (reference-original-cli) |
 | `tests/integration/redis-cli.tcl:182` | test_interactive_cli_with_prompt "should find first search result" { | reference ok (reference-original-cli); candidate err (candidate-original-cli-initial) |
 | `tests/integration/redis-cli.tcl:193` | test_interactive_cli_with_prompt "should find and use the first search result" { | reference ok (reference-original-cli); candidate err (candidate-original-cli-initial) |
@@ -195,13 +195,13 @@ Every upstream declaration below remains unmigrated unless explicitly mapped abo
 | `tests/integration/redis-cli.tcl:626` | test_nontty_cli "Latency mode reports requested percentiles" { | reference ok (reference-nontty) |
 | `tests/integration/redis-cli.tcl:650` | test_nontty_cli "Latency mode reports percentiles as JSON object" { | reference ok (reference-nontty) |
 | `tests/integration/redis-cli.tcl:656` | test_nontty_cli "Latency mode rejects invalid percentiles" { | reference ok (reference-nontty) |
-| `tests/integration/redis-cli.tcl:668` | test_nontty_cli "Test command-line hinting - latest server" { | reference ok (help-reference); candidate err (help-candidate) |
-| `tests/integration/redis-cli.tcl:674` | test_nontty_cli "Test command-line hinting - no server" { | reference ok (help-reference); candidate err (help-candidate) |
-| `tests/integration/redis-cli.tcl:680` | test_nontty_cli "Test command-line hinting - old server" { | reference ok (help-reference); candidate err (help-candidate) |
-| `tests/integration/redis-cli.tcl:950` | test "redis-cli survives malformed COMMAND DOCS reply ($mode)" { | reference ok (help-reference); candidate err (help-candidate) |
-| `tests/integration/redis-cli.tcl:958` | test "redis-cli parses well-formed COMMAND DOCS with subcommands" { | reference ok (help-reference); candidate err (help-candidate) |
-| `tests/integration/redis-cli.tcl:965` | test "redis-cli survives an odd-length HELLO 3 reply" { | reference ok (help-reference); candidate ok (help-candidate) |
-| `tests/integration/redis-cli.tcl:985` | test "redis-cli bounds hostile legacy help entries and arities" { | reference ok (help-reference); candidate err (help-candidate) |
+| `tests/integration/redis-cli.tcl:668` | test_nontty_cli "Test command-line hinting - latest server" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
+| `tests/integration/redis-cli.tcl:674` | test_nontty_cli "Test command-line hinting - no server" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
+| `tests/integration/redis-cli.tcl:680` | test_nontty_cli "Test command-line hinting - old server" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
+| `tests/integration/redis-cli.tcl:950` | test "redis-cli survives malformed COMMAND DOCS reply ($mode)" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
+| `tests/integration/redis-cli.tcl:958` | test "redis-cli parses well-formed COMMAND DOCS with subcommands" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
+| `tests/integration/redis-cli.tcl:965` | test "redis-cli survives an odd-length HELLO 3 reply" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
+| `tests/integration/redis-cli.tcl:985` | test "redis-cli bounds hostile legacy help entries and arities" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
 | `tests/integration/redis-cli.tcl:1050` | test "Dumping an RDB - functions only: $functions_only" { | reference ok (modes-reference); candidate ok (modes-candidate) |
 | `tests/integration/redis-cli.tcl:1063` | test "Scan mode" { | reference ok (modes-reference); candidate ok (modes-candidate) |
 | `tests/integration/redis-cli.tcl:1101` | test "Connecting as a replica" { | reference ok (reference-original-cli) |
@@ -258,76 +258,76 @@ Every upstream declaration below remains unmigrated unless explicitly mapped abo
 | `tests/support/cli.tcl:23` | proc rediscli_unixsocket {unixsocket {opts {}}} { | GAP: helper behavior not independently asserted |
 | `tests/support/cli.tcl:29` | proc rediscli_exec {level args} { | GAP: helper behavior not independently asserted |
 
-## Unmigrated hint vectors
+## Hint vector provenance
 
-The original complete asset succeeds in reference latest/no-server/legacy variants; all three candidate variants failed before running hints (--test_hint_file rejected). Individual vector success in the candidate remains GAP. Original file is retained in the pinned upstream archive; no hint implementation parity is claimed.
-- GAP `tests/assets/test_cli_hint_suite.txt:5` — "GET " "key"
-- GAP `tests/assets/test_cli_hint_suite.txt:6` — "GET abc " ""
-- GAP `tests/assets/test_cli_hint_suite.txt:9` — "DECRBY xyz 2 " ""
-- GAP `tests/assets/test_cli_hint_suite.txt:10` — "DECRBY xyz " "decrement"
-- GAP `tests/assets/test_cli_hint_suite.txt:11` — "DECRBY " "key decrement"
-- GAP `tests/assets/test_cli_hint_suite.txt:14` — "LPOP key " "[count]"
-- GAP `tests/assets/test_cli_hint_suite.txt:15` — "LPOP key 3 " ""
-- GAP `tests/assets/test_cli_hint_suite.txt:18` — "XRANGE " "key start end [COUNT count]"
-- GAP `tests/assets/test_cli_hint_suite.txt:19` — "XRANGE k 4 2 " "[COUNT count]"
-- GAP `tests/assets/test_cli_hint_suite.txt:20` — "XRANGE k 4 2 COU" "[COUNT count]"
-- GAP `tests/assets/test_cli_hint_suite.txt:21` — "XRANGE k 4 2 COUNT" "[COUNT count]"
-- GAP `tests/assets/test_cli_hint_suite.txt:22` — "XRANGE k 4 2 COUNT " "count"
-- GAP `tests/assets/test_cli_hint_suite.txt:25` — "BITFIELD_RO k " "[GET encoding offset [GET encoding offset ...]]"
-- GAP `tests/assets/test_cli_hint_suite.txt:26` — "BITFIELD_RO k GE" "[GET encoding offset [GET encoding offset ...]]"
-- GAP `tests/assets/test_cli_hint_suite.txt:27` — "BITFIELD_RO k GET" "[GET encoding offset [GET encoding offset ...]]"
-- GAP `tests/assets/test_cli_hint_suite.txt:29` — "BITFIELD_RO k GET " "encoding offset [GET encoding offset ...]]"
-- GAP `tests/assets/test_cli_hint_suite.txt:30` — "BITFIELD_RO k GET xyz " "offset [GET encoding offset ...]]"
-- GAP `tests/assets/test_cli_hint_suite.txt:31` — "BITFIELD_RO k GET xyz 12 " "[GET encoding offset ...]]"
-- GAP `tests/assets/test_cli_hint_suite.txt:32` — "BITFIELD_RO k GET xyz 12 GET " "encoding offset [GET encoding offset ...]]"
-- GAP `tests/assets/test_cli_hint_suite.txt:33` — "BITFIELD_RO k GET enc1 12 GET enc2 " "offset [GET encoding offset ...]]"
-- GAP `tests/assets/test_cli_hint_suite.txt:34` — "BITFIELD_RO k GET enc1 12 GET enc2 34 " "[GET encoding offset ...]]"
-- GAP `tests/assets/test_cli_hint_suite.txt:37` — "CONFIG SET param " "value [parameter value ...]"
-- GAP `tests/assets/test_cli_hint_suite.txt:38` — "CONFIG SET param val " "[parameter value ...]"
-- GAP `tests/assets/test_cli_hint_suite.txt:39` — "CONFIG SET param val param2 val2 " "[parameter value ...]"
-- GAP `tests/assets/test_cli_hint_suite.txt:42` — "ZRANDMEMBER k " "[count [WITHSCORES]]"
-- GAP `tests/assets/test_cli_hint_suite.txt:43` — "ZRANDMEMBER k 3 " "[WITHSCORES]"
-- GAP `tests/assets/test_cli_hint_suite.txt:44` — "ZRANDMEMBER k 3 WI" "[WITHSCORES]"
-- GAP `tests/assets/test_cli_hint_suite.txt:45` — "ZRANDMEMBER k 3 WITHSCORES " ""
-- GAP `tests/assets/test_cli_hint_suite.txt:47` — "ZRANDMEMBER k cnt " ""
-- GAP `tests/assets/test_cli_hint_suite.txt:50` — "MGET " "key [key ...]"
-- GAP `tests/assets/test_cli_hint_suite.txt:51` — "MGET k " "[key ...]"
-- GAP `tests/assets/test_cli_hint_suite.txt:52` — "MGET k k " "[key ...]"
-- GAP `tests/assets/test_cli_hint_suite.txt:55` — "SCAN 2 MATCH " "pattern [COUNT count] [TYPE type]"
-- GAP `tests/assets/test_cli_hint_suite.txt:56` — "SCAN 2 COUNT " "count [MATCH pattern] [TYPE type]"
-- GAP `tests/assets/test_cli_hint_suite.txt:59` — "BLMOVE src dst LEFT " "LEFT|RIGHT timeout"
-- GAP `tests/assets/test_cli_hint_suite.txt:62` — "ZRANGE k 1 2 " "[BYSCORE|BYLEX] [REV] [LIMIT offset count] [WITHSCORES]"
-- GAP `tests/assets/test_cli_hint_suite.txt:63` — "ZRANGE k 1 2 bylex " "[REV] [LIMIT offset count] [WITHSCORES]"
-- GAP `tests/assets/test_cli_hint_suite.txt:64` — "ZRANGE k 1 2 bylex rev " "[LIMIT offset count] [WITHSCORES]"
-- GAP `tests/assets/test_cli_hint_suite.txt:65` — "ZRANGE k 1 2 limit 2 4 " "[BYSCORE|BYLEX] [REV] [WITHSCORES]"
-- GAP `tests/assets/test_cli_hint_suite.txt:66` — "ZRANGE k 1 2 bylex rev limit 2 4 WITHSCORES " ""
-- GAP `tests/assets/test_cli_hint_suite.txt:67` — "ZRANGE k 1 2 rev " "[BYSCORE|BYLEX] [LIMIT offset count] [WITHSCORES]"
-- GAP `tests/assets/test_cli_hint_suite.txt:68` — "ZRANGE k 1 2 WITHSCORES " "[BYSCORE|BYLEX] [REV] [LIMIT offset count]"
-- GAP `tests/assets/test_cli_hint_suite.txt:71` — "SET key value " "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
-- GAP `tests/assets/test_cli_hint_suite.txt:72` — "SET key value EX" "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
-- GAP `tests/assets/test_cli_hint_suite.txt:73` — "SET key value EX " "seconds [NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
-- GAP `tests/assets/test_cli_hint_suite.txt:74` — "SET key value EX 23 " "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
-- GAP `tests/assets/test_cli_hint_suite.txt:75` — "SET key value EXAT" "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
-- GAP `tests/assets/test_cli_hint_suite.txt:76` — "SET key value EXAT " "unix-time-seconds [NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
-- GAP `tests/assets/test_cli_hint_suite.txt:77` — "SET key value PX" "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
-- GAP `tests/assets/test_cli_hint_suite.txt:78` — "SET key value PX " "milliseconds [NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
-- GAP `tests/assets/test_cli_hint_suite.txt:79` — "SET key value PXAT" "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
-- GAP `tests/assets/test_cli_hint_suite.txt:80` — "SET key value PXAT " "unix-time-milliseconds [NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
-- GAP `tests/assets/test_cli_hint_suite.txt:81` — "SET key value KEEPTTL " "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
-- GAP `tests/assets/test_cli_hint_suite.txt:82` — "SET key value XX " "[GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
-- GAP `tests/assets/test_cli_hint_suite.txt:85` — "SET key value FOOBAR " ""
-- GAP `tests/assets/test_cli_hint_suite.txt:87` — "SET key value EX sec " ""
-- GAP `tests/assets/test_cli_hint_suite.txt:90` — "GEORADIUS key " "longitude latitude radius M|KM|FT|MI [WITHCOORD] [WITHDIST] [WITHHASH] [COUNT count [ANY]] [ASC|DESC] [STORE key|STOREDIST key]"
-- GAP `tests/assets/test_cli_hint_suite.txt:91` — "GEORADIUS key 1 2 3 M " "[WITHCOORD] [WITHDIST] [WITHHASH] [COUNT count [ANY]] [ASC|DESC] [STORE key|STOREDIST key]"
-- GAP `tests/assets/test_cli_hint_suite.txt:92` — "GEORADIUS key 1 2 3 M COUNT " "count [ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC|DESC] [STORE key|STOREDIST key]"
-- GAP `tests/assets/test_cli_hint_suite.txt:93` — "GEORADIUS key 1 2 3 M COUNT 12 " "[ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC|DESC] [STORE key|STOREDIST key]"
-- GAP `tests/assets/test_cli_hint_suite.txt:94` — "GEORADIUS key 1 2 3 M COUNT 12 " "[ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC|DESC] [STORE key|STOREDIST key]"
-- GAP `tests/assets/test_cli_hint_suite.txt:95` — "GEORADIUS key 1 -2.345 3 M COUNT 12 " "[ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC|DESC] [STORE key|STOREDIST key]"" ""
-- GAP `tests/assets/test_cli_hint_suite.txt:97` — "GEORADIUS key 1 X " ""
-- GAP `tests/assets/test_cli_hint_suite.txt:99` — "GEORADIUS key 1 2 3 M COUNT 12 ASC " "[WITHCOORD] [WITHDIST] [WITHHASH] [STORE key|STOREDIST key]"
-- GAP `tests/assets/test_cli_hint_suite.txt:102` — "GEOSEARCH k FROMLONLAT " "longitude latitude BYRADIUS radius M|KM|FT|MI|BYBOX width height M|KM|FT|MI [ASC|DESC] [COUNT count [ANY]] [WITHCOORD] [WITHDIST] [WITHHASH]"
-- GAP `tests/assets/test_cli_hint_suite.txt:103` — "GEOSEARCH k FROMLONLAT 2.34 4.45 BYRADIUS badvalue " ""
-- GAP `tests/assets/test_cli_hint_suite.txt:106` — "ZADD key " "[NX|XX] [GT|LT] [CH] [INCR] score member [score member ...]"
-- GAP `tests/assets/test_cli_hint_suite.txt:107` — "ZADD key CH LT " "[NX|XX] [INCR] score member [score member ...]"
-- GAP `tests/assets/test_cli_hint_suite.txt:108` — "ZADD key 0 " "member [score member ...]"
-- GAP `tests/assets/test_cli_hint_suite.txt:111` — "MIGRATE " "host port key|\"\" destination-db timeout [COPY] [REPLACE] [AUTH password|AUTH2 username password] [KEYS key [key ...]]"
+The unmodified original complete asset succeeds in reference and integrated candidate latest/no-server/legacy variants. Direct offline execution prints SUCCESS: 69/69 passed on both. The malformed adjacent-quote vector at line95 is ignored upstream; that source defect is recorded, not silently repaired. Vector observations below refer to original whole-asset execution, not independent per-vector external invocations. Original file is retained in the pinned upstream archive; no hint implementation parity is claimed.
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:5` — "GET " "key"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:6` — "GET abc " ""
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:9` — "DECRBY xyz 2 " ""
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:10` — "DECRBY xyz " "decrement"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:11` — "DECRBY " "key decrement"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:14` — "LPOP key " "[count]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:15` — "LPOP key 3 " ""
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:18` — "XRANGE " "key start end [COUNT count]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:19` — "XRANGE k 4 2 " "[COUNT count]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:20` — "XRANGE k 4 2 COU" "[COUNT count]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:21` — "XRANGE k 4 2 COUNT" "[COUNT count]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:22` — "XRANGE k 4 2 COUNT " "count"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:25` — "BITFIELD_RO k " "[GET encoding offset [GET encoding offset ...]]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:26` — "BITFIELD_RO k GE" "[GET encoding offset [GET encoding offset ...]]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:27` — "BITFIELD_RO k GET" "[GET encoding offset [GET encoding offset ...]]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:29` — "BITFIELD_RO k GET " "encoding offset [GET encoding offset ...]]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:30` — "BITFIELD_RO k GET xyz " "offset [GET encoding offset ...]]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:31` — "BITFIELD_RO k GET xyz 12 " "[GET encoding offset ...]]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:32` — "BITFIELD_RO k GET xyz 12 GET " "encoding offset [GET encoding offset ...]]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:33` — "BITFIELD_RO k GET enc1 12 GET enc2 " "offset [GET encoding offset ...]]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:34` — "BITFIELD_RO k GET enc1 12 GET enc2 34 " "[GET encoding offset ...]]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:37` — "CONFIG SET param " "value [parameter value ...]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:38` — "CONFIG SET param val " "[parameter value ...]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:39` — "CONFIG SET param val param2 val2 " "[parameter value ...]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:42` — "ZRANDMEMBER k " "[count [WITHSCORES]]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:43` — "ZRANDMEMBER k 3 " "[WITHSCORES]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:44` — "ZRANDMEMBER k 3 WI" "[WITHSCORES]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:45` — "ZRANDMEMBER k 3 WITHSCORES " ""
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:47` — "ZRANDMEMBER k cnt " ""
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:50` — "MGET " "key [key ...]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:51` — "MGET k " "[key ...]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:52` — "MGET k k " "[key ...]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:55` — "SCAN 2 MATCH " "pattern [COUNT count] [TYPE type]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:56` — "SCAN 2 COUNT " "count [MATCH pattern] [TYPE type]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:59` — "BLMOVE src dst LEFT " "LEFT|RIGHT timeout"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:62` — "ZRANGE k 1 2 " "[BYSCORE|BYLEX] [REV] [LIMIT offset count] [WITHSCORES]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:63` — "ZRANGE k 1 2 bylex " "[REV] [LIMIT offset count] [WITHSCORES]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:64` — "ZRANGE k 1 2 bylex rev " "[LIMIT offset count] [WITHSCORES]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:65` — "ZRANGE k 1 2 limit 2 4 " "[BYSCORE|BYLEX] [REV] [WITHSCORES]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:66` — "ZRANGE k 1 2 bylex rev limit 2 4 WITHSCORES " ""
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:67` — "ZRANGE k 1 2 rev " "[BYSCORE|BYLEX] [LIMIT offset count] [WITHSCORES]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:68` — "ZRANGE k 1 2 WITHSCORES " "[BYSCORE|BYLEX] [REV] [LIMIT offset count]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:71` — "SET key value " "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:72` — "SET key value EX" "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:73` — "SET key value EX " "seconds [NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:74` — "SET key value EX 23 " "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:75` — "SET key value EXAT" "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:76` — "SET key value EXAT " "unix-time-seconds [NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:77` — "SET key value PX" "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:78` — "SET key value PX " "milliseconds [NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:79` — "SET key value PXAT" "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:80` — "SET key value PXAT " "unix-time-milliseconds [NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:81` — "SET key value KEEPTTL " "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:82` — "SET key value XX " "[GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:85` — "SET key value FOOBAR " ""
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:87` — "SET key value EX sec " ""
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:90` — "GEORADIUS key " "longitude latitude radius M|KM|FT|MI [WITHCOORD] [WITHDIST] [WITHHASH] [COUNT count [ANY]] [ASC|DESC] [STORE key|STOREDIST key]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:91` — "GEORADIUS key 1 2 3 M " "[WITHCOORD] [WITHDIST] [WITHHASH] [COUNT count [ANY]] [ASC|DESC] [STORE key|STOREDIST key]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:92` — "GEORADIUS key 1 2 3 M COUNT " "count [ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC|DESC] [STORE key|STOREDIST key]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:93` — "GEORADIUS key 1 2 3 M COUNT 12 " "[ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC|DESC] [STORE key|STOREDIST key]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:94` — "GEORADIUS key 1 2 3 M COUNT 12 " "[ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC|DESC] [STORE key|STOREDIST key]"
+- UPSTREAM-IGNORED malformed adjacent quotes `tests/assets/test_cli_hint_suite.txt:95` — "GEORADIUS key 1 -2.345 3 M COUNT 12 " "[ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC|DESC] [STORE key|STOREDIST key]"" ""
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:97` — "GEORADIUS key 1 X " ""
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:99` — "GEORADIUS key 1 2 3 M COUNT 12 ASC " "[WITHCOORD] [WITHDIST] [WITHHASH] [STORE key|STOREDIST key]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:102` — "GEOSEARCH k FROMLONLAT " "longitude latitude BYRADIUS radius M|KM|FT|MI|BYBOX width height M|KM|FT|MI [ASC|DESC] [COUNT count [ANY]] [WITHCOORD] [WITHDIST] [WITHHASH]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:103` — "GEOSEARCH k FROMLONLAT 2.34 4.45 BYRADIUS badvalue " ""
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:106` — "ZADD key " "[NX|XX] [GT|LT] [CH] [INCR] score member [score member ...]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:107` — "ZADD key CH LT " "[NX|XX] [INCR] score member [score member ...]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:108` — "ZADD key 0 " "member [score member ...]"
+- Covered through original asset69/69 (three server variants) `tests/assets/test_cli_hint_suite.txt:111` — "MIGRATE " "host port key|\"\" destination-db timeout [COPY] [REPLACE] [AUTH password|AUTH2 username password] [KEYS key [key ...]]"

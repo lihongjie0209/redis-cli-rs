@@ -983,5 +983,79 @@
         "outcome": "ok"
       }
     ]
+  },
+  {
+    "label": "help-candidate-ready",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-help-candidate-ready/run-cya14id7/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/target/debug/redis-cli",
+        "sha256": "f01f20c3a0bd2b383e1b30a1236acafd2d8a67e1b2107a1218ea5bdbcd56185e"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/Test command-line hinting",
+      "/redis-cli survives",
+      "/redis-cli parses well-formed",
+      "/redis-cli bounds hostile"
+    ],
+    "partial_selection": true,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 3.5261021929909475,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - latest server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - no server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - old server",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (nested)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddlen)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddspec)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddsubs)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddargs)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli parses well-formed COMMAND DOCS with subcommands",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives an odd-length HELLO 3 reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli bounds hostile legacy help entries and arities",
+        "outcome": "ok"
+      }
+    ]
   }
 ]

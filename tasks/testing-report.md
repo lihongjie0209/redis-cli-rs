@@ -250,3 +250,24 @@ semantics separately; only stdout/stderr/status are claimed byte equality.
 Harness request decoder needed valid blank-line separator before piped RESP;
 added failing-then-passing socket parser unit regression first. Eight Python
 harness tests pass; reference-self mode fixture validation in progress.
+
+### Integrated help and controlled mode validation
+
+Integrated help original partial group now11/11 ok, exit0 in3.526s. Evidence
+artifacts/upstream-help-candidate-ready/run-cya14id7/result.json; named build
+hash/scenario evidence recorded as help-candidate-ready. Prior10 failures remain
+historical evidence and are superseded only for the scenarios rerun here.
+Source asset unchanged; direct offline reference and candidate both emit exactly
+`SUCCESS: 69/69 passed\n`. Line95 malformed adjacent quotes is upstream-ignored,
+recorded explicitly in coverage ledger instead of silently repairing asset.
+
+Mode fixtures: reference-self7/7 and candidate7/7 pass; scan binary pages and
+exact server/nonarray/count errors; pipe empty/success/error exact stdout/stderr/
+status. Artifacts /tmp/rcli-mode-self and artifacts/mode-fixtures-candidate.
+Random ECHO sentinel requests have semantic validation only, not byte identity.
+
+Latest help-build baseline149/149 passes (artifacts/differential-help-build,
+/tmp/rcli-help-baseline.log); session-regressions4/4 passes at
+artifacts/session-help-build. Full terminal integration and latency await parent
+ready notification. Full original candidate integration and cluster remain
+unaccepted; no skipped stage is claimed accepted.

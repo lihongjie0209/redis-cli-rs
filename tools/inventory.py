@@ -52,7 +52,7 @@ lines += ['', '## Modes and behavioral gaps', '',
           '| Standard/raw/CSV/JSON/quoted JSON/custom delimiters | Every deterministic fixture reply across every mode |',
           '| Command stdout PTY with separate stderr | `--pty` entry point; stdin is a pipe |',
           '| Fully interactive stdin PTY, completion, history, signals | Original candidate reverse-search failures; terminal agent implementation pending |',
-          '| Hints and malformed help | Original reference11 passed; candidate1 passed/10 failed; input agent implementation pending |',
+          '| Hints and malformed help | Original reference11 passed; integrated help candidate11 passed; malformed and asset scenarios retained |',
           '| Real isolated Redis / sorted key+DUMP state | Executable partial coverage; other state effects GAP |',
           '| AUTH/URI | Eight real URI regressions; ACL variants beyond default user remain GAP |',
           '| RESP negotiation/reconnect | GAP (fixture supports handshake, not assertions for every path) |',
@@ -74,9 +74,10 @@ for path in ['tests/integration/redis-cli.tcl', 'tests/unit/cluster/cli.tcl', 't
         if re.match(r'\s*test(?:_interactive_cli_with_prompt|_interactive_cli|_interactive_nontty_cli|_nontty_cli|_tty_cli)?\s+(?:"|\{)', line) or (path.endswith('cli.tcl') and '/support/' in path and line.startswith('proc ')):
             clean = line.strip().replace('|','\\|').replace('`', "'")
             lines.append(f'| `{path}:{number}` | {clean} | {observed(line)} |')
-lines += ['', '## Unmigrated hint vectors', '', 'The original complete asset succeeds in reference latest/no-server/legacy variants; all three candidate variants failed before running hints (--test_hint_file rejected). Individual vector success in the candidate remains GAP. Original file is retained in the pinned upstream archive; no hint implementation parity is claimed.']
+lines += ['', '## Hint vector provenance', '', 'The unmodified original complete asset succeeds in reference and integrated candidate latest/no-server/legacy variants. Direct offline execution prints SUCCESS: 69/69 passed on both. The malformed adjacent-quote vector at line95 is ignored upstream; that source defect is recorded, not silently repaired. Vector observations below refer to original whole-asset execution, not independent per-vector external invocations. Original file is retained in the pinned upstream archive; no hint implementation parity is claimed.']
 for number, line in enumerate(source('tests/assets/test_cli_hint_suite.txt').splitlines(), 1):
     if line.startswith(chr(34)):
-        lines.append('- GAP `tests/assets/test_cli_hint_suite.txt:' + str(number) + '` — ' + line.replace('`', chr(39)))
+        status = 'UPSTREAM-IGNORED malformed adjacent quotes' if number == 95 else 'Covered through original asset69/69 (three server variants)'
+        lines.append('- ' + status + ' `tests/assets/test_cli_hint_suite.txt:' + str(number) + '` — ' + line.replace('`', chr(39)))
 (root / 'docs/coverage.md').write_text('\n'.join(lines) + '\n')
 print(f'{len(options)} literal options inventoried')
