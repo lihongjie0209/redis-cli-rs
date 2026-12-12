@@ -25,3 +25,28 @@ Known gaps / unsupported list (rejected, never silently accepted): -t; --askpass
 New user test migration requirement acknowledged: preserve upstream provenance and exact assertions, minimal unit regressions before differential reruns, retain integration coverage, enumerate unmigrated tests. Read relevant portions of tests/integration/redis-cli.tcl, tests/unit/cluster/cli.tcl, tests/support/cli.tcl and tests/assets/test_cli_hint_suite.txt. Initial tokenizer/args tests derive from Parsing quotes, Quoted input arguments, Invalid quoted input arguments, and Options -X with illegal argument. Parser projections do not claim their server assertions (OK/PONG/value) are migrated. Remaining URI and quoting cases being expanded next. Cluster manager suite, hint expected-output suite, TLS support helpers, and all remaining server-facing CLI integration tests unmigrated here; tester owns external verification.
 
 Commit SHA: initial implementation commit is the commit containing this report (resolve git log -1). No blockers for initial integration.
+
+## Upstream migration and lint follow-up
+
+Initial implementation SHA: a170e53bbbe0773e81a2c547cace67592956a653 (parent integrated).
+Follow-up status: complete, awaiting parent instructions. Follow-up SHA: the commit containing this section (resolve `git log -1 --format=%H`).
+
+API CHANGE approved by parent: `Action::Run(Box<Config>)`; parent must dereference at main handoff. This fixes clippy::large_enum_variant without changing parsed behavior. Fixed both collapsible_if findings. Added deterministic private environment injection for tests without process-wide environment mutation. Fixed numeric parsing of leading vertical tab (C isspace accepts it).
+
+Upstream provenance at pinned 666220065b7cd5073fde6d176dbd278b510c263c:
+- tests/integration/redis-cli.tcl:377-395 "Parsing quotes": all input/value cases projected into tokenizer tests, including surrounding spaces, escaped literal quotes, tabs, both invalid closing cases with exact `Invalid argument(s)\n`, and quotes after unquoted key.
+- :585-604 "Quoted input arguments", "No accidental unquoting of input arguments", "Invalid quoted input arguments": binary NUL/AA token assertions and unterminated/multiple-token checks. The caller still must require exactly one token per quoted argv.
+- :1144-1148 "Options -X with illegal argument": exact diagnostics for conflict and missing value, strengthening upstream's wildcard assertions.
+- :1539-1616 eight URI auth regression cases: all projected onto user/auth fields, including empty user legacy AUTH, explicit ACL user, previous -a override, previous --user override, stale user clearing, empty userinfo clearing previous password, empty userinfo skipping AUTH, and empty password skipping AUTH. Original PONG/NOAUTH server assertions are NOT claimed migrated; tester was notified to retain them in integration suite.
+- Additional minimal regressions: REDISCLI_AUTH binary fallback and warning suppression/ordering, atoi/strtoll prefix/overflow, byte argv, RESP/output precedence, delimiters, vertical-tab number whitespace.
+
+Explicit unmigrated upstream tests: all tests in tests/unit/cluster/cli.tcl (cluster topology/manager, server-facing); every hint expected-output case in tests/assets/test_cli_hint_suite.txt (metadata hint engine outside owned scope); tests/support/cli.tcl helper behavior (TLS harness, process execution/output reading); all other tests in tests/integration/redis-cli.tcl (TTY rendering/history, pubsub, output formats, redirections, stdin process effects, latency, help/hints, RESP handshake, scanning and key statistics, and original server effects of projected cases). These remain parent's/tester's integration responsibility, not a claim of test coverage. No unrelated server-engine tests copied.
+
+Final verification:
+- `rustfmt --edition 2024 src/args.rs src/input.rs`: pass. (Explicit edition required for direct rustfmt, Cargo already edition 2024.)
+- `rustc --edition=2024 --test src/args.rs -o /tmp/rcli-args-tests; timeout 10 /tmp/rcli-args-tests`: 11 passed.
+- `rustc --edition=2024 --test src/input.rs -o /tmp/rcli-input-tests; timeout 10 /tmp/rcli-input-tests`: 4 passed.
+- Temporary standalone Cargo harness /tmp/rcli-input-validation imports both owned modules with public path modules; `cargo clippy --manifest-path /tmp/rcli-input-validation/Cargo.toml --all-targets --all-features --locked -- -D warnings`: pass, confirms owned code including test targets is linted.
+- Required project `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features --locked -- -D warnings`: pass. This worktree's parent skeleton has no module registrations and runs 0 tests; standalone tests above are the meaningful checks. Parent separately reported initial integrated app had 35 passing tests.
+
+Known unsupported modes and numeric hex-float gap from initial report remain; no new compatibility claim. No blockers. Waiting for parent feedback after delivering commit.

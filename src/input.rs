@@ -121,4 +121,29 @@ mod tests {
             vec![b"a\x0bb".to_vec(), b"c".to_vec()]
         );
     }
+    // Argument/value projections of all quote cases in
+    // tests/integration/redis-cli.tcl:377-395, "Parsing quotes".
+    // Server OK and GET assertions remain integration-test responsibilities.
+    #[test]
+    fn upstream_parsing_quotes_all_argument_projections() {
+        for (line, expected) in [
+            (br#"set key "bar""#.as_slice(), b"bar".as_slice()),
+            (br#"set key " bar ""#, b" bar "),
+            (br#"set key "\"bar\"""#, br#""bar""#),
+            (b"set key \"\tbar\t\"", b"\tbar\t"),
+        ] {
+            let args = split_args(line).unwrap();
+            assert_eq!(
+                args,
+                vec![b"set".to_vec(), b"key".to_vec(), expected.to_vec()]
+            );
+        }
+        for line in [br#"get ""key"#.as_slice(), br#"get "key"x"#] {
+            assert_eq!(split_args(line).unwrap_err(), b"Invalid argument(s)\n");
+        }
+        assert_eq!(
+            split_args(br#"set key"" bar"#).unwrap(),
+            vec![b"set".to_vec(), b"key".to_vec(), b"bar".to_vec()]
+        );
+    }
 }

@@ -35,7 +35,7 @@ pub struct Config {
 
 #[derive(Debug, Clone)]
 pub enum Action {
-    Run(Config),
+    Run(Box<Config>),
     Help,
     Version,
 }
@@ -87,6 +87,10 @@ const AUTH_WARNING: &[u8] = b"Warning: Using a password with '-a' or '-u' option
 /// Command arguments remain quoted until the caller prepares the command,
 /// preserving upstream connection-before-quoted-input-error ordering.
 pub fn parse(args: Vec<OsString>) -> Result<Action, Vec<u8>> {
+    parse_with_auth(args, std::env::var_os("REDISCLI_AUTH").map(bytes))
+}
+
+fn parse_with_auth(args: Vec<OsString>, env_auth: Option<Vec<u8>>) -> Result<Action, Vec<u8>> {
     let args: Vec<Vec<u8>> = args.into_iter().map(bytes).collect();
     let mut c = Config::default();
     let mut i = 0;
@@ -170,18 +174,18 @@ pub fn parse(args: Vec<OsString>) -> Result<Action, Vec<u8>> {
         return Err(c.warnings);
     }
     if c.auth.is_none() {
-        c.auth = std::env::var_os("REDISCLI_AUTH").map(bytes);
+        c.auth = env_auth;
     }
     if c.resp2 {
         c.resp3 = false;
     }
-    Ok(Action::Run(c))
+    Ok(Action::Run(Box::new(c)))
 }
 
 // strtoll(..., NULL, 10): whitespace, sign, decimal prefix, saturation.
 fn integer(v: &[u8]) -> i64 {
     let mut i = 0;
-    while i < v.len() && v[i].is_ascii_whitespace() {
+    while i < v.len() && matches!(v[i], b' ' | b'\t' | b'\n' | b'\r' | 11 | 12) {
         i += 1;
     }
     let negative = v.get(i) == Some(&b'-');
@@ -210,13 +214,13 @@ fn port(v: &[u8]) -> Result<u16, Vec<u8>> {
 
 fn float_prefix(v: &[u8]) -> f64 {
     let s = String::from_utf8_lossy(v);
-    let s = s.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let s = s.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '\x0b');
     // Trying successively shorter prefixes also handles an incomplete exponent.
     for end in (1..=s.len()).rev() {
-        if s.is_char_boundary(end) {
-            if let Ok(n) = s[..end].parse::<f64>() {
-                return n;
-            }
+        if s.is_char_boundary(end)
+            && let Ok(n) = s[..end].parse::<f64>()
+        {
+            return n;
         }
     }
     0.0
@@ -298,10 +302,10 @@ fn uri(v: &[u8], c: &mut Config) -> Result<(), Vec<u8>> {
         c.host_bytes = host.to_vec();
         c.host = String::from_utf8_lossy(host).into_owned();
     }
-    if let Some(path) = path {
-        if path + 1 < rest.len() {
-            c.db = i64::from(integer(&rest[path + 1..]) as i32);
-        }
+    if let Some(path) = path
+        && path + 1 < rest.len()
+    {
+        c.db = i64::from(integer(&rest[path + 1..]) as i32);
     }
     Ok(())
 }
@@ -312,8 +316,8 @@ use std::ops::Neg;
 mod tests {
     use super::*;
     fn run(argv: &[&str]) -> Config {
-        match parse(argv.iter().map(OsString::from).collect()).unwrap() {
-            Action::Run(c) => c,
+        match parse_with_auth(argv.iter().map(OsString::from).collect(), None).unwrap() {
+            Action::Run(c) => *c,
             _ => panic!("expected Run"),
         }
     }
@@ -405,5 +409,98 @@ mod tests {
             panic!()
         };
         assert_eq!(c.command, vec![b"SET".to_vec(), vec![255], vec![254]]);
+    }
+    // Provenance: Redis 666220065 tests/integration/redis-cli.tcl:1539-1616.
+    // These project all eight upstream -u auth regressions onto parsed fields;
+    // exact PONG/NOAUTH server assertions must remain in the external suite.
+    #[test]
+    fn upstream_uri_auth_regression_projections() {
+        let c = run(&["-u", "redis://:uri-no-username-pass@localhost:6379", "PING"]);
+        assert_eq!(c.user, None);
+        assert_eq!(c.auth.as_deref(), Some(b"uri-no-username-pass".as_slice()));
+        let c = run(&[
+            "-u",
+            "redis://default:uri-no-username-pass@localhost:6379",
+            "PING",
+        ]);
+        assert_eq!(c.user.as_deref(), Some(b"default".as_slice()));
+        assert_eq!(c.auth.as_deref(), Some(b"uri-no-username-pass".as_slice()));
+        let c = run(&[
+            "-a",
+            "wrong-pass",
+            "-u",
+            "redis://default:uri-no-username-pass@localhost:6379",
+            "PING",
+        ]);
+        assert_eq!(c.auth.as_deref(), Some(b"uri-no-username-pass".as_slice()));
+        let c = run(&[
+            "--user",
+            "wronguser",
+            "-u",
+            "redis://default:uri-no-username-pass@localhost:6379",
+            "PING",
+        ]);
+        assert_eq!(c.user.as_deref(), Some(b"default".as_slice()));
+        let c = run(&[
+            "--user",
+            "wronguser",
+            "-u",
+            "redis://:uri-no-username-pass@localhost:6379",
+            "PING",
+        ]);
+        assert_eq!(c.user, None);
+        let c = run(&[
+            "-a",
+            "uri-no-username-pass",
+            "-u",
+            "redis://@localhost:6379",
+            "PING",
+        ]);
+        assert_eq!(c.auth, None);
+        let c = run(&["-u", "redis://@localhost:6379", "PING"]);
+        assert_eq!(c.auth, None);
+        let c = run(&["-u", "redis://default:@localhost:6379", "PING"]);
+        assert_eq!(c.user.as_deref(), Some(b"default".as_slice()));
+        assert_eq!(c.auth, None);
+    }
+    #[test]
+    fn environment_fallback_and_password_warning_order() {
+        fn env_run(argv: &[&str]) -> Config {
+            let Action::Run(c) = parse_with_auth(
+                argv.iter().map(OsString::from).collect(),
+                Some(vec![255, b'p']),
+            )
+            .unwrap() else {
+                panic!()
+            };
+            *c
+        }
+        let c = env_run(&[]);
+        assert_eq!(c.auth, Some(vec![255, b'p']));
+        assert!(c.warnings.is_empty());
+        assert_eq!(env_run(&["-a", ""]).auth, Some(Vec::new()));
+        let c = env_run(&["-a", "pw", "-u", "redis://@localhost"]);
+        assert_eq!(c.auth, Some(vec![255, b'p']));
+        assert!(c.warnings.is_empty());
+        let c = env_run(&["-a", "pw"]);
+        assert_eq!(c.warnings, AUTH_WARNING);
+        let err = parse_with_auth(
+            ["-a", "pw", "-x", "-X", "tag"].map(OsString::from).to_vec(),
+            None,
+        )
+        .unwrap_err();
+        let mut expected = AUTH_WARNING.to_vec();
+        expected.extend_from_slice(b"Options -x and -X are mutually exclusive.\n");
+        assert_eq!(err, expected);
+        assert!(
+            env_run(&["-a", "pw", "--no-auth-warning"])
+                .warnings
+                .is_empty()
+        );
+    }
+    #[test]
+    fn c_numeric_vertical_tab_whitespace_regression() {
+        assert_eq!(integer(b"\x0b-12tail"), -12);
+        assert_eq!(float_prefix(b"\x0b0.5tail"), 0.5);
     }
 }
