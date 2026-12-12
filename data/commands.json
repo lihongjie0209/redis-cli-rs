@@ -5,6 +5,9 @@
     "source_paths": "src/commands/*.json; tests/assets/test_cli_hint_suite.txt",
     "license": "Upstream Redis data: RSALv2 OR SSPLv1 OR AGPLv3; see pinned LICENSE.txt. No permissive relicensing. Local package publish=false; release policy undecided.",
     "transform": "Redis generate-command-code.py normalization: lowercase argument name/display, uppercase token; CLI fields only.",
+    "excluded_experimental_commands": [
+      "SFLUSH"
+    ],
     "sha256": {
       "LICENSE.txt": "4a0e416b9537688f30dfe69ddaceb2ca64d96b7df02a0a6760d376890ddc4e40",
       "src/commands/acl-cat.json": "e1fa25ea82aa4923788b2866b693d847378dd5feef1d5502c26a521dcb327774",
@@ -9099,49 +9102,6 @@
               "flags": [
                 "multiple"
               ]
-            }
-          ]
-        }
-      ]
-    },
-    "sflush": {
-      "summary": "Remove all keys from selected range of slots.",
-      "since": "8.0.0",
-      "group": "server",
-      "arguments": [
-        {
-          "name": "data",
-          "type": "block",
-          "flags": [
-            "multiple"
-          ],
-          "arguments": [
-            {
-              "name": "slot-start",
-              "type": "integer"
-            },
-            {
-              "name": "slot-last",
-              "type": "integer"
-            }
-          ]
-        },
-        {
-          "name": "flush-type",
-          "type": "oneof",
-          "flags": [
-            "optional"
-          ],
-          "arguments": [
-            {
-              "name": "async",
-              "type": "pure-token",
-              "token": "ASYNC"
-            },
-            {
-              "name": "sync",
-              "type": "pure-token",
-              "token": "SYNC"
             }
           ]
         }

@@ -445,7 +445,7 @@ mod tests {
         let value: serde_json::Value =
             serde_json::from_slice(include_bytes!("../data/commands.json")).unwrap();
         let help = Help::builtin();
-        assert_eq!(help.entries.len(), 480);
+        assert_eq!(help.entries.len(), 479);
         let (mut passed, mut malformed) = (0, 0);
         for (line_number, line) in value["hint_suite"].as_str().unwrap().lines().enumerate() {
             if line.starts_with('#') || line.is_empty() {
@@ -474,6 +474,14 @@ mod tests {
             passed += 1;
         }
         assert_eq!((passed, malformed), (69, 1));
+    }
+    // Minimal regression before regeneration: upstream create_command skips
+    // EXPERIMENTAL JSON entries (notably SFLUSH) even in offline help.
+    #[test]
+    fn builtin_excludes_experimental_commands_like_upstream_generator() {
+        let help = Help::builtin();
+        assert_eq!(help.help(&[b"SFLUSH".to_vec()]), b"\r\n");
+        assert!(help.complete(b"SFLUSH").is_empty());
     }
     #[test]
     fn builtin_help_exact_get_and_unknown() {

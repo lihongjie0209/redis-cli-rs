@@ -40,6 +40,7 @@ def main():
                               'src/commands', 'tests/assets/test_cli_hint_suite.txt', 'LICENSE.txt'],
                              check=True, capture_output=True, timeout=30).stdout
     commands, subs, hashes = {}, [], {}
+    excluded = []
     suite = ''
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         for member in sorted(tar.getmembers(), key=lambda m: m.name):
@@ -49,6 +50,9 @@ def main():
             if member.name.endswith('.json'):
                 hashes[member.name] = hashlib.sha256(data).hexdigest()
                 for name, raw in json.loads(data).items():
+                    if "EXPERIMENTAL" in raw.get("command_flags", []):
+                        excluded.append(name)
+                        continue
                     doc = {k: raw[k] for k in ('summary', 'since', 'group') if k in raw}
                     if 'arguments' in raw:
                         doc['arguments'] = [argument(a) for a in raw['arguments']]
@@ -69,6 +73,7 @@ def main():
             'source_paths': 'src/commands/*.json; tests/assets/test_cli_hint_suite.txt',
             'license': 'Upstream Redis data: RSALv2 OR SSPLv1 OR AGPLv3; see pinned LICENSE.txt. No permissive relicensing. Local package publish=false; release policy undecided.',
             'transform': 'Redis generate-command-code.py normalization: lowercase argument name/display, uppercase token; CLI fields only.',
+            'excluded_experimental_commands': excluded,
             'sha256': hashes,
         },
         'commands': commands,
