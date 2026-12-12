@@ -395,11 +395,15 @@ fn replconf_reply(
 fn replconf(session: &mut Session, key: &[u8], value: &[u8]) -> io::Result<Replconf> {
     crate::stdio::stderr()
         .write_all(&[b"sending REPLCONF ".as_slice(), key, b" ", value, b"\n"].concat())?;
-    replconf_reply(
+    let result = replconf_reply(
         session.command(&[b"REPLCONF".to_vec(), key.to_vec(), value.to_vec()]),
         key,
         &mut crate::stdio::stderr(),
-    )
+    )?;
+    if result == Replconf::Failed {
+        std::process::exit(1);
+    }
+    Ok(result)
 }
 
 fn rdb_started(filename: &[u8], length: Option<u64>) -> Vec<u8> {
@@ -434,27 +438,32 @@ fn rdb_file_error(prefix: &[u8], filename: &[u8], error: &io::Error) -> Vec<u8> 
 
 pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
     if replconf(session, b"capa", b"eof")? == Replconf::Failed {
-        return Ok(1);
+        std::process::exit(1);
     }
     if replconf(session, b"rdb-only", b"1")? == Replconf::Failed {
-        return Ok(1);
+        std::process::exit(1);
     }
     if config.functions_rdb {
         match replconf(session, b"rdb-filter-only", b"functions")? {
             Replconf::Accepted => {}
-            Replconf::Failed => return Ok(1),
+            Replconf::Failed => std::process::exit(1),
             Replconf::Unsupported => {
                 crate::cli_eprintln!("Failed requesting functions only RDB from server, aborting");
-                return Ok(1);
+                std::process::exit(1);
             }
         }
     }
+    backup_rdb(session, config)
+}
+
+/// Transfer without CLI setup, as cluster backup's getRDB(node) does.
+pub(crate) fn backup_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
     let filename = config.rdb.as_deref().unwrap_or(b"-");
     let header = match crate::replication::send_sync(session, true, &mut crate::stdio::stderr()) {
         Ok(header) => header,
         Err(error) => {
             crate::stdio::stderr().write_all(&error.0)?;
-            return Ok(1);
+            std::process::exit(1);
         }
     };
     let length = header.length;
@@ -482,7 +491,7 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
                     filename,
                     &error,
                 ))?;
-                return Ok(1);
+                std::process::exit(1);
             }
         }
     };
@@ -499,11 +508,11 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
         let size = session.read_raw(&mut buffer[..needed]).unwrap_or(0);
         if size == 0 {
             crate::cli_eprintln!("I/O Error reading RDB payload from socket");
-            return Ok(1);
+            std::process::exit(1);
         }
         count += size as u64;
         if !write_rdb(&mut file, &buffer[..size])? {
-            return Ok(1);
+            std::process::exit(1);
         }
         if let Some(marker) = &marker {
             tail.extend_from_slice(&buffer[..size]);
@@ -529,7 +538,15 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
         && let Err(error) = file.sync_all()
     {
         crate::stdio::stderr().write_all(&rdb_file_error(b"Fail to fsync", filename, &error))?;
-        return Ok(1);
+        std::process::exit(1);
+    }
+    #[cfg(unix)]
+    if file.is_none() {
+        // Source getRDB closes fd1 for --rdb -, without fclose(stdout).
+        // Any pending stdio data therefore has the same failed final flush.
+        unsafe {
+            libc::close(1);
+        }
     }
     Ok(0)
 }

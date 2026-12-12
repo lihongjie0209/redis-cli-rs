@@ -29,20 +29,37 @@ extern "C" fn interactive_interrupt(_: libc::c_int) {
     }
 }
 
+fn report_cli_error(error: &io::Error) {
+    if error.kind() == io::ErrorKind::Unsupported {
+        let _ = writeln!(redis_cli_rs::stdio::stderr(), "{}", error_text(error));
+    } else {
+        let _ = writeln!(
+            redis_cli_rs::stdio::stderr(),
+            "Error: {}",
+            error_text(error)
+        );
+    }
+}
+
+fn finish_standalone_tool(result: io::Result<u8>) -> ! {
+    let status = match result {
+        Ok(status) => status,
+        Err(error) => {
+            report_cli_error(&error);
+            1
+        }
+    };
+    // Pinned standalone modes call exit(), which flushes stdio without
+    // unwinding a live Redis/TLS context and sending an extra close_notify.
+    std::process::exit(i32::from(status));
+}
+
 fn main() -> ExitCode {
     redis_cli_rs::runtime_signals::restore_inherited_sigpipe();
     match run() {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
-            if error.kind() == io::ErrorKind::Unsupported {
-                let _ = writeln!(redis_cli_rs::stdio::stderr(), "{}", error_text(&error));
-            } else {
-                let _ = writeln!(
-                    redis_cli_rs::stdio::stderr(),
-                    "Error: {}",
-                    error_text(&error)
-                );
-            }
+            report_cli_error(&error);
             ExitCode::FAILURE
         }
     }
@@ -104,15 +121,19 @@ fn run() -> io::Result<u8> {
     }
     if let Some(tool) = selected_tool(&config) {
         if tool == Tool::Extra && !config.extra.requires_connection() {
-            return redis_cli_rs::extra_diagnostics::run(None, &config, &config.extra);
+            finish_standalone_tool(redis_cli_rs::extra_diagnostics::run(
+                None,
+                &config,
+                &config.extra,
+            ));
         }
         let Some(mut session) = connect(&config, false)? else {
             return Ok(1);
         };
         if !matches!(initialize(&mut session, &config), Ok(true)) {
-            return Ok(1);
+            std::process::exit(1);
         }
-        return match tool {
+        let result = match tool {
             Tool::Latency => {
                 redis_cli_rs::diagnostics::latency(&mut session, &config, mode(&config))
             }
@@ -131,6 +152,7 @@ fn run() -> io::Result<u8> {
                 matches!(mode(&config), OutputMode::Standard),
             ),
         };
+        finish_standalone_tool(result);
     }
     if config.test_hint.is_some() || config.test_hint_file.is_some() {
         let mut session = connect(&config, true)?;
@@ -285,7 +307,7 @@ fn run_eval(mut config: Config) -> io::Result<u8> {
             return Ok(1);
         };
         if !matches!(initialize(&mut session, &config), Ok(true)) {
-            return Ok(1);
+            std::process::exit(1);
         }
         if config.ldb {
             redis_cli_rs::cli_println!(
