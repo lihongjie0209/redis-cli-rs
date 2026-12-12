@@ -261,13 +261,25 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
         );
         return Ok(1);
     }
-    pipe_loop(
+    let result = pipe_loop(
         &mut LivePipe(session),
         i64::from(config.pipe_timeout),
         last_read,
         &mut crate::stdio::stdout(),
         &mut crate::stdio::stderr(),
-    )
+    );
+    #[cfg(windows)]
+    return finish_plain_pipe(session, result);
+    #[cfg(not(windows))]
+    result
+}
+
+#[cfg(windows)]
+fn finish_plain_pipe(session: &mut Session, result: io::Result<u8>) -> io::Result<u8> {
+    // Windows process teardown resets live plain sockets. Drop the owned TCP
+    // socket here; TLS must retain the standalone no-close_notify policy.
+    session.disconnect_plain();
+    result
 }
 
 #[cfg(any(unix, windows))]
@@ -1032,6 +1044,7 @@ mod pipe_source_tests {
 #[cfg(all(test, windows))]
 mod windows_pipe_port_regressions {
     use super::windows_pipe::{PollFd, ready};
+    use super::{Config, Session};
 
     #[test]
     fn winsock_ready_masks_match_source_read_first_contract() {
@@ -1061,5 +1074,22 @@ mod windows_pipe_port_regressions {
             std::mem::offset_of!(PollFd, revents),
             std::mem::size_of::<usize>() + 2
         );
+    }
+    #[test]
+    fn plain_pipe_finish_preserves_status_and_error() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut session = Session::connect(&Config {
+            port: i32::from(listener.local_addr().unwrap().port()),
+            connect_timeout: 0.5,
+            ..Config::default()
+        })
+        .unwrap();
+        let (_peer, _) = listener.accept().unwrap();
+        assert_eq!(super::finish_plain_pipe(&mut session, Ok(7)).unwrap(), 7);
+        let error =
+            super::finish_plain_pipe(&mut session, Err(std::io::Error::other("owned result")))
+                .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::Other);
+        assert_eq!(error.to_string(), "owned result");
     }
 }

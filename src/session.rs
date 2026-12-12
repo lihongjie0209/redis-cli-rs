@@ -183,6 +183,20 @@ impl Session {
         self.error = None;
     }
 
+    /// Close only an actual plain socket before Windows standalone pipe exit.
+    #[cfg(windows)]
+    pub fn disconnect_plain(&mut self) -> bool {
+        match self.stream {
+            Transport::Tcp(_) => {
+                self.disconnect();
+                true
+            }
+            Transport::Closed => true,
+            #[cfg(feature = "tls")]
+            Transport::Tls(_) => false,
+        }
+    }
+
     pub fn connect(config: &Config) -> io::Result<Self> {
         #[cfg(unix)]
         let stream = if let Some(path) = &config.socket_bytes {
@@ -1460,5 +1474,24 @@ mod windows_pipe_port_regressions {
         let mut bytes = [0; 14];
         peer.read_exact(&mut bytes).unwrap();
         assert_eq!(&bytes, b"*1\r\n$4\r\nPING\r\n");
+    }
+    #[test]
+    fn disconnect_plain_delivers_eof_while_session_is_alive_and_is_idempotent() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut session = Session::connect(&Config {
+            port: i32::from(listener.local_addr().unwrap().port()),
+            connect_timeout: 0.5,
+            ..Config::default()
+        })
+        .unwrap();
+        let (mut peer, _) = listener.accept().unwrap();
+        peer.set_read_timeout(Some(std::time::Duration::from_millis(100)))
+            .unwrap();
+        // Observe EOF before any process exit or Session drop.
+        session.disconnect_plain();
+        assert_eq!(peer.read(&mut [0; 1]).unwrap(), 0);
+        assert!(matches!(session.stream, Transport::Closed));
+        assert!(session.disconnect_plain());
+        assert!(matches!(session.stream, Transport::Closed));
     }
 }
