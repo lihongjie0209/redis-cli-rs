@@ -309,3 +309,11 @@ class OrderedClusterSourceTests(unittest.TestCase):
         module_spec.loader.exec_module(module)
         self.assertEqual(module.source_error_count([(b'2', b'B')], [(b'3', b'C')]), 2)
         self.assertEqual(module.source_error_count([(b'2tail', b'B')], []), 1)
+
+class RepairSourceWireTests(unittest.TestCase):
+    def test_nonowner_is_counted_in_both_source_passes(self):
+        path = pathlib.Path(__file__).resolve().parents[1] / 'tools/cluster-repair-order.py'
+        module_spec = importlib.util.spec_from_file_location('repair_order', path)
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        self.assertEqual(module.expected_nonowner_counts(), [7, 7, 2, 2])

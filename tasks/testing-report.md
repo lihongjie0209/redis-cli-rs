@@ -1308,3 +1308,38 @@ This registered-main receipt is separate from earlier owner-provided binaries
 in d5666c5. Original6/8 RED retained, no expectations/tool changes. No owner21 or
 broad repeats. Holding for protocol canonical7,2 repair-order fixture proposal;
 backup union success does not imply repair-order/lifecycle acceptance.
+
+
+### Canonical7,2 repair ordering and extra configured-owner COUNT baseline
+
+Approved NEW tools/cluster-repair-order.py only. Two ownedfake masters with
+consistent per-endpointmetadata: A all0-16383 and sole migrator7then2→B, B no
+slots/importers. CLUSTERfixA/--cluster-yes, COUNTinteger0, STABLE+OK modeled;
+normalINFO/NODES/CLUSTERINFO/DBSIZE supported, GETKEYS unneeded sourceCase4.
+No realRedis, keys/moves, FIXfilesystem effects or alias/prefix/invalidslot cases.
+Reference source-first then SAMEreference repeat passes exactfullstreams/status/
+wire including actualRESPbytes perendpoint and global orderedcommand events.
+Source repairs banner/Case4/STABLE7,2, queries ownerA ZEROtimes; legitimate B
+COUNTsequence7,7,2,2 fromtwo sourcepasses6731owners+6795importerdetection.
+All legitimate nonowner queries retained, notremoved/normalized.
+
+Baseline BOTH runnerEXIT1 at artifacts/cluster-repair-order-baseline-default/-tls,
+allsource expectationsvalid and reference_self_equal=true. Candidate repairs
+banner/Case4/STABLE2,7; extraownerA COUNT2,7; legitimateB COUNT2,2,7,7.
+CLIstatus0/stderrempty match, stdout/fullwire differ. Separate comparison fields
+retain ordering andownerextra-query defects independently; completeendpointargs,
+actualRESPrawrequests, metadata, fakeSTABLEeffects and snapshots kept.
+Frozen before productionchanges: default234d79d97e0eda57514ea4b27a0363c2d7c87798abb5d54d6432ea5ec61f2ee4;
+TLSf7d93e113761e01a5aea47d42c239dcd963badcb4b5139197a5eb9e0cfce3576.
+TLS-feature binary uses plainTCP in thisfixture. Parent sentvalidsource receipt
+BEFOREcandidateinterpretation and baseline BEFOREproductionfix.
+
+Initial sourcefixture omitted normalDBSIZE and expected oneBcount/slot; raw
+reference showedtwo validpasses and finalsummaryDBSIZE. AddedunitRED/GREEN
+forlegitimateBcountsequence; integer0DBSIZE response correctedfixture. Initial
+source-onlyinvalidexpectation retained ascluster-repair-order-source, notcounted
+as sourcefailure/candidateevidence. Corrected source-only golden at
+cluster-repair-order-source-corrected; finalbothbaseline includesreference-repeat
+validation. Five-secondchild,2speerread/3sthreadjoin bounds and ownedcleanup.
+Python28tests/pycompile/diffcheck pass. No source edits, sorting, normalization,
+ownerquery filtering, other probes or broadsuite reruns. Await unit-first fixes.

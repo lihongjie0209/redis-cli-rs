@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Canonical7,2 Case4 repair byte/wire fixture; no real Redis or FIX mutation.
+
+Two owned fake masters model STABLE acknowledgements. A owns all slots and is
+sole migrator7 then2 to B; B has no slots/importers. COUNT replies integer0.
+Source validation and a complete reference repeat precede candidate execution.
+Owner COUNT extras remain a separate comparison, never stripped from wire.
+"""
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import socket
+import subprocess
+import threading
+
+spec=importlib.util.spec_from_file_location('redirect',pathlib.Path(__file__).with_name('redirect-regressions.py'))
+redirect=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(redirect)
+IDS={'A':b'a'*40,'B':b'b'*40}
+
+
+class WireReader:
+    def __init__(self,stream):
+        self.stream=stream;self.raw=bytearray()
+    def readline(self):
+        data=self.stream.readline();self.raw.extend(data);return data
+    def read(self,n):
+        data=self.stream.read(n);self.raw.extend(data);return data
+
+
+class Peers:
+    def __init__(self):
+        self.listeners={}
+        for name in ('A','B'):
+            listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(4);listener.settimeout(.1)
+            self.listeners[name]=listener
+        self.ports={name:s.getsockname()[1] for name,s in self.listeners.items()}
+
+    def start(self):
+        self.stop=threading.Event();self.lock=threading.Lock();self.threads=[]
+        self.open_slots=[7,2];self.wire={'A':[],'B':[]};self.raw_wire={'A':[],'B':[]};self.events=[];self.errors=[];self.effects=[]
+        for name in ('A','B'):
+            thread=threading.Thread(target=self.accept,args=(name,),daemon=True);self.threads.append(thread);thread.start()
+
+    def topology(self,myself):
+        lines=[]
+        for name in ('A','B'):
+            port=self.ports[name];bus=port+10000 if port<=55535 else port-10000
+            flags=b'myself,master' if name==myself else b'master'
+            base=IDS[name]+b' 127.0.0.1:'+str(port).encode()+b'@'+str(bus).encode()+b' '+flags+b' - 0 0 1 connected'
+            if name=='A':
+                base+=b' 0-16383'+b''.join(b' ['+str(slot).encode()+b'->-'+IDS['B']+b']' for slot in self.open_slots)
+            lines.append(base+b'\n')
+        return b''.join(lines)
+
+    def accept(self,name):
+        while not self.stop.is_set():
+            try:conn,_=self.listeners[name].accept()
+            except socket.timeout:continue
+            except OSError:return
+            thread=threading.Thread(target=self.serve,args=(name,conn),daemon=True)
+            self.threads.append(thread);thread.start()
+
+    def serve(self,name,conn):
+        try:
+            with conn,conn.makefile('rb') as stream:
+                conn.settimeout(2)
+                reader=WireReader(stream)
+                while not self.stop.is_set():
+                    reader.raw.clear()
+                    args=redirect.request(reader)
+                    if args is None:return
+                    with self.lock:
+                        self.wire[name].append(args)
+                        self.raw_wire[name].append(bytes(reader.raw).hex())
+                        self.events.append(dict(endpoint=name,args_hex=[a.hex() for a in args]))
+                        upper=[arg.upper() for arg in args]
+                        if upper==[b'INFO']:
+                            data=b'# Server\r\nredis_version:8.0.0\r\ncluster_enabled:1\r\n'
+                            response=b'$'+str(len(data)).encode()+b'\r\n'+data+b'\r\n'
+                        elif upper==[b'DBSIZE']:
+                            response=b':0\r\n'
+                        elif upper==[b'CLUSTER',b'NODES']:
+                            data=self.topology(name);response=b'$'+str(len(data)).encode()+b'\r\n'+data+b'\r\n'
+                        elif upper==[b'CLUSTER',b'INFO']:
+                            data=b'cluster_state:ok\r\ncluster_slots_assigned:16384\r\ncluster_known_nodes:2\r\n'
+                            response=b'$'+str(len(data)).encode()+b'\r\n'+data+b'\r\n'
+                        elif len(upper)==3 and upper[:2]==[b'CLUSTER',b'COUNTKEYSINSLOT'] and args[2] in (b'7',b'2'):
+                            response=b':0\r\n'
+                        elif len(upper)==4 and upper[:2]==[b'CLUSTER',b'SETSLOT'] and args[2] in (b'7',b'2') and upper[3]==b'STABLE' and name=='A':
+                            slot=int(args[2]);self.effects.append(dict(endpoint=name,slot=slot,effect='STABLE'))
+                            if slot in self.open_slots:self.open_slots.remove(slot)
+                            response=b'+OK\r\n'
+                        else:
+                            self.errors.append('unexpected '+name+' '+repr(args));response=b'-ERR unexpected fixture command\r\n'
+                    conn.sendall(response)
+        except (OSError,ValueError) as exc:
+            if not self.stop.is_set():self.errors.append(name+': '+str(exc))
+
+    def finish(self):
+        self.stop.set()
+        for thread in list(self.threads):thread.join(3)
+        if any(t.is_alive() for t in self.threads):self.errors.append('owned fixture deadline')
+        return dict(endpoints={name:[[arg.hex() for arg in args] for args in wire] for name,wire in self.wire.items()},raw_endpoints=self.raw_wire,events=self.events,effects=self.effects,errors=self.errors,remaining_open=self.open_slots)
+
+    def close(self):
+        for listener in self.listeners.values():listener.close()
+
+
+def capture(peers,binary,root,role,timeout):
+    peers.start()
+    initial={name:peers.topology(name).hex() for name in ('A','B')}
+    env={k:v for k,v in os.environb.items() if not k.startswith(b'REDISCLI_') and k not in (b'FAKETTY',b'FAKETTY_WITH_PROMPT',b'LD_PRELOAD')}
+    env.update({b'LC_ALL':b'C',b'LANG':b'C',b'TERM':b'dumb'})
+    argv=[b'redis-cli',b'--cluster',b'fix',b'127.0.0.1:'+str(peers.ports['A']).encode(),b'--cluster-yes']
+    proc=subprocess.Popen(argv,executable=os.fsencode(binary),stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env)
+    expired=False
+    try:out,err=proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        expired=True;proc.kill();out,err=proc.communicate(timeout=2)
+    finally:wire=peers.finish()
+    banners=[int(v) for v in re.findall(rb'>>> Fixing open slot ([0-9]+)',out)]
+    case4=[int(v) for v in re.findall(rb'>>> Case 4: Closing slot ([0-9]+)',out)]
+    counts={name:[int(bytes.fromhex(args[2])) for args in commands if len(args)==3 and [bytes.fromhex(a).upper() for a in args[:2]]==[b'CLUSTER',b'COUNTKEYSINSLOT']] for name,commands in wire['endpoints'].items()}
+    stable=[effect['slot'] for effect in wire['effects']]
+    record=dict(status=proc.returncode,timeout=expired,stdout_hex=out.hex(),stderr_hex=err.hex(),wire=wire,initial_topology=initial,banner_slots=banners,case4_slots=case4,stable_slots=stable,configured_owner_count_slots=counts['A'],nonowner_count_slots=counts['B'])
+    (root/(role+'.stdout')).write_bytes(out);(root/(role+'.stderr')).write_bytes(err)
+    (root/(role+'.json')).write_text(json.dumps(record,indent=2)+'\n')
+    return record
+
+
+def expected_nonowner_counts():
+    # Source6731 owners pass and6795 importer-detection pass both count B.
+    return [7,7,2,2]
+
+
+def source_valid(record):
+    return record['status']==0 and not record['timeout'] and record['stderr_hex']=='' and not record['wire']['errors'] and not record['wire']['remaining_open'] and record['banner_slots']==[7,2] and record['case4_slots']==[7,2] and record['stable_slots']==[7,2] and record['configured_owner_count_slots']==[] and record['nonowner_count_slots']==expected_nonowner_counts()
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--reference',type=pathlib.Path,required=True)
+    parser.add_argument('--candidate',type=pathlib.Path)
+    parser.add_argument('--artifacts',type=pathlib.Path,required=True)
+    parser.add_argument('--timeout',type=float,default=5)
+    opts=parser.parse_args()
+    if opts.timeout<=0:parser.error('positive timeout required')
+    root=opts.artifacts.resolve();root.mkdir(parents=True,exist_ok=False)
+    manifest=dict(source='666220065b7cd5073fde6d176dbd278b510c263c:src/redis-cli.c:6731-6758,6994-7024,7159-7168',binaries={})
+    for role in ('reference','candidate'):
+        source=getattr(opts,role)
+        if source is None:continue
+        with source.open('rb') as stream:data=stream.read()
+        target=root/(role+'.binary');target.write_bytes(data);target.chmod(0o755)
+        manifest['binaries'][role]=dict(source=str(source.resolve()),snapshot=str(target),sha256=hashlib.sha256(data).hexdigest())
+    peers=Peers();manifest['ports']=peers.ports
+    (root/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+    try:
+        ref=capture(peers,manifest['binaries']['reference']['snapshot'],root,'reference',opts.timeout)
+        repeat=capture(peers,manifest['binaries']['reference']['snapshot'],root,'reference-repeat',opts.timeout)
+        keys=('status','stdout_hex','stderr_hex','wire','banner_slots','case4_slots','stable_slots','configured_owner_count_slots','nonowner_count_slots')
+        valid=source_valid(ref) and source_valid(repeat)
+        self_equal=all(ref[k]==repeat[k] for k in keys)
+        summary=dict(manifest=manifest,source_expectations_valid=valid,reference_self_equal=self_equal,source_banner_slots=ref['banner_slots'],source_stable_slots=ref['stable_slots'],source_owner_count_slots=ref['configured_owner_count_slots'],source_nonowner_count_slots=ref['nonowner_count_slots'],candidate_executed=False)
+        (root/'source-summary.json').write_text(json.dumps(summary,indent=2)+'\n')
+        print('SOURCE '+('PASS' if valid and self_equal else 'FAIL')+' '+json.dumps(summary),flush=True)
+        if opts.candidate is not None and valid and self_equal:
+            candidate=capture(peers,manifest['binaries']['candidate']['snapshot'],root,'candidate',opts.timeout)
+            comparisons={key:ref[key]==candidate[key] for key in keys}
+            summary.update(candidate_executed=True,candidate_banner_slots=candidate['banner_slots'],candidate_stable_slots=candidate['stable_slots'],candidate_owner_count_slots=candidate['configured_owner_count_slots'],candidate_nonowner_count_slots=candidate['nonowner_count_slots'],raw_comparisons=comparisons,passed=all(comparisons.values()) and not candidate['timeout'] and not candidate['wire']['errors'])
+            print(('PASS' if summary['passed'] else 'FAIL')+' '+json.dumps(summary),flush=True)
+        (root/'summary.json').write_text(json.dumps(summary,indent=2)+'\n')
+        return int(not valid or not self_equal or (opts.candidate is not None and not summary.get('passed',False)))
+    finally:peers.close()
+
+
+if __name__=='__main__':
+    raise SystemExit(main())
