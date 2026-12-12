@@ -904,3 +904,22 @@ without relying on later assertion; actualPTY line visible in both. Final byte
 equality after release does not imply timing-semantic equality. Exact and gated
 results remain separately classified at /tmp/rcli-stdio-buildready/final-results/
 run-g8qroc4q; no tester edits to tools/stdio-regressions.py (owner reserved).
+
+
+### Native C stdio + integrated INFO correction targeted checkpoint
+
+Parent BOTHBUILDREADY targets frozen before running at artifacts/native-stdio-ready:
+defaultSHA2569b0d20cec9de07311bddfaf0f14630ddd014d8e020a8aee1c47b012fbb6583c5;
+TLS-featureSHA2566a92ba39d7ad5427d7e57002f568df5246eb6bd85b48d429c582fe963074712c.
+Metadata7/7 exact on BOTH (native-stdio-info-default/-tls) confirms integrated
+validBulk-missing-key builtin fallback, Error empty-version cache and EOF no
+subsequent COMMAND wire, plus nil4. Healthy real LDB36/36 exact/default passes
+artifacts/native-stdio-ldb36: TERMdumb/xterm, asyncrollback/syncpersist, same raw
+streams/status/state, inherited-SIGPIPEignore fixture remains explicit.
+Restart-known-failure/default-signal cases are not included in this healthy36.
+PUSH39/39 exact BOTH (native-stdio-push39-default/-tls) and replication37/37 exact
+BOTH (native-stdio-replication37-default/-tls) also pass on identical snapshots,
+plainTCP transports. No frame repeat, no duplicate stdio30 owned by protocol.
+Broad original default91/cluster20/TLS82/TLSCLI13 refresh remains authorized but
+held until owner stdio30 result, as requested. No new source edits or bugs found
+by these targeted checks; this does not close existing known-failure/UB scopes.
