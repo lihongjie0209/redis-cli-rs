@@ -66,6 +66,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
+      - name: Native Unix shell argument checks
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          bash --version
+          python -m unittest discover -s tests -p test_ci_shell_arguments.py
       - name: Linux OpenSSL development libraries
         if: runner.os == 'Linux' && matrix.features == 'tls'
         run: |
@@ -108,8 +114,8 @@ jobs:
           BUILD_TARGET: ${{ matrix.platform.target }}
         run: |
           set -euo pipefail
-          features=()
-          if [[ "$FEATURE_SET" == tls ]]; then features=(--features tls); fi
+          # Bash3.2 treats an empty array as unset under nounset.
+          features=(--features "$FEATURE_SET")
           cargo test --locked --release --target "$BUILD_TARGET" "${features[@]}"
           cargo clippy --locked --release --all-targets --target "$BUILD_TARGET" "${features[@]}" -- -D warnings
           cargo build --locked --release --target "$BUILD_TARGET" "${features[@]}"
@@ -125,7 +131,17 @@ jobs:
         if: matrix.features == 'tls'
         shell: bash
         working-directory: .ci-tls-reference
-        run: bash utils/gen-test-certs.sh
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            # Preserve OpenSSL subjects; they are not MSYS filesystem paths.
+            # https://www.msys2.org/docs/filesystem-paths/
+            export MSYS2_ARG_CONV_EXCL=/O=
+          fi
+          # The unchanged upstream script does not itself enable errexit.
+          bash -e -o pipefail utils/gen-test-certs.sh
+          for asset in ca.crt server.crt server.key; do test -s "tests/tls/$asset"; done
+          openssl verify -CAfile tests/tls/ca.crt -verify_hostname localhost tests/tls/server.crt
       - name: Inspect native executable dependencies
         shell: bash
         env:
@@ -164,9 +180,9 @@ jobs:
           python -m unittest discover -s tests -p test_platform_smoke.py
           binary="target/$BUILD_TARGET/release/redis-cli"
           if [[ "$RUNNER_OS" == Windows ]]; then binary+=".exe"; fi
-          features=()
-          if [[ "$FEATURE_SET" == tls ]]; then features=(--tls-feature --tls-assets .ci-tls-reference/tests/tls); fi
-          python tools/platform-smoke.py --candidate "$binary" --artifacts artifacts/native-smoke "${features[@]}"
+          arguments=(--candidate "$binary" --artifacts artifacts/native-smoke)
+          if [[ "$FEATURE_SET" == tls ]]; then arguments+=(--tls-feature --tls-assets .ci-tls-reference/tests/tls); fi
+          python tools/platform-smoke.py "${arguments[@]}"
       - name: Verify offline dependency and runtime notices
         shell: bash
         run: |

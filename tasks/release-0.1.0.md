@@ -166,3 +166,39 @@ script execution using the older exact4a6f8c5 archive, not a hosted matrix resul
 or current-commit binary claim. Root Python164, syntax/fmt/actionlint pass.
 User authorization to create the public development repository and run native
 CI was received after these local checks. No release/cleanup is implied.
+
+## Public development repository and first native CI
+
+Following the user's explicit instruction, parent created PUBLIC
+https://github.com/lihongjie0209/redis-cli-rs (repository id1493968898), then
+pushed only reviewed main f476ef42c96b4a59116c1ba5b4c95e5030cefd7d.
+Remote ref was read back identical; local binaries/caches/keys/raw artifacts were
+not pushed. Finite main-history preflight reviewed745 blobs/35,339,816bytes,
+with zero explicit key/token pattern matches and zero tracked binary/key/cache
+paths; this is not a universal secret guarantee.
+
+Push triggered native run48983229317. It completed with8 successful jobs and5
+failed jobs, not an accepted all-platform result. Quality, four Linux native
+lanes, both complete upstream jobs and Windows MSVC default passed. Independent
+readback180da1d checks10 allowlisted artifact digests, four strict package
+archives and original/extracted native receipts, plus all six official
+reference/candidate91/82/20 runs. Windows MSVC default actually passes260+22 and
+smoke5; TLS passes264+22 and linkage inspection but never reaches smoke7 because
+MSYS converts certificate subjects to filesystem paths and CA generation fails.
+Four macOS jobs fail: default Bash3.2 empty-array/nounset behavior, TLS four
+Linux-only unit-fixture assumptions. Complete first-run evidence is retained;
+no skipped failures are promoted.
+
+Parent prepared nonempty native argument arrays and actual native-shell
+argument tests. Certificate generation now preserves only /O= subject arguments
+from MSYS conversion, enables child errexit/pipefail without upstream changes,
+and requires nonempty assets plus localhost verification. Generator-masked-error
+unit first fails2 observations, then all3 shell tests pass; root Python167 pass.
+These corrections are not yet hosted acceptance. A separate manual oracle-macos
+branch/run observes native C libc/filesystem behavior before changing Rust unit
+expectations. Its first strict-C build fails due to hidden mkdtemp declaration;
+public Darwin namespace fix is separately reviewed/rerun, no fabricated libc
+result. This diagnostic workflow is not merged into main.
+
+No0.1.0 tag/release or project-wide cleanup has occurred. The public development
+repository and native CI do not waive full compatibility or native notice gates.
