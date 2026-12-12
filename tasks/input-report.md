@@ -87,3 +87,34 @@ Verification for helper commit:
 - Differential repro script: all six issue groups confirmed; source CR trimming and repeat-prefixed QUIT controls matched and are not reported as bugs.
 
 Commit SHA: the commit containing this section (resolve git log -1); prior implementation commits a170e53 and 45d24e4 already delivered. Parent owns main/session fixes and full compatibility acceptance. No blockers; waiting after commit delivery.
+
+## HELP / completion / hints implementation (new ownership)
+
+Synced parent with `git merge --no-edit main` successfully; no conflicts or untracked files lost. New owned files ONLY: src/help.rs, src/hints.rs, tools/generate-command-metadata.py, data/commands.json and this report. Parent now owns args/input/main/lib/Cargo; none edited for this task. Approved libc and serde_json used. No C CLI forwarding; libc is used only for C-compatible numeric conversion classification/version atoi.
+
+Public API:
+- `Help::from_reply(&Reply) -> Result<Help, HelpError>`: validated COMMAND DOCS maps or RESP2 pair arrays, odd dangling keys ignored, subcommands limited to one level. HelpError::Unsupported indicates Error/Nil fallback; Invalid indicates malformed type/bounds. Empty maps yield valid empty help.
+- `Help::builtin() -> Help`: pinned embedded static documentation; no source checkout runtime.
+- `Help::builtin_for_version(Option<&[u8]>) -> Help`: legacy INFO SERVER version filtering of commands, subcommands and nested arguments. None means disconnected; Some(empty) matches INFO failure. Upstream unusual three-component comparison preserved.
+- `Help::integrate_legacy(&mut self, &Reply)`: fallback COMMAND unknown entries, stop on malformed entry, skip arity outside +/-1024, first 4096 entries maximum, preserve unknown-append ordering.
+- `help(&self, args: &[Vec<u8>]) -> Vec<u8>`: exact HELP ANSI/CRLF formatting; generic HELP uses existing pinned repl-help.txt; command prefix matches all subcommands; @group matches case insensitively; unknown prints CRLF.
+- `complete(&self, line: &[u8]) -> Vec<Vec<u8>>`: full-line replacement candidates, preserves HELP prefix/spacing, HELP groups, case insensitive command matching, sorted builtin/docs order with legacy additions appended.
+- `hint(&self, line: &[u8]) -> Option<Vec<u8>>`: RAW getHintForInput output, no terminal leading space. Terminal adds initial space when line does not end in C whitespace. Parent --test_hint prints hint plus LF (None upstream printf yields `(null)`).
+- `version_supported(&[u8], Option<&[u8]>) -> bool` exposed for potential parent fallback reuse.
+
+Algorithm faithfully reproduces argument body/token matching, integer/double sscanf-style conversion prefixes, recursive oneof/block arguments, successive optional argument reordering, multiple/multiple_token arguments, longest command prefix and not-yet-space-terminated input words, and upstream repeated-argument bracket quirks (including explicitly documented extra closing brackets).
+
+Metadata regeneration: `python3 tools/generate-command-metadata.py` uses git archive of exact pinned objects, not working-tree files or generated C. Snapshot has 307 top-level + 173 subcommands (480 entries), normalized using upstream generate-command-code.py rules. It embeds full unmodified original hint test asset. Provenance includes upstream repository, pinned SHA, source-path SHA256s, normalization rules and upstream licensing statement RSALv2 OR SSPLv1 OR AGPLv3. No permissive relicensing, package remains publish=false, release policy undecided. This data is retained per explicit user authorization.
+
+Tests migrated with exact upstream expected hint strings:
+- FULL tests/assets/test_cli_hint_suite.txt embedded verbatim. Original contains 70 noncomment lines; line 95 is malformed adjacent quotes. Pinned C `--test_hint_file` silently ignores this tokenizer error and reports SUCCESS: 69/69 passed. Unit test asserts exactly 69 matching vectors AND exactly one malformed line at 95; no normalization or silent test skipping. All 69 pass offline.
+- tests/integration/redis-cli.tcl malformed COMMAND DOCS modes nested, oddlen, oddspec, oddsubs, oddargs: sentinel `SYNTEST ` -> `synarg123` preserved after malformed earlier entry, nested grandchildren excluded.
+- Same file wellformed parent/subcommand: `SYNPARENT ` -> `parentkey`, `SYNPARENT CHILD ` -> `childval`.
+- Same file hostile legacy arity/entry bounds: SAFEENTRY present; EVILCMD=1000000 and EVILMIN=i64::MIN absent; INJECTED4094 present, INJECTED4095 absent.
+- Additional pure regressions: exact GET HELP bytes, unknown HELP CRLF, case/spacing completion, C-NUL hint boundaries, unknown/partial command hints, invalid server types return errors, legacy version removes GETDEL/LPOP count/SET newer arguments.
+
+Meaningful verification: temporary Cargo harness /tmp/rcli-help-validation imports help/hints/input/resp via public #[path] modules (parent integration registers new modules). `cargo test --manifest-path /tmp/rcli-help-validation/Cargo.toml --locked`: 28 tests passed (8 new help tests, prior input/RESP tests included), full 69-vector asset assertion passes. `cargo clippy --manifest-path /tmp/rcli-help-validation/Cargo.toml --all-targets --all-features --locked -- -D warnings`: pass. `rustfmt --edition 2024 src/help.rs src/hints.rs`: pass. Reference offline original suite independently reports SUCCESS: 69/69 passed.
+
+Integration obligations parent owns: register modules, load help through persistent COMMAND DOCS -> INFO version -> COMMAND fallback ordering, intercept HELP/? before ordinary server dispatch, implement --test_hint/--test_hint_file process diagnostics, wire terminal callbacks, rerun original Tcl integration tests in online/offline/ACL-denied COMMAND DOCS variants. Protocol agent notified directly of raw hint/complete semantics. No full-app compatibility claim from pure suite. Further online/offline differential checks ongoing; report will be updated with evidence/gaps.
+
+Initial HELP commit SHA: commit containing this section (resolve git log -1). No blockers; ready for parent integration while external checks proceed.
