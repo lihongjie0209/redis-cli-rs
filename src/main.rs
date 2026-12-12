@@ -806,8 +806,8 @@ fn execute(
                         &config.delimiter,
                     )
                     .map_err(|message| io::Error::new(io::ErrorKind::Unsupported, message))?;
+                    // cliPushHandler leaves fflush to the in-band reply.
                     redis_cli_rs::stdio::stdout().write_all(&bytes)?;
-                    redis_cli_rs::stdio::stdout().flush()?;
                 }
                 continue;
             }
