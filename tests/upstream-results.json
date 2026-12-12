@@ -2759,5 +2759,89 @@
         "outcome": "ok"
       }
     ]
+  },
+  {
+    "label": "tls-cli-reference",
+    "role": "reference",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-tls-cli-reference/run-jk7qo94l/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "unit/tls",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference-tls/redis-cli",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-tls-cli-reference/run-jk7qo94l/binaries/redis-cli",
+        "sha256": "6c136c98f2a1269e4a59eeb99d669d21b2d3fa5ad26efe49ae830bc4dd613d29"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference-tls/redis-server",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-tls-cli-reference/run-jk7qo94l/binaries/redis-server",
+        "sha256": "676c40ea93f3e0bbe82b4fb220e01560d6e76b47cf150ac474a0bfd577772020"
+      }
+    },
+    "only": [
+      "/^TLS: (redis-cli|--no-verify-hostname|the identity|a certificate|--tls-expected-peer-name)",
+      "TLS: a graceful client shutdown is not logged as a connection error"
+    ],
+    "partial_selection": true,
+    "tls": true,
+    "tcl_tls_version": "1.7.22",
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 2.48149433900835,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "TLS: a graceful client shutdown is not logged as a connection error",
+        "outcome": "ok"
+      },
+      {
+        "name": "TLS: redis-cli verifies the dialed IP against the certificate by default",
+        "outcome": "ok"
+      },
+      {
+        "name": "TLS: redis-cli verifies the dialed DNS name against the certificate by default",
+        "outcome": "ok"
+      },
+      {
+        "name": "TLS: redis-cli verifies the name given to --sni",
+        "outcome": "ok"
+      },
+      {
+        "name": "TLS: redis-cli rejects contradictory identity options",
+        "outcome": "ok"
+      },
+      {
+        "name": "TLS: redis-cli validates --tls-expected-peer-name values",
+        "outcome": "ok"
+      },
+      {
+        "name": "TLS: redis-cli rejects a trusted certificate lacking the dialed address",
+        "outcome": "ok"
+      },
+      {
+        "name": "TLS: --no-verify-hostname and --insecure accept a certificate lacking the address",
+        "outcome": "ok"
+      },
+      {
+        "name": "TLS: the identity is verified before AUTH is sent",
+        "outcome": "ok"
+      },
+      {
+        "name": "TLS: a certificate without the dialed IP is accepted when --sni names it",
+        "outcome": "ok"
+      },
+      {
+        "name": "TLS: --tls-expected-peer-name overrides the dialed host and SNI",
+        "outcome": "ok"
+      },
+      {
+        "name": "TLS: --tls-expected-peer-name honors a full-label wildcard SAN but not a partial one",
+        "outcome": "ok"
+      },
+      {
+        "name": "TLS: --tls-expected-peer-name warns about parent-domain entries",
+        "outcome": "ok"
+      }
+    ]
   }
 ]

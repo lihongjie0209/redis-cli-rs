@@ -431,3 +431,30 @@ long), verbatim format/minimum, embedded LF before CRLF, nesting129/512.
 Graceful half-close after complete request avoids reset races. Added unit-first
 half-close fixture regression;11 Python tests pass. Ordinary frame tests require
 normal status0/1 and no timeout/signal, never accepting equal crashes.
+
+### Corrected finite frames and new argument-order evidence
+
+Expanded finite frame60/60 passes reference-self (/tmp/rcli-frame-expanded-self)
+and corrected immutable candidate (artifacts/frame-corrected). Initial expanded
+candidate56/60 failed exactly simple/error embeddedCR/LF validation; parent added
+unit regressions then corrected. Earlier35-case run33/35 isolated same LF cause.
+Reference output is stdoutempty, stderr `Error: Bad simple string value\n`, exit1.
+No fixture assertion changed. Corrected same snapshot baseline149/149 also passes
+at artifacts/differential-parser-corrected (/tmp/rcli-parser-baseline.log).
+
+Argument-only suite57/57 reference-self; candidate55/57. Two exact mismatches:
+--show-pushes '' --help and --show-pushes other --help lose the upstream immediate
+warning on stderr. Help stdout9038bytes and exit0 otherwise match. Official stderr
+`Unknown --show-pushes value 'other' (valid: '[y]es', '[n]o')\n` (empty variant
+substitutes ''). Parent notified for unit-first fix. Script tools/argument-regressions.py
+covers timeout numeric syntax, push validation/early help, percentile validation,
+port narrowing, quoted patterns, and11 default nonTLS switch rejections. Uses
+immutable snapshots, deadlines and raw output/status; no network or timing values.
+Argument-mode success does not claim runtime mode semantics.
+
+Original CLI-specific TLS identity/graceful shutdown selection13/13 reference
+passes exit0 in2.481s, artifacts/upstream-tls-cli-reference/run-jk7qo94l. Includes
+verify-beforeAUTH/server ACL log assertions, missing identity, SNI/explicit list/
+wildcards/parent-domain warning/contradictory flags. Excludes unrelated TLS server
+engine and redis-benchmark assertions. Inventory adds only those CLI declarations;
+full TLS candidate validation still pending. Eleven harness unittests pass.

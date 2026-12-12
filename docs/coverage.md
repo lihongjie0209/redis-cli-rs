@@ -136,7 +136,7 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | Replica | Original disk/diskless scenario passes; PSYNC partial resync edges unresolved |
 | Stat, LDB | Candidate unresolved; nondeterminism requires semantic assertions |
 | Pubsub/tracking pushes | Deterministic push fixture passes; integrated original subscribed TTY and nonTTY both pass; wider async ordering unresolved |
-| Malformed protocol/connection errors/timeouts | Finite frame35 reference-self passes; candidate parity under validation; wider cases GAP |
+| Malformed protocol/connection errors/timeouts | Finite frame60 passes reference-self and corrected candidate; wider cases GAP |
 
 ## Upstream migration inventory
 
@@ -146,7 +146,7 @@ Integration mappings: lines 378–393 → `real-repl-quotes`, `real-repl-invalid
 
 Original unchanged suite execution: reference and one immutable integrated candidate both complete integration/redis-cli91/91 with exit0. Historical initial editor failures are retained. The separate TLS reference completes82/82 (nine upstream-guarded exclusions). Passing these original suites does not prove all-option or byte parity. See tasks/testing-report.md for retained manifests. Full original reference and integrated candidate cluster unit both passed 20 scenarios; earlier option rejection remains historical evidence. Execution does not mean migration of every assertion into this repository. Named outcomes with exact binary hashes are retained in tests/upstream-results.json; historical outcomes refer to their recorded build, not every future candidate.
 
-Every upstream declaration below remains unmigrated unless explicitly mapped above. Loop-generated variants also remain gaps; listing declarations is not a count of runtime tests.
+CLI-specific unit/tls declarations (graceful shutdown and identity block) are inventoried separately; unrelated server-engine and redis-benchmark tests do not count as CLI coverage. The original TLS13 reference selection passed; candidate TLS is pending. Every upstream declaration below remains unmigrated unless explicitly mapped above. Loop-generated variants also remain gaps; listing declarations is not a count of runtime tests.
 
 | Source:line | Upstream declaration | Status |
 |---|---|---|
@@ -258,6 +258,19 @@ Every upstream declaration below remains unmigrated unless explicitly mapped abo
 | `tests/support/cli.tcl:15` | proc rediscli {host port {opts {}}} { | GAP: helper behavior not independently asserted |
 | `tests/support/cli.tcl:23` | proc rediscli_unixsocket {unixsocket {opts {}}} { | GAP: helper behavior not independently asserted |
 | `tests/support/cli.tcl:29` | proc rediscli_exec {level args} { | GAP: helper behavior not independently asserted |
+| `tests/unit/tls.tcl:92` | test {TLS: a graceful client shutdown is not logged as a connection error} { | reference[TLS] ok (tls-cli-reference) |
+| `tests/unit/tls.tcl:705` | test {TLS: redis-cli verifies the dialed IP against the certificate by default} { | reference[TLS] ok (tls-cli-reference) |
+| `tests/unit/tls.tcl:709` | test {TLS: redis-cli verifies the dialed DNS name against the certificate by default} { | reference[TLS] ok (tls-cli-reference) |
+| `tests/unit/tls.tcl:713` | test {TLS: redis-cli verifies the name given to --sni} { | reference[TLS] ok (tls-cli-reference) |
+| `tests/unit/tls.tcl:723` | test {TLS: redis-cli rejects contradictory identity options} { | reference[TLS] ok (tls-cli-reference) |
+| `tests/unit/tls.tcl:730` | test {TLS: redis-cli validates --tls-expected-peer-name values} { | reference[TLS] ok (tls-cli-reference) |
+| `tests/unit/tls.tcl:751` | test {TLS: redis-cli rejects a trusted certificate lacking the dialed address} { | reference[TLS] ok (tls-cli-reference) |
+| `tests/unit/tls.tcl:757` | test {TLS: --no-verify-hostname and --insecure accept a certificate lacking the address} { | reference[TLS] ok (tls-cli-reference) |
+| `tests/unit/tls.tcl:764` | test {TLS: the identity is verified before AUTH is sent} { | reference[TLS] ok (tls-cli-reference) |
+| `tests/unit/tls.tcl:792` | test {TLS: a certificate without the dialed IP is accepted when --sni names it} { | reference[TLS] ok (tls-cli-reference) |
+| `tests/unit/tls.tcl:800` | test {TLS: --tls-expected-peer-name overrides the dialed host and SNI} { | reference[TLS] ok (tls-cli-reference) |
+| `tests/unit/tls.tcl:810` | test {TLS: --tls-expected-peer-name honors a full-label wildcard SAN but not a partial one} { | reference[TLS] ok (tls-cli-reference) |
+| `tests/unit/tls.tcl:819` | test {TLS: --tls-expected-peer-name warns about parent-domain entries} { | reference[TLS] ok (tls-cli-reference) |
 
 ## Hint vector provenance
 

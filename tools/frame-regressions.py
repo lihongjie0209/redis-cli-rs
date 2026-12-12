@@ -35,10 +35,19 @@ FRAMES = {
     'verbatim-short': b'=3\r\nabc\r\n', 'verbatim-format': b'=9\r\nxxx:hello\r\n',
     'map-partial-eof': b'%1\r\n+k\r\n',
     'simple-embedded-lf': b'+a\nb\r\n', 'error-embedded-lf': b'-ERR a\nb\r\n',
+    'simple-embedded-cr': b'+a\rb\r\n', 'error-embedded-cr': b'-ERR a\rb\r\n',
+    'simple-nul': b'+a\x00b\r\n', 'error-nul': b'-ERR a\x00b\r\n',
+    'bignum-empty': b'(\r\n', 'bignum-minus': b'(-\r\n', 'bignum-invalid': b'(+123\r\n',
+    'map-null': b'%-1\r\n', 'set-null': b'~-1\r\n', 'push-empty-eof': b'>0\r\n',
+    'double-mixed-inf': b',INF\r\n', 'double-negative-nan': b',-NaN\r\n',
+    'bloberror-unsupported': b'!5\r\nERR x\r\n',
     'simple-lf-only-eof': b'+OK\n',
     'nested-129': b'*1\r\n' * 129 + b':1\r\n',
     'nested-512': b'*1\r\n' * 512 + b':1\r\n',
 }
+
+for byte in (0, 7, 8, 9, 10, 13, 31, 34, 39, 92, 127, 255):
+    FRAMES[f'unknown-byte-{byte:02x}'] = bytes([byte]) + b'bad\r\n'
 
 
 def main():
