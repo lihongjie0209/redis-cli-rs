@@ -923,3 +923,33 @@ plainTCP transports. No frame repeat, no duplicate stdio30 owned by protocol.
 Broad original default91/cluster20/TLS82/TLSCLI13 refresh remains authorized but
 held until owner stdio30 result, as requested. No new source edits or bugs found
 by these targeted checks; this does not close existing known-failure/UB scopes.
+
+
+### Global native stdio broad refresh exposes local REPL flush regression
+
+Owner stdio30/30 BOTH (26exact+4gatedsemantic, allsourcevalid) independently
+inspected; original assertions unchanged and prior14/30,21/30 RED retained.
+Both frozen targets match owner-tested hashes defaultb5c3e6c552234420abbf376778110f7e9c27dee23d55da516771d54767834ef0
+and TLSb9cbf98a95888fc36ac12200d157c1ac5cc3f7e4852762e52af66b13d46a4fc5.
+Metadata7 BOTH and healthyLDB36 default pass again on these exact snapshots
+(stdio-green-info7-default/-tls, stdio-green-ldb36). Broader unchanged original
+runs, authorized due global stdio/getaddrinfo changes, retained at:
+
+- stdio-green-original-cluster20/run-y3mgt7qe:20/20 exit0,42.459s.
+- stdio-green-original-tls-cli13/run-q9fnkn_4:13/13 exit0,2.072s.
+- stdio-green-original-default91/run-rw_tnydf:TIMEOUT120.003s,19 completed[ok],
+  no completed[err], SIGTERM-15 from owned deadline cleanup. No91-pass claim.
+- stdio-green-original-tls82/run-hfnljpg7:TIMEOUT120.003s,19 completed[ok],
+  no completed[err], same-15 cleanup. No82-pass claim.
+
+Both stalled in original InteractiveCLI Parsingquotes, immediately after
+Multi-bulk reply. New tools/repl-output-regressions.py reference-self2/2 passes
+/tmp/rcli-repl-output-self; same frozen candidate0/2 at
+artifacts/repl-output-before-fix. Holdstdin after two original invalidquote forms:
+source displays Invalid argument(s)LF within500ms observation; candidate shows
+nothing untilquit. Both finalstreams/status equal. These are held-input visibility
+SEMANTIC checks, not timing-byte equality. Real privateRedis, complete owned
+lifecycle, finite3s child deadline; raw visibility events/timestamps retained.
+Parent notified for unit-first local diagnostic flush correction. No assertions
+weakened; timeout results are failures despite19[ok]. No source edits. Fullsuite
+rerun justified only after bounded fix passes; other knownUB/restart gaps open.
