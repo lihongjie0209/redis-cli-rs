@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Canonical7,2 Case4 repair byte/wire fixture; no real Redis or FIX mutation.
 
-Two owned fake masters model STABLE acknowledgements. A owns all slots and is
+Default two owned fake masters model STABLE acknowledgements; opt-in first-peer
+uses three masters for zero-key Case3 endpoint/ID proof. A owns all slots and is
 sole migrator7 then2 to B; B has no slots/importers. COUNT replies integer0.
 Source validation and a complete reference repeat precede candidate execution.
 Owner COUNT extras remain a separate comparison, never stripped from wire.
@@ -20,8 +21,8 @@ import threading
 spec=importlib.util.spec_from_file_location('redirect',pathlib.Path(__file__).with_name('redirect-regressions.py'))
 redirect=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(redirect)
-IDS={'A':b'a'*40,'B':b'b'*40}
-SCENARIOS={'canonical': ([b'7',b'2'],[7,2]), 'aliases': ([b'0002',b'2'],[2,2]), 'prefix': ([b'2tail'],[2])}
+IDS={'A':b'a'*40,'B':b'b'*40,'C':b'c'*40}
+SCENARIOS={'canonical': ([b'7',b'2'],[7,2]), 'aliases': ([b'0002',b'2'],[2,2]), 'prefix': ([b'2tail'],[2]), 'first-peer': ([b'2',b'2'],[2])}
 SLOT_NUMBERS={b'7':7,b'2':2,b'0002':2,b'2tail':2}
 
 
@@ -37,26 +38,32 @@ class WireReader:
 class Peers:
     def __init__(self,scenario='canonical'):
         self.scenario=scenario
+        self.names=('A','B','C') if scenario=='first-peer' else ('A','B')
         self.listeners={}
-        for name in ('A','B'):
+        for name in self.names:
             listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(4);listener.settimeout(.1)
             self.listeners[name]=listener
         self.ports={name:s.getsockname()[1] for name,s in self.listeners.items()}
 
     def start(self):
         self.stop=threading.Event();self.lock=threading.Lock();self.threads=[]
-        self.raw_slots=list(SCENARIOS[self.scenario][0]);self.open_slots=[SLOT_NUMBERS[k] for k in self.raw_slots];self.wire={'A':[],'B':[]};self.raw_wire={'A':[],'B':[]};self.events=[];self.errors=[];self.effects=[]
-        for name in ('A','B'):
+        self.raw_slots=list(SCENARIOS[self.scenario][0]);self.open_slots=[SLOT_NUMBERS[k] for k in self.raw_slots];self.raw_targets=['B','C'] if self.scenario=='first-peer' else ['B']*len(self.raw_slots);self.imports={'B','C'} if self.scenario=='first-peer' else set();self.owners={name:'A' for name in self.names};self.wire={name:[] for name in self.names};self.raw_wire={name:[] for name in self.names};self.events=[];self.errors=[];self.effects=[]
+        for name in self.names:
             thread=threading.Thread(target=self.accept,args=(name,),daemon=True);self.threads.append(thread);thread.start()
 
     def topology(self,myself):
         lines=[]
-        for name in ('A','B'):
+        for name in self.names:
             port=self.ports[name];bus=port+10000 if port<=55535 else port-10000
             flags=b'myself,master' if name==myself else b'master'
             base=IDS[name]+b' 127.0.0.1:'+str(port).encode()+b'@'+str(bus).encode()+b' '+flags+b' - 0 0 1 connected'
             if name=='A':
-                base+=b' 0-16383'+b''.join(b' ['+key+b'->-'+IDS['B']+b']' for key in self.raw_slots)
+                base+=b' 0-16383' if self.owners[myself]=='A' else b' 0-1 3-16383'
+                base+=b''.join(b' ['+key+b'->-'+IDS[target]+b']' for key,target in zip(self.raw_slots,self.raw_targets))
+            elif name==self.owners[myself]:
+                base+=b' 2'
+            if name in self.imports:
+                base+=b' [2-<-'+IDS['A']+b']'
             lines.append(base+b'\n')
         return b''.join(lines)
 
@@ -90,10 +97,25 @@ class Peers:
                         elif upper==[b'CLUSTER',b'NODES']:
                             data=self.topology(name);response=b'$'+str(len(data)).encode()+b'\r\n'+data+b'\r\n'
                         elif upper==[b'CLUSTER',b'INFO']:
-                            data=b'cluster_state:ok\r\ncluster_slots_assigned:16384\r\ncluster_known_nodes:2\r\n'
+                            data=b'cluster_state:ok\r\ncluster_slots_assigned:16384\r\ncluster_known_nodes:'+str(len(self.names)).encode()+b'\r\n'
                             response=b'$'+str(len(data)).encode()+b'\r\n'+data+b'\r\n'
                         elif len(upper)==3 and upper[:2]==[b'CLUSTER',b'COUNTKEYSINSLOT'] and args[2] in (b'7',b'2'):
                             response=b':0\r\n'
+                        elif self.scenario=='first-peer' and len(upper)==4 and upper[:2]==[b'CLUSTER',b'GETKEYSINSLOT'] and args[2]==b'2' and name=='A':
+                            response=b'*0\r\n'
+                        elif self.scenario=='first-peer' and len(upper) in (4,5) and upper[:2]==[b'CLUSTER',b'SETSLOT'] and args[2]==b'2':
+                            effect=upper[3].decode()
+                            if effect not in ('IMPORTING','MIGRATING','NODE','STABLE') or (len(args)==5 and args[4] not in IDS.values()):
+                                raise ValueError('unexpected Case3 effect '+repr(args))
+                            self.effects.append(dict(endpoint=name,slot=2,effect=effect,peer_hex=args[4].hex() if len(args)==5 else None))
+                            if effect=='MIGRATING':
+                                target=next(n for n,value in IDS.items() if value==args[4]);self.raw_slots=[b'2'];self.raw_targets=[target]
+                            elif effect=='IMPORTING':self.imports.add(name)
+                            elif effect=='NODE':
+                                self.owners[name]=next(n for n,value in IDS.items() if value==args[4]);self.imports.discard(name)
+                                if name=='A':self.raw_slots=[];self.raw_targets=[];self.open_slots=[]
+                            elif effect=='STABLE':self.imports.discard(name)
+                            response=b'+OK\r\n'
                         elif len(upper)==4 and upper[:2]==[b'CLUSTER',b'SETSLOT'] and args[2] in (b'7',b'2') and upper[3]==b'STABLE' and name=='A':
                             slot=int(args[2]);self.effects.append(dict(endpoint=name,slot=slot,effect='STABLE'))
                             self.open_slots=[value for value in self.open_slots if value!=slot]
@@ -109,7 +131,7 @@ class Peers:
         self.stop.set()
         for thread in list(self.threads):thread.join(3)
         if any(t.is_alive() for t in self.threads):self.errors.append('owned fixture deadline')
-        return dict(endpoints={name:[[arg.hex() for arg in args] for args in wire] for name,wire in self.wire.items()},raw_endpoints=self.raw_wire,events=self.events,effects=self.effects,errors=self.errors,remaining_open=self.open_slots,remaining_raw_keys_hex=[key.hex() for key in self.raw_slots])
+        return dict(endpoints={name:[[arg.hex() for arg in args] for args in wire] for name,wire in self.wire.items()},raw_endpoints=self.raw_wire,events=self.events,effects=self.effects,errors=self.errors,remaining_open=self.open_slots,remaining_raw_keys_hex=[key.hex() for key in self.raw_slots],remaining_importing_nodes=[name for name in self.names if name in self.imports],configured_node_views=self.owners)
 
     def close(self):
         for listener in self.listeners.values():listener.close()
@@ -117,7 +139,7 @@ class Peers:
 
 def capture(peers,binary,root,role,timeout):
     peers.start()
-    initial={name:peers.topology(name).hex() for name in ('A','B')}
+    initial={name:peers.topology(name).hex() for name in peers.names}
     env={k:v for k,v in os.environb.items() if not k.startswith(b'REDISCLI_') and k not in (b'FAKETTY',b'FAKETTY_WITH_PROMPT',b'LD_PRELOAD')}
     env.update({b'LC_ALL':b'C',b'LANG':b'C',b'TERM':b'dumb'})
     argv=[b'redis-cli',b'--cluster',b'fix',b'127.0.0.1:'+str(peers.ports['A']).encode(),b'--cluster-yes']
@@ -130,9 +152,11 @@ def capture(peers,binary,root,role,timeout):
     banners=[int(v) for v in re.findall(rb'>>> Fixing open slot ([0-9]+)',out)]
     case4=[int(v) for v in re.findall(rb'>>> Case 4: Closing slot ([0-9]+)',out)]
     counts={name:[int(bytes.fromhex(args[2])) for args in commands if len(args)==3 and [bytes.fromhex(a).upper() for a in args[:2]]==[b'CLUSTER',b'COUNTKEYSINSLOT']] for name,commands in wire['endpoints'].items()}
-    stable=[effect['slot'] for effect in wire['effects']]
+    stable=[effect['slot'] for effect in wire['effects'] if effect['effect']=='STABLE']
+    movement=[event for event in wire['events'] if len(event['args_hex'])>1 and bytes.fromhex(event['args_hex'][1]).upper() in (b'SETSLOT',b'GETKEYSINSLOT')]
+    case3=[int(v) for v in re.findall(rb'>>> Case 3: Moving slot ([0-9]+)',out)]
     union_line=next((line for line in out.splitlines() if b'[WARNING] The following slots are open:' in line),b'')
-    record=dict(raw_slot_keys_hex=[key.hex() for key in SCENARIOS[peers.scenario][0]],union_warning_hex=union_line.hex(),status=proc.returncode,timeout=expired,stdout_hex=out.hex(),stderr_hex=err.hex(),wire=wire,initial_topology=initial,banner_slots=banners,case4_slots=case4,stable_slots=stable,configured_owner_count_slots=counts['A'],nonowner_count_slots=counts['B'])
+    record=dict(movement_sequence=movement,case3_slots=case3,all_count_slots=counts,endpoint_ports=peers.ports,raw_slot_keys_hex=[key.hex() for key in SCENARIOS[peers.scenario][0]],union_warning_hex=union_line.hex(),status=proc.returncode,timeout=expired,stdout_hex=out.hex(),stderr_hex=err.hex(),wire=wire,initial_topology=initial,banner_slots=banners,case4_slots=case4,stable_slots=stable,configured_owner_count_slots=counts['A'],nonowner_count_slots=counts['B'])
     (root/(role+'.stdout')).write_bytes(out);(root/(role+'.stderr')).write_bytes(err)
     (root/(role+'.json')).write_text(json.dumps(record,indent=2)+'\n')
     return record
@@ -143,7 +167,16 @@ def expected_nonowner_counts():
     return [7,7,2,2]
 
 
+def expected_first_peer_sequence():
+    return [('B',[b'CLUSTER',b'SETSLOT',b'2',b'importing',IDS['A']]),('A',[b'CLUSTER',b'SETSLOT',b'2',b'migrating',IDS['B']]),('A',[b'CLUSTER',b'GETKEYSINSLOT',b'2',b'10']),('B',[b'CLUSTER',b'SETSLOT',b'2',b'node',IDS['B']]),('A',[b'CLUSTER',b'SETSLOT',b'2',b'node',IDS['B']]),('C',[b'CLUSTER',b'SETSLOT',b'2',b'node',IDS['B']]),('C',[b'CLUSTER',b'SETSLOT',b'2',b'STABLE'])]
+
+
 def source_valid(record,scenario='canonical'):
+    if scenario=='first-peer':
+        expected=expected_first_peer_sequence()
+        sequence=[dict(endpoint=name,args_hex=[arg.hex() for arg in args]) for name,args in expected]
+        banner=b'>>> Case 3: Moving slot 2 from 127.0.0.1:'+str(record['endpoint_ports']['A']).encode()+b' to 127.0.0.1:'+str(record['endpoint_ports']['B']).encode()+b' and closing it on all the other importing nodes.'
+        return record['status']==0 and not record['timeout'] and record['stderr_hex']=='' and not record['wire']['errors'] and not record['wire']['remaining_open'] and record['banner_slots']==[2] and record['case3_slots']==[2] and record['case4_slots']==[] and record['all_count_slots']=={'A':[],'B':[2,2],'C':[2,2]} and record['movement_sequence']==sequence and banner in bytes.fromhex(record['stdout_hex'])
     if scenario!='canonical':
         expected=SCENARIOS[scenario][1]
         counts=[slot for slot in expected for _ in range(2)]
@@ -162,7 +195,7 @@ def main():
     parser.add_argument('--candidate',type=pathlib.Path)
     parser.add_argument('--artifacts',type=pathlib.Path,required=True)
     parser.add_argument('--timeout',type=float,default=5)
-    parser.add_argument('--scenario',choices=SCENARIOS,default='canonical',help='canonical is unchanged; aliases/prefix are explicit opt-in cases')
+    parser.add_argument('--scenario',choices=SCENARIOS,default='canonical',help='canonical is unchanged; aliases/prefix/first-peer are explicit opt-in cases')
     opts=parser.parse_args()
     if opts.timeout<=0:parser.error('positive timeout required')
     root=opts.artifacts.resolve();root.mkdir(parents=True,exist_ok=False)
@@ -178,7 +211,7 @@ def main():
     try:
         ref=capture(peers,manifest['binaries']['reference']['snapshot'],root,'reference',opts.timeout)
         repeat=capture(peers,manifest['binaries']['reference']['snapshot'],root,'reference-repeat',opts.timeout)
-        keys=('status','stdout_hex','stderr_hex','wire','raw_slot_keys_hex','union_warning_hex','banner_slots','case4_slots','stable_slots','configured_owner_count_slots','nonowner_count_slots')
+        keys=('status','stdout_hex','stderr_hex','wire','movement_sequence','case3_slots','all_count_slots','raw_slot_keys_hex','union_warning_hex','banner_slots','case4_slots','stable_slots','configured_owner_count_slots','nonowner_count_slots')
         valid=source_valid(ref,opts.scenario) and source_valid(repeat,opts.scenario)
         self_equal=all(ref[k]==repeat[k] for k in keys)
         summary=dict(manifest=manifest,source_expectations_valid=valid,reference_self_equal=self_equal,source_banner_slots=ref['banner_slots'],source_stable_slots=ref['stable_slots'],source_owner_count_slots=ref['configured_owner_count_slots'],source_nonowner_count_slots=ref['nonowner_count_slots'],candidate_executed=False)

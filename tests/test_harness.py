@@ -317,3 +317,15 @@ class RepairSourceWireTests(unittest.TestCase):
         module = importlib.util.module_from_spec(module_spec)
         module_spec.loader.exec_module(module)
         self.assertEqual(module.expected_nonowner_counts(), [7, 7, 2, 2])
+
+class Case3SourceWireTests(unittest.TestCase):
+    def test_source_sets_slot_operation_case_is_preserved(self):
+        path = pathlib.Path(__file__).resolve().parents[1] / 'tools/cluster-repair-order.py'
+        module_spec = importlib.util.spec_from_file_location('case3_repair', path)
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        sequence = module.expected_first_peer_sequence()
+        self.assertEqual(sequence[0][1][3], b'importing')
+        self.assertEqual(sequence[1][1][3], b'migrating')
+        self.assertEqual(sequence[3][1][3], b'node')
+        self.assertEqual(sequence[-1][1][3], b'STABLE')

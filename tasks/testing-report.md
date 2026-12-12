@@ -1394,3 +1394,42 @@ Registeredroot receipt separate from owner09eb75c immutable acceptance. No
 backup21/independent8 or original20 repeats (latter has noFIX scenarios), no other
 new scope/probes. TLS-feature uses plainTCP; no broad repair-case3/invalid/OOB/
 overflow/allocator acceptance implied. Await parent nextscope after this receipt.
+
+
+### Opt-in three-master zero-key Case3 first-peer CLI proof and raw-wire RED
+
+Approved --scenariofirst-peer added to SAMEownedrepairtool; defaultcanonical,
+alias/prefix sourceassertions unchanged. Threefake masters Aallslots/B,Cnone;
+A rawmigrating2toB thenSAMEraw2toC; B/C importing2fromA. One rawdictionarykey
+=>one repair2. EmptyGETKEYS, integer0COUNT and +OKSETSLOT responses only, no
+MIGRATE/keys/realservers or invalidslots. Normalmetadata/DBSIZE fullyrecorded.
+Source-only +complete reference-self valid at
+artifacts/cluster-repair-first-peer-source-corrected; reported beforecandidate.
+Sourceactualmovement sequence exactly:
+B SETSLOT2 importing A; A SETSLOT2 migrating B; A GETKEYSINSLOT2 10 (empty);
+B NODE B, A NODE B, C NODE B (alllowercase node onwire); C STABLE (uppercase).
+Case3banner actualendpointB confirms firstpeer selection, ownerCOUNT[];
+B/C eachCOUNT2,2. No normalization of comparedRESP bytes or arguments.
+
+Accepted390d27c frozen roots ff05dbd7.../17fe3beb... reused. BOTH firstpeer
+baseline runnersEXIT1, allsourceexpectationsvalid/reference-self equal:
+artifacts/cluster-repair-first-peer-baseline-default/-tls. Candidate chooses B
+correctly and matches fullstdout/stderr/status0, counts, modeled effects,
+remainingmembership and actualendpoint/ID ordering. ONLY observed mismatch is
+rawSETSLOT operationcase: IMPORTING/MIGRATING/NODE uppercase vs source lowercase.
+GETKEYS2 10 and uppercaseSTABLE exact. Thus wire/movement_sequence comparefalse,
+not acceptedfulltuple. Earlierbefore-default/-tls captures also retained.
+
+Initialoracle assumeduppercase operations from semanticproposal; source fullwire
+disproved it beforecandidateacceptance. AddedunitRED/GREEN preserving exactsource
+lowercase importing/migrating/node and uppercaseSTABLE; sourceexpectations now
+valid without transforming observedbytes. Python29/pycompile/diffcheck PASS.
+No production edits, existing29scenario acceptance transfer or broaderprobes.
+
+Read-only protocol cachecaller map remains latentUNMEASURED discrepancy: source
+Case3 MoveSlot usesVERBOSE withoutUPDATE while Rust commonmove_slot updatescached
+bitmap. SourceShowClusterInfo runs BEFORECheck, notafter; fixturefabricates NO
+finalfooter/count mismatch. Modeled configured_node_views are fakeendpointstate
+afteractualNODE commands, NOT sourceCLIinternalcache. Snapshot/lifecyclecache
+claims require separate authorized observablefixture. No rawnumeric-aliasCase3
+followup or cacheprobe performed. Parent received rawwirebaseline before fixes.
