@@ -243,3 +243,12 @@ class ReplicationStageTests(unittest.TestCase):
         stage_spec.loader.exec_module(stage)
         self.assertEqual(stage.expected_stdout({'name': 'header-limit'}), b'\nrest')
         self.assertEqual(stage.expected_stdout({'name': 'header-limit-before-lf'}), b'rest')
+
+class HandshakeTests(unittest.TestCase):
+    def test_continuing_tool_wire_is_not_ordinary_command_shape(self):
+        path = pathlib.Path(__file__).resolve().parents[1] / 'tools/handshake-regressions.py'
+        module_spec = importlib.util.spec_from_file_location('handshake', path)
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        self.assertEqual(module.tool_requests('scan', b''), [[b'SCAN', b'0', b'COUNT', b'10']])
+        self.assertEqual(module.tool_requests('stat', b''), [[b'CONFIG', b'GET', b'databases'], [b'INFO']])

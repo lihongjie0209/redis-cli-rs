@@ -765,3 +765,30 @@ PING requests, stdoutPONG LF, stderrempty and exit0. Explicit expected tuples
 protect reference-self health; each process has5s deadline, fixture errors fail,
 and binaries are snapshotted. Parent owns unit-first ASKING fix and removal of
 private100-hop cap. No production edits, normalization or broad reruns.
+
+
+### Initial setup failure policy by caller: retained RED then GREEN
+
+New tools/handshake-regressions.py reference-self20/20 at
+/tmp/rcli-handshake-self-corrected. Complete owned RESP peers return ERR setup-denied
+rawFF to AUTH, SELECT2, explicitHELLO3, CLIENTSETNAME, and automatic--json HELLO.
+Each crosses ordinaryPING, --scan, --stat and --eval same temporary Lua script.
+Quiet initial ordinary probe ignores rejected setup status and still sendsPING;
+tool/EVAL must stop after explicit setup rejection. AutomaticHELLO rejection
+continues and still sets current_resp3: stat CONFIG response is a RESP3 map.
+
+Frozen pre-fix e08cbd284e0e3cf49c1889c7a5a6de5fd94e78aea146c2d94df313d29e6f013f
+passes7/20 at artifacts/handshake-before-fix. All12 explicit-failure/tool cases
+incorrectly continued. AutoHELLOstat additionally aborted(-6) on CONFIG map
+instead of issuingINFO, exposing missing negotiated-state update. Ordinary4
+and autoHELLOordinary/scan/eval passed. Exact requests/outputs/status remain.
+Parent added unit regressions first and provided refreshed default binary:
+20/20 exact now passes artifacts/handshake-after-fix, snapshot
+37c182d736e6527697153a7c564c68fd00d59aebfcbd57f676aa9efee551487c.
+Harness requires finite status0/1 and correct wire; stop cases require exact
+empty stdout and diagnostic. No byte normalization or equal-crash acceptance.
+Reference-self initially exposed toolwire assumptions (SCANCOUNT10 and stat
+CONFIG-beforeINFO); added RED/GREEN harness unit regression before correction.
+Python22 checks pass. Core dumps disabled for subsequent process fixtures.
+No source edits and no broad original rerun for this bounded change. TLS20
+and malformed HELLO assertion families remain separate pending build/readiness.
