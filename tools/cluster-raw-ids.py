@@ -37,13 +37,16 @@ def main():
     parser.add_argument('--dependency', type=Path, default=Path('/root/code/redis-cli-rs-input/tests/cluster_backup_paths.py'))
     parser.add_argument('--artifacts', type=Path, required=True)
     parser.add_argument('--source-only', action='store_true')
+    parser.add_argument('--id-kind', choices=('ff', 'nbsp'), default='ff',
+                        help='ff preserves the original default; nbsp is 38 ASCII a plus C2 A0')
     parser.add_argument('--timeout', type=float, default=4)
     args = parser.parse_args()
+    raw_id = RAW_ID if args.id_kind == 'ff' else b'a'*38+b'\xc2\xa0'
     if not args.source_only and (not args.candidate_default or not args.candidate_tls):
         parser.error('both frozen candidate profiles required unless --source-only')
     args.artifacts.mkdir(parents=True, exist_ok=False)
     root = args.artifacts.resolve()
-    manifest = dict(source_commit=PIN, raw_id_hex=RAW_ID.hex(), raw_flags_hex=FLAGS.hex(),
+    manifest = dict(source_commit=PIN, id_kind=args.id_kind, raw_id_hex=raw_id.hex(), raw_flags_hex=FLAGS.hex(),
                     transport='plain TCP; TLS-feature binary is a separate build profile',
                     synthetic_payload_policy='fixed bytes; no engine/RDB validity claim')
     manifest['dependency'] = snapshot(args.dependency, root/'dependency.snapshot.py')
@@ -64,8 +67,8 @@ def main():
     fixture = support.Fixture()
     parts = fixture.nodes.split(b' ')
     assert len(parts) == 9 and parts[2] == b'myself,master'
-    assert len(RAW_ID) == 40 and b'\0' not in RAW_ID and b'/' not in RAW_ID
-    parts[0] = RAW_ID
+    assert len(raw_id) == 40 and not any(byte in raw_id for byte in (b'\0', b'/', b' '))
+    parts[0] = raw_id
     parts[2] = FLAGS
     fixture.nodes = b' '.join(parts)
     assert b'\0' not in fixture.nodes and b'  ' not in fixture.nodes
@@ -111,9 +114,9 @@ def main():
                     len(state) == 2 and b'nodes.json'.hex() in state and
                     sum(bytes.fromhex(k).endswith(b'.rdb') and v.get('hex') == support.PAYLOAD.hex()
                         for k, v in state.items()) == 1)
-                row['raw_id_display_valid'] = b'M: '+RAW_ID+b' 127.0.0.1:' in out
-                row['raw_id_json_valid'] = b'"name": "'+RAW_ID+b'"' in nodes
-                expected_filename = b'redis-node-127.0.0.1-'+str(fixture.port).encode()+b'-'+RAW_ID+b'.rdb'
+                row['raw_id_display_valid'] = b'M: '+raw_id+b' 127.0.0.1:' in out
+                row['raw_id_json_valid'] = b'"name": "'+raw_id+b'"' in nodes
+                expected_filename = b'redis-node-127.0.0.1-'+str(fixture.port).encode()+b'-'+raw_id+b'.rdb'
                 row['expected_rdb_filename_hex'] = expected_filename.hex()
                 row['raw_id_filename_valid'] = state.get(expected_filename.hex(), {}).get('hex') == support.PAYLOAD.hex()
                 for channel, value in [('stdout', out), ('stderr', err), ('nodes.json', nodes)]:
