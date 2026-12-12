@@ -1688,3 +1688,30 @@ and rawoperationalIDcases areGREEN only ontheirrecordedsnapshots/profiles; NEW
 rawreplica/passiveFFFEcollision/localecategories remainseparateUNCLAIMED/active,
 not coveredbyordinaryASCII-IDoriginal20. No tool/assertion/productionedits or
 scopeexpansion aftertargetedreceipt. All priorraw-IDRED receipts retained.
+
+
+### Atomic default manager-host guard: BLOCKED, zero behavior coverage
+
+Persisted tools/cluster-host-bytes.py defaultguard and meaningfulNSS unit only.
+Read originalconnection-audit.py networknamespace setup before implementation.
+Default unshare-n verifies changednetnamespace, ONLYlo, routeslo, then denies
+unreviewedNSS providers before any resolver/CLI/control. Currenthosts sources
+files/mdns4_minimal/dns/mymachines failguard. Source/candidate cases0, noDNS or
+CLIprocess launched, nothealthy-equal timeout/crash. Artifactsretained:
+cluster-host-byte-source/summary.json initialBLOCKED;
+cluster-host-byte-guard-blocked/summary.json+manifest.json guard-onlyBLOCKEDexit2.
+Manifestnet4026532558 vsorigin4026531833, ONLYlo/routeslo, NSSsha256
+0b955d14e07f12048c0eb69d9bf1a2c693636014d5007381286b2163fbeac8b8,
+resolver_or_cli_started=false. Guardonly never launches cases even ifprereqs pass.
+Sourcepathsintended but binarybehavior NOTexercised. MinimalunitREDmissingguard
+helper→GREEN validates files/dns permitted, unknownproviders/empty blocked;
+Python30pass. Dirtytool/tests preserved duringcapacityhold; no source/candidate
+probe orfileedit afterHOLD untilparentreleased ONLYpersistence. No productcode.
+
+Parent separately took over privatefiles-only experiment /tmp/rcli-host-files-only.py:
+source4/4valid /tmp/rcli-host-files-source-corrected; old/currentbaseline
+/tmp/rcli-host-files-candidates has4rawstderr mismatches+4ASCIIexact. Initialdriver
+missingguard_only AttributeError beforeCLI excluded. Theseare PARENTexecutions,
+not transferred todefaultguard. Approved opt-in privateNSS persistence follows
+SEPARATEcommit; defaultblocked behavior remains. No newbehaviorrerun authorized
+untilunit/persistence reviewed. No ordinaryenvironment DNScoverage claimed.

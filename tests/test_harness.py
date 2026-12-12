@@ -329,3 +329,13 @@ class Case3SourceWireTests(unittest.TestCase):
         self.assertEqual(sequence[1][1][3], b'migrating')
         self.assertEqual(sequence[3][1][3], b'node')
         self.assertEqual(sequence[-1][1][3], b'STABLE')
+
+class ManagerHostIsolationTests(unittest.TestCase):
+    def test_unknown_nss_providers_block_before_host_probe(self):
+        path = pathlib.Path(__file__).resolve().parents[1] / 'tools/cluster-host-bytes.py'
+        module_spec = importlib.util.spec_from_file_location('host_bytes', path)
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        self.assertTrue(module.namespace_contained_nss([b'files', b'dns']))
+        self.assertFalse(module.namespace_contained_nss([b'files', b'mdns4_minimal', b'dns', b'mymachines']))
+        self.assertFalse(module.namespace_contained_nss([]))
