@@ -119,7 +119,10 @@ impl Transport {
     }
 }
 
+type PushHandler = Box<dyn FnMut(&Reply) + Send>;
+
 pub struct Session {
+    push_handler: Option<PushHandler>,
     stream: Transport,
     pending: Vec<u8>,
     pub selected_db: i64,
@@ -164,6 +167,7 @@ impl Session {
             stream
         };
         Ok(Self {
+            push_handler: None,
             stream,
             pending: Vec::new(),
             selected_db: 0,
@@ -286,9 +290,25 @@ impl Session {
         }
     }
 
+    /// Handle out-of-band PUSH replies consumed by `command`. The default
+    /// discards them, matching hiredis redisPushAutoFree. Raw `read` does not
+    /// invoke this handler; its caller owns PUSH/pubsub dispatch.
+    pub fn set_push_handler(&mut self, handler: impl FnMut(&Reply) + Send + 'static) {
+        self.push_handler = Some(Box::new(handler));
+    }
+
     pub fn command(&mut self, args: &[Vec<u8>]) -> io::Result<Reply> {
         self.send(args)?;
-        self.read()
+        loop {
+            let reply = self.read()?;
+            if matches!(reply, Reply::Push(_)) {
+                if let Some(handler) = &mut self.push_handler {
+                    handler(&reply);
+                }
+            } else {
+                return Ok(reply);
+            }
+        }
     }
 }
 
@@ -518,6 +538,108 @@ mod tests {
     use std::io::BufReader;
     use std::net::TcpListener;
     use std::thread;
+
+    fn push_peer(response: Vec<u8>) -> (Session, thread::JoinHandle<Reply>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let config = Config {
+            port: listener.local_addr().unwrap().port(),
+            ..Config::default()
+        };
+        let worker = thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(e)
+                        if e.kind() == io::ErrorKind::WouldBlock
+                            && std::time::Instant::now() < deadline =>
+                    {
+                        thread::sleep(std::time::Duration::from_millis(1));
+                    }
+                    Err(e) => panic!("owned PUSH peer accept: {e}"),
+                }
+            };
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
+            stream
+                .set_write_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
+            let command =
+                resp::read_reply(&mut BufReader::new(stream.try_clone().unwrap())).unwrap();
+            stream.write_all(&response).unwrap();
+            command
+        });
+        let session = Session::connect(&config).unwrap();
+        session
+            .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
+        (session, worker)
+    }
+
+    // Pinned hiredis.c redisContextInit default redisPushAutoFree and
+    // redisNextInBandReplyFromReader/redisHandledPushReply (1035–1063).
+    #[test]
+    fn command_discards_default_push_before_in_band_reply() {
+        let mut response = b">1\r\n+notice\r\n".repeat(1025);
+        response.extend_from_slice(b"+OK\r\n");
+        let (mut session, worker) = push_peer(response);
+        let result = session.command(&[b"PING".to_vec()]);
+        assert_eq!(
+            worker.join().unwrap(),
+            Reply::Array(vec![Reply::Bulk(b"PING".to_vec())])
+        );
+        assert_eq!(result.unwrap(), Reply::Simple(b"OK".to_vec()));
+    }
+
+    #[test]
+    fn command_push_handler_observes_raw_sequence_and_returns_in_band() {
+        use std::sync::{Arc, Mutex};
+        let (mut session, worker) =
+            push_peer(b">2\r\n+notice\r\n$2\r\n\xff\0\r\n>1\r\n:2\r\n+OK\r\n".to_vec());
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let capture = Arc::clone(&captured);
+        session.set_push_handler(move |reply| capture.lock().unwrap().push(reply.clone()));
+        assert_eq!(
+            session.command(&[b"PING".to_vec()]).unwrap(),
+            Reply::Simple(b"OK".to_vec())
+        );
+        assert_eq!(
+            *captured.lock().unwrap(),
+            vec![
+                Reply::Push(vec![
+                    Reply::Simple(b"notice".to_vec()),
+                    Reply::Bulk(vec![0xff, 0])
+                ]),
+                Reply::Push(vec![Reply::Integer(2)]),
+            ]
+        );
+        assert_eq!(
+            worker.join().unwrap(),
+            Reply::Array(vec![Reply::Bulk(b"PING".to_vec())])
+        );
+    }
+
+    #[test]
+    fn read_stays_raw_and_does_not_invoke_command_push_handler() {
+        use std::sync::{Arc, Mutex};
+        let (mut session, worker) = push_peer(b">1\r\n+notice\r\n+OK\r\n".to_vec());
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let capture = Arc::clone(&captured);
+        session.set_push_handler(move |reply| capture.lock().unwrap().push(reply.clone()));
+        session.send(&[b"PING".to_vec()]).unwrap();
+        assert_eq!(
+            session.read().unwrap(),
+            Reply::Push(vec![Reply::Simple(b"notice".to_vec())])
+        );
+        assert_eq!(session.read().unwrap(), Reply::Simple(b"OK".to_vec()));
+        assert!(captured.lock().unwrap().is_empty());
+        assert_eq!(
+            worker.join().unwrap(),
+            Reply::Array(vec![Reply::Bulk(b"PING".to_vec())])
+        );
+    }
 
     #[cfg(unix)]
     struct UnixFixture(std::path::PathBuf);

@@ -439,3 +439,20 @@ Defined audit kept independent: **/tmp/connection-audit-x86-defined-notls/summar
 Bounded out-of-range audit: **/tmp/connection-audit-x86-rawtuple-notls/summary.json** and **/tmp/connection-audit-x86-rawtuple-tls/summary.json** EACH2 records, ALL **held-undefined-float-cast**, ALL **raw_tuple_equal:true**. Reference AND candidate for inf/1e100: exact (status0, stdout b'PONG\n', stderr b'', RESP PING wire). No process deadlines/signals or peer fixture failures. Original prefixed Invalid-timeout failures retained unchanged under /tmp/connection-audit-undefined-{notls,tls}. Tool adds explicit raw_tuple_equal to avoid conflating raw equality with healthy promotion; raw_classification describes tuple-check result only, overall classification remains HELD even equal. Thus bounded4 cast-UB observations are NOT added to36 healthy cases. Tool exits1 on those held records deliberately. Source cast and possible signed arithmetic overflow are not portable-language guarantees.
 
 Public API addition for parent: `input::signed_long(f64)->i64`; existing `interval_micros(f64)->i64` signature unchanged. Parent receives current commit SHA and evidence, then integration rerun remains parent/tester responsibility. No claim of full CLI compatibility.
+
+## Session command PUSH handling (authorized Session-only scope)
+
+Parent authorized **src/session.rs + report ONLY**, pausing concurrent Session edits. Implemented default hiredis PUSH autofree semantics for command helpers. New API:
+```
+pub fn set_push_handler(&mut self, handler: impl FnMut(&Reply) + Send + 'static)
+```
+Session privately stores Option<Box<dyn FnMut(&Reply)+Send>>, defaultNone. `command` sends exactly once then reads until first non-Push, dispatching every Push to the configured callback or discarding it by default. No arbitrary skip cap and no callback Result. `read` remains RAW, `send` unchanged; therefore main's execute/pubsub dispatch keeps ownership of raw PUSH replies. Fresh cluster/raw Sessions defaultdiscard. Parent installs formatting callback AFTER successful initialization only when display enabled; this patch deliberately does not edit main or initialization timing.
+
+Source provenance: pinned666220065b7cd5073fde6d176dbd278b510c263c, deps/hiredis/hiredis.c redisPushAutoFree704, default callback selection837–840 (unless REDIS_OPT_NO_PUSH_AUTOFREE), redisHandledPushReply1035–1042, redisNextInBandReplyFromReader1057–1063 do/while consumption. These are source-derived network unit assertions, not a claim of migrating named original Tcl tests. Parent/tester retains full HELLO/AUTH/SELECT/metadata CLI integration ownership; previously identified initial-PUSH protocol fixture should be rerun after parent callback integration.
+
+Unit-first proof: **/tmp/session-push-default-red.log** default command-beforefix returned Reply::Push(notice), expected Simple(OK). The fixture emits1025 pushes then OK, exercising uncapped consumption. Owned loopback TCP peer has2s accept/read/write deadlines, captures exact sent PING; no external network or borrowed server process. New3 regressions GREEN:
+-1025 default pushes discarded, first in-band OK returned; exact single PING observed.
+-enabled callback gets both PUSH values in order, including raw0xff/NUL bulk bytes, returns subsequent OK.
+-raw read returns PUSH then OK unchanged and DOES NOT invoke installed command handler; send remains exact.
+
+Checks: `cargo fmt -- --check`; `cargo test --locked` **203lib+12main**; `cargo test --all-features --locked` **204lib+12main**; `cargo clippy --all-targets --all-features --locked -- -D warnings`, allGREEN. Logs /tmp/session-push-{green,tls-green,clippy}.log. No input/args/main/TLS/other production changes. Parent integrated tree may have additional independent tests, so these counts refer this worktree. Only remaining integration action is parent's callback wiring and full CLI initialization PUSH differential rerun; no compatibility claim from these3 unit fixtures. Current commit SHA sent to parent/tester, then await assignment.
