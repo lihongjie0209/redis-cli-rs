@@ -6222,5 +6222,755 @@
     "elapsed_seconds": 0.11534527700860053,
     "exceptions": [],
     "scenarios": []
+  },
+  {
+    "label": "release-f647a89-original-default91",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/release-f647a89-original-default91/run-defnydh8/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/artifacts/cache-gate-root-f647a89-pins/default-release.binary",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/release-f647a89-original-default91/run-defnydh8/binaries/redis-cli",
+        "sha256": "7e6c3b70ffc216ebc70d96dab49fd0237ce461a624a13b14ebfb528a33c9494b"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/release-f647a89-original-default91/run-defnydh8/binaries/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [],
+    "partial_selection": false,
+    "tls": false,
+    "tcl_tls_version": null,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 20.831173248006962,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Interactive CLI: should find first search result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find and use the first search result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should be ok if there is no result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: upon submitting search, (reverse-i-search) prompt should go away",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find second search result if user presses ctrl+r again",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find second search result if user presses ctrl+s",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses ctrl+g",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses up arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses right arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses down arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses left arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist line if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist search result if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist line and move the cursor if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: INFO response should be printed raw",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Parsing quotes",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Subscribed mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive non-TTY CLI: Subscribed mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Read last argument from pipe",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Read last argument from file",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Escape character in JSON mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: ASK redirect test",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Quoted input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: No accidental unquoting of input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Invalid quoted input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Read last argument from pipe",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Read last argument from file",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode reports requested percentiles",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode reports percentiles as JSON object",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode rejects invalid percentiles",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - latest server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - no server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - old server",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (nested)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddlen)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddspec)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddsubs)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddargs)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli parses well-formed COMMAND DOCS with subcommands",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives an odd-length HELLO 3 reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli bounds hostile legacy help entries and arities",
+        "outcome": "ok"
+      },
+      {
+        "name": "Dumping an RDB - functions only: no",
+        "outcome": "ok"
+      },
+      {
+        "name": "Dumping an RDB - functions only: yes",
+        "outcome": "ok"
+      },
+      {
+        "name": "Scan mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Connecting as a replica",
+        "outcome": "ok"
+      },
+      {
+        "name": "Piping raw protocol",
+        "outcome": "ok"
+      },
+      {
+        "name": "Options -X with illegal argument",
+        "outcome": "ok"
+      },
+      {
+        "name": "DUMP RESTORE with -x option",
+        "outcome": "ok"
+      },
+      {
+        "name": "DUMP RESTORE with -X option",
+        "outcome": "ok"
+      },
+      {
+        "name": "Send eval command by using --eval option",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: db_num showed in redis-cli after reconnected",
+        "outcome": "ok"
+      },
+      {
+        "name": "key size analysis does not alter key LRU metadata",
+        "outcome": "ok"
+      },
+      {
+        "name": "key analysis modes do not alter key LFU metadata",
+        "outcome": "ok"
+      },
+      {
+        "name": "key size analysis continues when CLIENT NO-TOUCH is unavailable",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: RESP3 upgrade persists across a forced reconnect",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: explicit HELLO 2 downgrade is not silently reverted by a later reconnect",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats exits before scanning an empty database",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports when no keys match the pattern",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports when no keys match the pattern after a cursor",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats still reports statistics when a pattern matches",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 0, resumed: 0)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 0, resumed: 1)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 1, resumed: 0)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 1, resumed: 1)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports interrupted no-match scans without terminal escapes",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats interruption with sampled keys still reports statistics (options: )",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats interruption with sampled keys still reports statistics (options: --pattern *)",
+        "outcome": "ok"
+      },
+      {
+        "name": "bigkeys reports native bitmap cardinality",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports native bitmap cardinality",
+        "outcome": "ok"
+      },
+      {
+        "name": "bigkeys and keystats report a zero-cardinality native bitmap",
+        "outcome": "ok"
+      },
+      {
+        "name": "bigkeys reports a zero-size key as the biggest key of its type",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty username falls back to legacy AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with explicit username uses ACL AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u after -a overrides auth without leaking",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u after --user overrides user without leaking",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with explicit empty username clears stale --user",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty userinfo overrides previously set -a",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty userinfo skips AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty password skips AUTH",
+        "outcome": "ok"
+      }
+    ]
+  },
+  {
+    "label": "release-f647a89-original-tls82",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/release-f647a89-original-tls82/run-ijcy5ui6/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/artifacts/cache-gate-root-f647a89-pins/tls-release.binary",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/release-f647a89-original-tls82/run-ijcy5ui6/binaries/redis-cli",
+        "sha256": "9e2eab128881f448b513efe6dd934643e09e6e2810686a4c41d99752784bbedc"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference-tls/redis-server",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/release-f647a89-original-tls82/run-ijcy5ui6/binaries/redis-server",
+        "sha256": "676c40ea93f3e0bbe82b4fb220e01560d6e76b47cf150ac474a0bfd577772020"
+      }
+    },
+    "only": [],
+    "partial_selection": false,
+    "tls": true,
+    "tcl_tls_version": "1.7.22",
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 21.585314066993305,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Interactive CLI: should find first search result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find and use the first search result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should be ok if there is no result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: upon submitting search, (reverse-i-search) prompt should go away",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find second search result if user presses ctrl+r again",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find second search result if user presses ctrl+s",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses ctrl+g",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses up arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses right arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses down arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses left arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist line if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist search result if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist line and move the cursor if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: INFO response should be printed raw",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Parsing quotes",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Subscribed mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive non-TTY CLI: Subscribed mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Read last argument from pipe",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Read last argument from file",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Escape character in JSON mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Quoted input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: No accidental unquoting of input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Invalid quoted input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Read last argument from pipe",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Read last argument from file",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode reports requested percentiles",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode reports percentiles as JSON object",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode rejects invalid percentiles",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - latest server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - no server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - old server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Dumping an RDB - functions only: no",
+        "outcome": "ok"
+      },
+      {
+        "name": "Dumping an RDB - functions only: yes",
+        "outcome": "ok"
+      },
+      {
+        "name": "Scan mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Connecting as a replica",
+        "outcome": "ok"
+      },
+      {
+        "name": "Piping raw protocol",
+        "outcome": "ok"
+      },
+      {
+        "name": "Options -X with illegal argument",
+        "outcome": "ok"
+      },
+      {
+        "name": "DUMP RESTORE with -x option",
+        "outcome": "ok"
+      },
+      {
+        "name": "DUMP RESTORE with -X option",
+        "outcome": "ok"
+      },
+      {
+        "name": "Send eval command by using --eval option",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: db_num showed in redis-cli after reconnected",
+        "outcome": "ok"
+      },
+      {
+        "name": "key size analysis does not alter key LRU metadata",
+        "outcome": "ok"
+      },
+      {
+        "name": "key analysis modes do not alter key LFU metadata",
+        "outcome": "ok"
+      },
+      {
+        "name": "key size analysis continues when CLIENT NO-TOUCH is unavailable",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: RESP3 upgrade persists across a forced reconnect",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: explicit HELLO 2 downgrade is not silently reverted by a later reconnect",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats exits before scanning an empty database",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports when no keys match the pattern",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports when no keys match the pattern after a cursor",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats still reports statistics when a pattern matches",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 0, resumed: 0)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 0, resumed: 1)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 1, resumed: 0)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 1, resumed: 1)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports interrupted no-match scans without terminal escapes",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats interruption with sampled keys still reports statistics (options: )",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats interruption with sampled keys still reports statistics (options: --pattern *)",
+        "outcome": "ok"
+      },
+      {
+        "name": "bigkeys reports native bitmap cardinality",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports native bitmap cardinality",
+        "outcome": "ok"
+      },
+      {
+        "name": "bigkeys and keystats report a zero-cardinality native bitmap",
+        "outcome": "ok"
+      },
+      {
+        "name": "bigkeys reports a zero-size key as the biggest key of its type",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty username falls back to legacy AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with explicit username uses ACL AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u after -a overrides auth without leaking",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u after --user overrides user without leaking",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with explicit empty username clears stale --user",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty userinfo overrides previously set -a",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty userinfo skips AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty password skips AUTH",
+        "outcome": "ok"
+      }
+    ]
   }
 ]

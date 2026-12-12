@@ -1535,3 +1535,24 @@ This targetedreceipt sent BEFOREauthorized NEWreleaseofficial default91/
 actualTLS82 runs onSAMEfrozenreleasebinaries. No originalcluster20 (heldforrawflag
 slice), CLI13 or general150 repeat. KnownopaqueFFflag stdout/JSON defect remains
 open and cannotbe waived by passing targeted or upcoming original suites.
+
+
+### NEW optimized original integration matrix: release default91 and actualTLS82
+
+After targetedf647a89 receiptc90a41f was sent, ONLYauthorized unchanged original
+integration/redis-cli ran onSAME frozenreleasebinaries (notcurrentmutabletargets).
+Parent-declaredsourcef647a89, profileRELEASE:
+default7e6c3b70ffc216ebc70d96dab49fd0237ce461a624a13b14ebfb528a33c9494b;
+TLS9e2eab128881f448b513efe6dd934643e09e6e2810686a4c41d99752784bbedc.
+First optimizedprofileoriginalsuite evidence, distinct from prior debug91/82
+and older source390d27c optimizedgeneral150/stdio30. Results:
+- default91: 91 completed[ok] scenarios, exit0, 20.831s, errors0/exceptions0/literal-skips0, no timeout/blockers; release-f647a89-original-default91/run-defnydh8/result.json.
+- tls82: 82 completed[ok] scenarios, exit0, 21.585s, errors0/exceptions0/literal-skips0, no timeout/blockers; release-f647a89-original-tls82/run-ijcy5ui6/result.json.
+Ownedbaseports18111/40111,deadline90s, retainedshortoverlays/logs/serverstate;
+actual--tls usesvalidatedoriginalcertassets/TclTLS1.7.22/pinnedTLSserver. Source
+assertions andhelpersemanticsunchanged, no byte-equality claim for nondeterministic
+originalsemantic checks or helpernewline handling. Namedoutcomes/hash provenance
+in upstream-results.json. No originalcluster20 (deferredrawflag), CLI13/general150
+or unrelatedrepeat. KnownopaqueFFflagreplacementstdout/JSON discrepancy remains
+OPEN: these passing finite suites do not contain thatfixture or waiveit.
+No production/tool/assertion edits or othernewscope. EarlierRED receipts retained.
