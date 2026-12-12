@@ -1125,3 +1125,24 @@ PlainTCP for TLS-enabled executable; fixed synthetic RDB payload proves
 transfer/file effects only. No edits to owner backup tool/production or broad
 cluster20/default91 runs. Awaiting ASCII-ID/Unix-pipe BUILDREADY; Session buffer
 helpers alone are not production pipe integration evidence.
+
+
+### Independent ASCII-ID integrated receipt and original cluster20
+
+Parent84d0d5e BOTHBUILDREADY; inspected root backup toolhelp, ran unchanged
+--serializer-atomic --lookup-ascii. Combined17/17 EACH runnerEXIT0: original10,
+definedepoch4, uppercaseID2 and guarded nonmutatinglookup1 all exact. Artifacts
+ascii-id-integrated-default and -tls summaries retain fullstdout/stderr/status/
+wire/files, tool/binarysnapshots; seven invariant fields independently alltrue.
+DefaultSHA256a4181d26e95c1075c417fcede6b692d2ba67b0698469afa9dfd819ccd7a4a53e;
+TLSSHA2560d1a62240dd9b692dbd3e7e6b11bb80007c2e71d5e9621f918b87cd7e36972f2.
+Prior epoch-only14/16 runnerEXIT1 and uppercase raw failures remain preserved.
+PlainTCP/syntheticRDB scope unchanged; guardedlookup issues onlyINFO/NODES,
+no mutation. No changes to tool/expectations or source.
+
+Authorized semantic regression original unit/cluster/cli DEFAULT20/20 passes,
+exit0,40.339s, no errors/timeout, base24111/deadline90s. Same frozen default above,
+manifest artifacts/ascii-id-original-cluster20/run-2t5197i2/result.json, original
+assertions unchanged, logs retained and namedprovenance added upstream-results.
+No default91/TLS82/CLI13 repeats or claim these outcomes transfer to later
+Unix-pipe changes. All-state cluster/allocator/UB dimensions remain open.
