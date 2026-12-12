@@ -116,23 +116,8 @@ fn run() -> io::Result<u8> {
             matches!(mode(&config), OutputMode::Standard),
         );
     }
-    if let Some(filename) = config.eval.clone() {
-        let Some(mut session) = connect(&config, false)? else {
-            return Ok(1);
-        };
-        if initialize(&mut session, &config).is_err() {
-            return Ok(1);
-        }
-        let command = match modes::script_command(&filename, &config.command) {
-            Ok(command) => command,
-            Err(error) => {
-                write!(io::stderr(), "Can't open file '")?;
-                io::stderr().write_all(c_string(&filename))?;
-                writeln!(io::stderr(), "': {}", error_text(&error))?;
-                return Ok(1);
-            }
-        };
-        return execute(&mut session, &mut config, &command, false);
+    if config.eval.is_some() {
+        return run_eval(config);
     }
     if config.analysis.enabled() {
         let Some(mut session) = connect(&config, false)? else {
@@ -243,6 +228,63 @@ fn run() -> io::Result<u8> {
         return Ok(1);
     };
     execute(&mut session, &mut config, &command, false)
+}
+
+fn run_eval(mut config: Config) -> io::Result<u8> {
+    loop {
+        let Some(mut session) = connect(&config, false)? else {
+            return Ok(1);
+        };
+        if initialize(&mut session, &config).is_err() {
+            return Ok(1);
+        }
+        if config.ldb {
+            println!(
+                "Lua debugging session started, please use:\nquit    -- End the session.\nrestart -- Restart the script in debug mode again.\nhelp    -- Show Lua script debugging commands.\n"
+            );
+        }
+        let filename = config.eval.as_deref().unwrap_or(b"");
+        let command = match modes::script_command(filename, &config.command) {
+            Ok(command) => command,
+            Err(error) => {
+                io::stderr().write_all(
+                    &[
+                        b"Can't open file '".as_slice(),
+                        c_string(filename),
+                        format!("': {}\n", error_text(&error)).as_bytes(),
+                    ]
+                    .concat(),
+                )?;
+                return Ok(1);
+            }
+        };
+        if config.ldb {
+            let _ = session.command(&[
+                b"SCRIPT".to_vec(),
+                b"DEBUG".to_vec(),
+                if config.ldb_sync {
+                    b"sync".to_vec()
+                } else {
+                    b"yes".to_vec()
+                },
+            ])?;
+            session.debugger.start(config.ldb_sync, true);
+        }
+        let status = execute(&mut session, &mut config, &command, false)?;
+        if !config.ldb || !session.debugger.active {
+            return Ok(status);
+        }
+        match repl_session(config.clone(), Some(session)) {
+            Err(error)
+                if error.kind() == io::ErrorKind::Interrupted
+                    && error.to_string() == "redis-cli restart" =>
+            {
+                config.output = Some("raw".into());
+                println!();
+            }
+            result => return result,
+        }
+    }
 }
 
 fn connection_diagnostic(config: &Config, error: &io::Error, quiet: bool) -> Vec<u8> {
@@ -534,9 +576,25 @@ fn execute(
     let Some(name) = command.first() else {
         return Ok(0);
     };
-    if equal(name, b"HELP") || equal(name, b"?") {
+    if !session.debugger.active && (equal(name, b"HELP") || equal(name, b"?")) {
         io::stdout().write_all(&load_help(Some(session)).help(&command[1..]))?;
         return Ok(0);
+    }
+    if equal(name, b"SCRIPT") && command.len() == 3 && equal(&command[1], b"DEBUG") {
+        session.debugger.enabled = if equal(&command[2], b"YES") {
+            Some(false)
+        } else if equal(&command[2], b"SYNC") {
+            Some(true)
+        } else {
+            None
+        };
+    }
+    if equal(name, b"EVAL")
+        && let Some(sync) = session.debugger.enabled
+    {
+        let file_prompt = session.debugger.file_prompt;
+        session.debugger.start(sync, file_prompt);
+        config.output = Some("raw".into());
     }
     let mut count = 0i64;
     while config.repeat < 0 || count < config.repeat {
@@ -626,7 +684,42 @@ fn execute(
             return Ok(1);
         }
         if !emitted {
-            emit(&reply, config, command)?;
+            if session.debugger.active && matches!(mode(config), OutputMode::Raw) {
+                let color = std::env::var("TERM").is_ok_and(|term| term.contains("xterm"));
+                let output = redis_cli_rs::debugger::format_reply(
+                    &reply,
+                    &mut session.debugger,
+                    &config.bulk_delimiter,
+                    &config.delimiter,
+                    color,
+                )
+                .map_err(io::Error::other)?;
+                io::stdout().write_all(&output)?;
+                io::stdout().flush()?;
+            } else {
+                emit(&reply, config, command)?;
+            }
+        }
+        if session.debugger.ended {
+            session.debugger.ended = false;
+            config.output = Some("standard".into());
+            session.help = None;
+            if !interactive {
+                println!("Eval debugging session can't start:");
+            }
+            let final_reply = session.read()?;
+            emit(&final_reply, config, &[])?;
+            if interactive {
+                println!(
+                    "\n(Lua debugging session ended{})\n",
+                    if config.ldb_sync {
+                        ""
+                    } else {
+                        " -- dataset changes rolled back"
+                    }
+                );
+                let _ = load_help(Some(session));
+            }
         }
         if equal(name, b"HELLO") {
             match &reply {
@@ -837,6 +930,9 @@ fn prompt_text(config: &Config, session: Option<&Session>) -> Vec<u8> {
     let Some(session) = session else {
         return b"not connected> ".to_vec();
     };
+    if session.debugger.active && session.debugger.file_prompt {
+        return b"lua debugger> ".to_vec();
+    }
     let mut prompt = if let Some(socket) = &config.socket_bytes {
         [b"redis ".as_slice(), socket].concat()
     } else {
@@ -952,7 +1048,7 @@ fn reconnect_config(config: &Config, negotiated_resp3: bool) -> Config {
     reconnect
 }
 
-fn repl(mut config: Config) -> io::Result<u8> {
+fn repl(config: Config) -> io::Result<u8> {
     #[cfg(unix)]
     // SAFETY: handler uses atomics and socket shutdown/_exit only.
     unsafe {
@@ -966,8 +1062,16 @@ fn repl(mut config: Config) -> io::Result<u8> {
     if let Some(session) = &mut session {
         initialize(session, &config)?;
     }
+    repl_session(config, session)
+}
+
+fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<u8> {
     let history = io::stdin().is_terminal() || std::env::var_os("FAKETTY_WITH_PROMPT").is_some();
-    let help = if io::stdin().is_terminal() {
+    let mut help = if io::stdin().is_terminal()
+        && !session
+            .as_ref()
+            .is_some_and(|active| active.debugger.active)
+    {
         load_help(session.as_mut())
     } else {
         Help::default()
@@ -1007,7 +1111,10 @@ fn repl(mut config: Config) -> io::Result<u8> {
             Err(error) if error.raw_os_error() == Some(libc::EAGAIN) => break,
             Err(_) => break,
         };
-        let mut command = match split_args(&line) {
+        let debugging = session
+            .as_ref()
+            .is_some_and(|active| active.debugger.active);
+        let mut command = match redis_cli_rs::debugger::split_line(&line, debugging) {
             Ok(command) => command,
             Err(_) => {
                 println!("Invalid argument(s)");
@@ -1053,6 +1160,12 @@ fn repl(mut config: Config) -> io::Result<u8> {
             continue;
         }
         if equal(&command[0], b"RESTART") {
+            if config.eval.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "redis-cli restart",
+                ));
+            }
             println!("Use 'restart' only in Lua debugging mode.");
             continue;
         }
@@ -1075,11 +1188,11 @@ fn repl(mut config: Config) -> io::Result<u8> {
         if skip == 1 {
             command.remove(0);
         }
-        if let Some(help) = local_help(&command) {
+        if !debugging && let Some(help) = local_help(&command) {
             io::stdout().write_all(help)?;
             continue;
         }
-        if equal(&command[0], b"HELP") || equal(&command[0], b"?") {
+        if !debugging && (equal(&command[0], b"HELP") || equal(&command[0], b"?")) {
             io::stdout().write_all(&load_help(session.as_mut()).help(&command[1..]))?;
             continue;
         }
@@ -1106,6 +1219,11 @@ fn repl(mut config: Config) -> io::Result<u8> {
                 Ok(0)
             });
             negotiated_resp3 = active.current_resp3;
+            if !active.debugger.active
+                && let Some(cached) = &active.help
+            {
+                help = cached.clone();
+            }
             #[cfg(unix)]
             {
                 BLOCKING_FD.store(-1, std::sync::atomic::Ordering::Relaxed);

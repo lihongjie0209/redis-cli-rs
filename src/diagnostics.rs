@@ -51,7 +51,7 @@ impl Latencies {
             line.push_str(", \"percentiles\": {");
         }
         for (index, (label, percentile)) in percentiles.iter().enumerate() {
-            let value = histogram.value_at_quantile(percentile / 100.0) as f64 / 1000.0;
+            let value = source_percentile(histogram, *percentile) as f64 / 1000.0;
             match mode {
                 OutputMode::Standard => line.push_str(&format!(
                     ", p{}: {value:.3}",
@@ -78,6 +78,28 @@ impl Latencies {
         }
         line.into_bytes()
     }
+}
+
+fn source_percentile(histogram: &Histogram<u64>, percentile: f64) -> u64 {
+    let total = histogram.len();
+    if total == 0 {
+        return 0;
+    }
+    let rank =
+        ((percentile.min(100.0) / 100.0 * total as f64 + 0.5).floor() as u64).clamp(1, total);
+    let mut count = 0;
+    for bucket in histogram.iter_recorded() {
+        count += bucket.count_since_last_iteration();
+        if count >= rank {
+            let value = bucket.value_iterated_to();
+            return if percentile == 0.0 {
+                histogram.lowest_equivalent(value)
+            } else {
+                histogram.highest_equivalent(value)
+            };
+        }
+    }
+    0
 }
 
 pub fn latency(session: &mut Session, config: &Config, mode: OutputMode) -> io::Result<u8> {
@@ -153,6 +175,20 @@ mod tests {
         assert_eq!(
             values.format(OutputMode::Raw, &[], &hist),
             b"0.100 0.300 0.200 3\n"
+        );
+    }
+    #[test]
+    fn percentile_rank_uses_pinned_c_rounding_instead_of_rust_ceiling() {
+        let mut values = Latencies::default();
+        let mut histogram = Histogram::<u64>::new_with_bounds(1, 60_000_000, 3).unwrap();
+        for sample in [1, 100] {
+            values.add(sample);
+            histogram.record(sample).unwrap();
+        }
+        assert!(
+            values
+                .format(OutputMode::Csv, &[(b"60".to_vec(), 60.0)], &histogram)
+                .ends_with(b",0.001\n")
         );
     }
     #[test]

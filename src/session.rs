@@ -13,6 +13,15 @@ enum Transport {
     #[cfg(unix)]
     Unix(UnixStream),
 }
+#[cfg(feature = "tls")]
+impl Drop for Transport {
+    fn drop(&mut self) {
+        if let Self::Tls(stream) = self {
+            let _ = stream.shutdown();
+        }
+    }
+}
+
 impl Read for Transport {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self {
@@ -85,6 +94,7 @@ pub struct Session {
     pub in_multi: bool,
     pub pre_multi_db: i64,
     pub help: Option<crate::help::Help>,
+    pub debugger: crate::debugger::DebugState,
 }
 
 impl Session {
@@ -121,6 +131,7 @@ impl Session {
             in_multi: false,
             pre_multi_db: 0,
             help: None,
+            debugger: crate::debugger::DebugState::default(),
         })
     }
 
