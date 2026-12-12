@@ -1,13 +1,11 @@
 //! Diagnostic mode formatting and sampling; time-dependent checks are semantic.
 use crate::args::Config;
-use crate::extra_diagnostics::{
-    COutput, IgnoredWrites, RawOutput, now, pause, reconnecting, stdout_buffer_size,
-};
+use crate::extra_diagnostics::{COutput, IgnoredWrites, RawOutput, now, pause, reconnecting};
 use crate::input::interval_micros;
 use crate::output::OutputMode;
 use crate::session::Session;
 use hdrhistogram::Histogram;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, Write};
 
 #[derive(Default)]
 struct Latencies {
@@ -123,8 +121,8 @@ fn sample_duration(start: i64, end: i64) -> u64 {
 
 pub fn latency(session: &mut Session, config: &Config, mode: OutputMode) -> io::Result<u8> {
     let mut raw = RawOutput;
-    let mut out = COutput::new(&mut raw, io::stdout().is_terminal(), stdout_buffer_size());
-    let mut errors = IgnoredWrites(io::stderr().lock());
+    let mut out = COutput::native(&mut raw);
+    let mut errors = IgnoredWrites(crate::stdio::stderr().lock());
     let result = latency_loop(session, config, mode, &mut out);
     let status = match result {
         Ok(()) => 0,

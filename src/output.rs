@@ -73,6 +73,33 @@ pub fn try_format_reply(
     Ok(format_reply(reply, mode, delimiter, bulk_delimiter))
 }
 
+const INVALIDATION_KEY_ASSERTION: crate::upstream_assert::Assertion =
+    crate::upstream_assert::Assertion {
+        expression: c"key->type == REDIS_REPLY_STRING",
+        file: c"redis-cli.c",
+        line: 1878,
+        function: c"cliFormatInvalidateTTY",
+    };
+
+// cliFormatInvalidateTTY validates keys only for Standard invalidate pushes.
+fn invalidation_assertion(
+    reply: &Reply,
+    mode: OutputMode,
+) -> Option<crate::upstream_assert::Assertion> {
+    if mode == OutputMode::Standard
+        && let Reply::Push(elements) = reply
+        && elements.len() == 2
+        && let Reply::Bulk(kind) = &elements[0]
+        && kind.starts_with(b"invalidate")
+        && let Reply::Array(keys) = &elements[1]
+        && keys.iter().any(|key| !matches!(key, Reply::Bulk(_)))
+    {
+        Some(INVALIDATION_KEY_ASSERTION)
+    } else {
+        None
+    }
+}
+
 /// Format a spontaneous RESP3 push independently of the active command.
 pub fn format_push_reply(
     reply: &Reply,
@@ -80,6 +107,10 @@ pub fn format_push_reply(
     delimiter: &[u8],
     bulk_delimiter: &[u8],
 ) -> Result<Vec<u8>, &'static str> {
+    if let Some(assertion) = invalidation_assertion(reply, mode) {
+        crate::upstream_assert::fail(assertion);
+    }
+
     if mode == OutputMode::Standard
         && let Reply::Push(elements) = reply
         && elements.len() == 2
@@ -90,7 +121,7 @@ pub fn format_push_reply(
         let mut out = b"-> invalidate: ".to_vec();
         for (index, key) in keys.iter().enumerate() {
             let Reply::Bulk(key) = key else {
-                return Err("Invalid invalidation key type");
+                crate::upstream_assert::fail(INVALIDATION_KEY_ASSERTION)
             };
             if index > 0 {
                 out.extend_from_slice(b", ");
@@ -565,6 +596,57 @@ mod push_tests {
             try_format_reply(&all, OutputMode::Standard, b"", b"")
         );
     }
+    #[test]
+    fn standard_invalidation_keys_preserve_source_intentional_assertion() {
+        use crate::upstream_assert::Assertion;
+        let expected = Assertion {
+            expression: c"key->type == REDIS_REPLY_STRING",
+            file: c"redis-cli.c",
+            line: 1878,
+            function: c"cliFormatInvalidateTTY",
+        };
+        for key in [
+            Reply::Nil,
+            Reply::Integer(1),
+            Reply::Simple(b"key".to_vec()),
+            Reply::Array(vec![]),
+        ] {
+            let reply = Reply::Push(vec![
+                Reply::Bulk(b"invalidate".to_vec()),
+                Reply::Array(vec![Reply::Bulk(b"good".to_vec()), key]),
+            ]);
+            assert_eq!(
+                invalidation_assertion(&reply, OutputMode::Standard),
+                Some(expected)
+            );
+            for mode in [
+                OutputMode::Raw,
+                OutputMode::Csv,
+                OutputMode::Json,
+                OutputMode::QuotedJson,
+            ] {
+                assert_eq!(invalidation_assertion(&reply, mode), None);
+            }
+        }
+        for reply in [
+            Reply::Push(vec![
+                Reply::Bulk(b"invalidate".to_vec()),
+                Reply::Array(vec![]),
+            ]),
+            Reply::Push(vec![
+                Reply::Simple(b"invalidate".to_vec()),
+                Reply::Array(vec![Reply::Nil]),
+            ]),
+            Reply::Push(vec![
+                Reply::Bulk(b"other".to_vec()),
+                Reply::Array(vec![Reply::Nil]),
+            ]),
+            Reply::Push(vec![Reply::Bulk(b"invalidate".to_vec()), Reply::Nil]),
+        ] {
+            assert_eq!(invalidation_assertion(&reply, OutputMode::Standard), None);
+        }
+    }
+
     #[test]
     fn info_push_uses_normal_standard_mode() {
         let r = Reply::Push(vec![Reply::Bulk(b"foo".to_vec()), Reply::Integer(1)]);

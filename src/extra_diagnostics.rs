@@ -8,7 +8,7 @@ use crate::{
 };
 use hdrhistogram::Histogram;
 use std::collections::HashSet;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -236,16 +236,10 @@ pub(crate) fn reconnecting(
 pub(crate) struct RawOutput;
 impl Write for RawOutput {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        // SAFETY: fd1 is stdout; bytes remains valid throughout write.
-        let n = unsafe { libc::write(1, bytes.as_ptr().cast(), bytes.len()) };
-        if n < 0 {
-            Err(io::Error::last_os_error())
-        } else {
-            Ok(n as usize)
-        }
+        crate::stdio::stdout().write(bytes)
     }
     fn flush(&mut self) -> io::Result<()> {
-        Ok(())
+        crate::stdio::stdout().flush()
     }
 }
 // These source modes ignore printf/fprintf/fflush return values. Inherited
@@ -267,6 +261,7 @@ pub(crate) struct COutput<'a, W: Write> {
     line_buffered: bool,
     capacity: usize,
     pending: Vec<u8>,
+    native: bool,
 }
 impl<'a, W: Write> COutput<'a, W> {
     pub(crate) fn new(writer: &'a mut W, line_buffered: bool, capacity: usize) -> Self {
@@ -275,11 +270,24 @@ impl<'a, W: Write> COutput<'a, W> {
             line_buffered,
             capacity: capacity.max(1),
             pending: Vec::new(),
+            native: false,
         }
+    }
+}
+impl<'a, W: Write> COutput<'a, W> {
+    /// Production backs this direct path with RawOutput and the shared libc FILE.
+    /// The generic constructor remains available to deterministic writer oracles.
+    pub(crate) fn native(writer: &'a mut W) -> Self {
+        let mut output = Self::new(writer, false, stdout_buffer_size());
+        output.native = true;
+        output
     }
 }
 impl<W: Write> Write for COutput<'_, W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.native {
+            return self.writer.write(bytes);
+        }
         let mut rest = bytes;
         while !rest.is_empty() {
             if self.pending.len() == self.capacity {
@@ -300,6 +308,9 @@ impl<W: Write> Write for COutput<'_, W> {
         Ok(bytes.len())
     }
     fn flush(&mut self) -> io::Result<()> {
+        if self.native {
+            return self.writer.flush();
+        }
         let _ = self.writer.write_all(&self.pending);
         self.pending.clear();
         let _ = self.writer.flush();
@@ -327,10 +338,9 @@ pub fn run(
     config: &Config,
     options: &ExtraOptions,
 ) -> io::Result<u8> {
-    let terminal = io::stdout().is_terminal();
     let mut raw_output = RawOutput;
-    let mut out = COutput::new(&mut raw_output, terminal, stdout_buffer_size());
-    let mut err = IgnoredWrites(io::stderr().lock());
+    let mut out = COutput::native(&mut raw_output);
+    let mut err = IgnoredWrites(crate::stdio::stderr().lock());
     let result = if options.latency_dist {
         match session {
             Some(s) => latency_dist(s, config, options, &mut out),
@@ -1213,7 +1223,7 @@ fn vset_recall(
         )?;
         let Reply::Array(truth) = reply else { continue };
         stats.add(overlap(&approximate, &truth), options.vset_recall_count);
-        let tty = io::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some();
+        let tty = crate::stdio::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some();
         let current = now() / 1000;
         if current > refresh + 300 || !tty {
             refresh = current;
@@ -1309,6 +1319,37 @@ mod tests {
     }
 
     use super::*;
+    #[test]
+    fn native_output_passes_through_without_pending_buffer_or_drop_flush() {
+        #[derive(Default)]
+        struct Sink {
+            bytes: Vec<u8>,
+            flushes: usize,
+        }
+        impl Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.bytes.extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                self.flushes += 1;
+                Ok(())
+            }
+        }
+        let mut sink = Sink::default();
+        {
+            let mut out = COutput::native(&mut sink);
+            out.write_all(b"before newline").unwrap();
+            assert!(out.pending.is_empty());
+            assert_eq!(out.writer.bytes, b"before newline");
+            assert_eq!(out.writer.flushes, 0);
+            out.flush().unwrap();
+            assert_eq!(out.writer.flushes, 1);
+        }
+        assert_eq!(sink.flushes, 1);
+        assert_eq!(sink.bytes, b"before newline");
+    }
+
     #[test]
     fn redirected_output_waits_for_full_buffer_or_explicit_flush() {
         // Minimal --stat + SIGINT regression: source pipe stdio retains rows;
