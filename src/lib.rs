@@ -15,6 +15,7 @@ pub mod replication;
 pub mod resp;
 pub mod runtime_signals;
 pub mod session;
+pub mod stdio;
 pub mod terminal;
 pub mod tls;
 
