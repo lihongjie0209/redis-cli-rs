@@ -1513,3 +1513,25 @@ remain unnormalized; extra/missingqueries not filtered. Firstpeerunique4profile
 GREEN remains scoped to thatcase, not thisnewaliasdimension. Python29tests,
 pycompile/diffcheck PASS. No source edits, releasealiasclaim or othernewprobe/
 broadrepeat. Await unit-first cachedbitmap UPDATE-gate repair and BUILDREADY.
+
+
+### CacheUPDATE gate registered rootf647a89 targeted receipt BEFOREoriginalruns
+
+ParentALL4BUILDREADY frozenallprofiles at cache-gate-root-f647a89-pins/manifest.
+Debugdefault/TLS unchangedfive scenarios5/5 EACH; release default/TLS ONLYcache
+first-peer-alias1/1 EACH: twelve total runnersEXIT0, allsourcevalid/refselfequal
+andALLrawcomparisonfieldstrue. Fullcombinedreceipt targeted-summary.json under
+samepinsroot. Individual cache-gate-root-debug-{scenario}-{default,tls} and
+cache-gate-root-release-first-peer-alias-{default,tls}. Rawaliascachedefect now
+observablyfixed: bothrepairs retain initialconfiguredownerA, zeroACOUNT and4B/4C
+counts, movementsequence/rawRESP/fullCLI/effects match source; oldquerywireRED
+retained. No tool/expectation edits. PlainTCP onTLS-feature targetedfixtures.
+Hashes:
+default-debug SHA256 77a517b326ab0693b8ff2cfc6c40294d5f74cc742a3c206c9654a8d4c0adcdb4
+default-release SHA256 7e6c3b70ffc216ebc70d96dab49fd0237ce461a624a13b14ebfb528a33c9494b
+tls-debug SHA256 3aa37ec8c5ec520c39613af82876be729f4b6d5f685453a25b2edc40cc5f2229
+tls-release SHA256 9e2eab128881f448b513efe6dd934643e09e6e2810686a4c41d99752784bbedc
+This targetedreceipt sent BEFOREauthorized NEWreleaseofficial default91/
+actualTLS82 runs onSAMEfrozenreleasebinaries. No originalcluster20 (heldforrawflag
+slice), CLI13 or general150 repeat. KnownopaqueFFflag stdout/JSON defect remains
+open and cannotbe waived by passing targeted or upcoming original suites.
