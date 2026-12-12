@@ -17,40 +17,21 @@ pub enum Reply {
     Verbatim(Vec<u8>, Vec<u8>),
     Push(Vec<Reply>),
 }
-const MAX_DEPTH: usize = 128;
-const MAX_BYTES: usize = 512 * 1024 * 1024;
-const MAX_ELEMENTS: usize = 1_048_576;
+const MAX_ELEMENTS: usize = u32::MAX as usize;
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
-fn line<R: BufRead>(r: &mut R) -> io::Result<Vec<u8>> {
-    let mut out = Vec::new();
+fn line<R: BufRead>(reader: &mut R) -> io::Result<Vec<u8>> {
+    let mut line = Vec::new();
     loop {
-        let b = r.fill_buf()?;
-        if b.is_empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "Incomplete RESP line",
-            ));
+        if reader.read_until(b'\n', &mut line)? == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
         }
-        let n = b
-            .iter()
-            .position(|&v| v == b'\n')
-            .map_or(b.len(), |v| v + 1);
-        if out.len().saturating_add(n) > MAX_BYTES {
-            return Err(invalid("RESP line too large"));
-        }
-        out.extend_from_slice(&b[..n]);
-        r.consume(n);
-        if out.last() == Some(&b'\n') {
-            break;
+        if line.ends_with(b"\r\n") {
+            line.truncate(line.len() - 2);
+            return Ok(line);
         }
     }
-    if !out.ends_with(b"\r\n") {
-        return Err(invalid("Invalid RESP line ending"));
-    }
-    out.truncate(out.len() - 2);
-    Ok(out)
 }
 fn number(s: &[u8]) -> io::Result<i64> {
     if s.is_empty()
@@ -71,27 +52,93 @@ fn number(s: &[u8]) -> io::Result<i64> {
     }
     t.parse().map_err(|_| invalid("Bad integer value"))
 }
-pub fn read_reply<R: BufRead>(reader: &mut R) -> io::Result<Reply> {
-    parse(reader, 0)
+enum Item {
+    Value(Reply),
+    Aggregate(u8, usize),
 }
-fn parse<R: BufRead>(r: &mut R, depth: usize) -> io::Result<Reply> {
-    if depth > MAX_DEPTH {
-        return Err(invalid("RESP nesting limit exceeded"));
+struct Frame {
+    tag: u8,
+    expected: usize,
+    values: Vec<Reply>,
+}
+fn aggregate(tag: u8, values: Vec<Reply>) -> Reply {
+    match tag {
+        b'*' => Reply::Array(values),
+        b'~' => Reply::Set(values),
+        b'>' => Reply::Push(values),
+        _ => {
+            let mut pairs = Vec::new();
+            let mut values = values.into_iter();
+            while let (Some(key), Some(value)) = (values.next(), values.next()) {
+                pairs.push((key, value));
+            }
+            Reply::Map(pairs)
+        }
     }
+}
+pub fn read_reply<R: BufRead>(reader: &mut R) -> io::Result<Reply> {
+    let mut stack: Vec<Frame> = Vec::new();
+    loop {
+        let mut value = match read_item(reader)? {
+            Item::Value(reply) => reply,
+            Item::Aggregate(tag, expected) => {
+                stack.try_reserve(1).map_err(|_| invalid("Out of memory"))?;
+                stack.push(Frame {
+                    tag,
+                    expected,
+                    values: Vec::new(),
+                });
+                continue;
+            }
+        };
+        loop {
+            let Some(frame) = stack.last_mut() else {
+                return Ok(value);
+            };
+            frame
+                .values
+                .try_reserve(1)
+                .map_err(|_| invalid("Out of memory"))?;
+            frame.values.push(value);
+            if frame.values.len() != frame.expected {
+                break;
+            }
+            if let Some(frame) = stack.pop() {
+                value = aggregate(frame.tag, frame.values);
+            } else {
+                return Err(invalid("Invalid aggregate parser state"));
+            }
+        }
+    }
+}
+fn protocol_byte(byte: u8) -> io::Error {
+    let escaped = match byte {
+        b'\\' => "\\\\".to_owned(),
+        b'"' => "\\\"".to_owned(),
+        b'\n' => "\\n".to_owned(),
+        b'\r' => "\\r".to_owned(),
+        b'\t' => "\\t".to_owned(),
+        7 => "\\a".to_owned(),
+        8 => "\\b".to_owned(),
+        32..=126 => (byte as char).to_string(),
+        _ => format!("\\x{byte:02x}"),
+    };
+    invalid(&format!(
+        "Protocol error, got \"{escaped}\" as reply type byte"
+    ))
+}
+fn read_item<R: BufRead>(r: &mut R) -> io::Result<Item> {
     let mut tag = [0];
     r.read_exact(&mut tag)?;
     if !matches!(
         tag[0],
         b'+' | b'-' | b':' | b'_' | b'#' | b',' | b'(' | b'$' | b'=' | b'*' | b'%' | b'~' | b'>'
     ) {
-        return Err(invalid("Protocol error, invalid RESP type or value"));
+        return Err(protocol_byte(tag[0]));
     }
     let s = line(r)?;
-    Ok(match tag[0] {
+    let reply = match tag[0] {
         b'+' | b'-' => {
-            if s.iter().any(|b| *b == b'\r' || *b == b'\n') {
-                return Err(invalid("Bad simple string value"));
-            }
             if tag[0] == b'+' {
                 Reply::Simple(s)
             } else {
@@ -109,13 +156,25 @@ fn parse<R: BufRead>(r: &mut R, depth: usize) -> io::Result<Reply> {
         b'#' if s == b"f" || s == b"F" => Reply::Boolean(false),
         b'#' => return Err(invalid("Bad bool value")),
         b',' => {
-            let t = std::str::from_utf8(&s).map_err(|_| invalid("Bad double value"))?;
-            let special = matches!(
-                t.to_ascii_lowercase().as_str(),
-                "inf" | "-inf" | "nan" | "-nan"
-            );
-            if s.len() >= 326 || (!special && !t.parse::<f64>().is_ok_and(|n| n.is_finite())) {
-                return Err(invalid("Bad double value"));
+            if s.len() >= 326 {
+                return Err(invalid("Double value is too large"));
+            }
+            let special = s.eq_ignore_ascii_case(b"inf")
+                || s.eq_ignore_ascii_case(b"-inf")
+                || s.eq_ignore_ascii_case(b"nan")
+                || s.eq_ignore_ascii_case(b"-nan");
+            if !special {
+                let mut terminated = s.clone();
+                terminated.push(0);
+                let mut end = std::ptr::null_mut();
+                // SAFETY: terminated is NUL terminated; end receives a pointer inside it.
+                let value = unsafe { libc::strtod(terminated.as_ptr().cast(), &mut end) };
+                if s.is_empty()
+                    || !value.is_finite()
+                    || end as usize != terminated.as_ptr() as usize + s.len()
+                {
+                    return Err(invalid("Bad double value"));
+                }
             }
             Reply::Double(s)
         }
@@ -132,25 +191,30 @@ fn parse<R: BufRead>(r: &mut R, depth: usize) -> io::Result<Reply> {
         b'$' | b'=' => {
             let n = number(&s).map_err(|_| invalid("Bad bulk string length"))?;
             if n == -1 {
-                return Ok(Reply::Nil);
+                return Ok(Item::Value(Reply::Nil));
             }
             let n = usize::try_from(n).map_err(|_| invalid("Bulk string length out of range"))?;
-            if n > MAX_BYTES {
-                return Err(invalid("Bulk string length out of range"));
-            }
             let mut data = Vec::new();
-            data.try_reserve_exact(n)
-                .map_err(|_| invalid("Allocation failed"))?;
-            data.resize(n, 0);
-            r.read_exact(&mut data)?;
+            let mut remaining = n;
+            let mut bytes = [0; 16384];
+            while remaining > 0 {
+                let size = r.read(&mut bytes[..remaining.min(16384)])?;
+                if size == 0 {
+                    return Err(io::ErrorKind::UnexpectedEof.into());
+                }
+                data.try_reserve(size)
+                    .map_err(|_| invalid("Out of memory"))?;
+                data.extend_from_slice(&bytes[..size]);
+                remaining -= size;
+            }
+            // hiredis consumes, but deliberately does not validate, these two bytes.
             let mut end = [0; 2];
             r.read_exact(&mut end)?;
-            if end != *b"\r\n" {
-                return Err(invalid("Invalid bulk terminator"));
-            }
             if tag[0] == b'=' {
                 if data.len() < 4 || data[3] != b':' {
-                    return Err(invalid("Invalid verbatim type"));
+                    return Err(invalid(
+                        "Verbatim string 4 bytes of content type are missing or incorrectly encoded.",
+                    ));
                 }
                 Reply::Verbatim(data[..3].to_vec(), data[4..].to_vec())
             } else {
@@ -160,32 +224,27 @@ fn parse<R: BufRead>(r: &mut R, depth: usize) -> io::Result<Reply> {
         b'*' | b'%' | b'~' | b'>' => {
             let n = number(&s).map_err(|_| invalid("Bad multi-bulk length"))?;
             if n == -1 {
-                return Ok(Reply::Nil);
+                return Ok(Item::Value(Reply::Nil));
             }
             let n = usize::try_from(n).map_err(|_| invalid("Multi-bulk length out of range"))?;
             if n > MAX_ELEMENTS {
                 return Err(invalid("Multi-bulk length out of range"));
             }
-            if tag[0] == b'%' {
-                let mut pairs = Vec::new();
-                for _ in 0..n {
-                    pairs.push((parse(r, depth + 1)?, parse(r, depth + 1)?));
-                }
-                Reply::Map(pairs)
+            let expected = if tag[0] == b'%' {
+                n.checked_mul(2)
+                    .ok_or_else(|| invalid("Multi-bulk length out of range"))?
             } else {
-                let mut values = Vec::new();
-                for _ in 0..n {
-                    values.push(parse(r, depth + 1)?);
-                }
-                match tag[0] {
-                    b'*' => Reply::Array(values),
-                    b'~' => Reply::Set(values),
-                    _ => Reply::Push(values),
-                }
+                n
+            };
+            if expected == 0 {
+                aggregate(tag[0], Vec::new())
+            } else {
+                return Ok(Item::Aggregate(tag[0], expected));
             }
         }
-        _ => return Err(invalid("Protocol error, invalid RESP type or value")),
-    })
+        _ => return Err(protocol_byte(tag[0])),
+    };
+    Ok(Item::Value(reply))
 }
 pub fn write_command<W: Write>(writer: &mut W, args: &[Vec<u8>]) -> io::Result<()> {
     write!(writer, "*{}\r\n", args.len())?;
@@ -209,7 +268,6 @@ mod tests {
     fn rejects_malformed() {
         for frame in [
             b":01\r\n".as_slice(),
-            b"$2\r\nxx!!",
             b"#yes\r\n",
             b"=3\r\nabc\r\n",
             b"*-2\r\n",
@@ -219,10 +277,10 @@ mod tests {
         }
     }
     #[test]
-    fn bounded_depth() {
+    fn accepts_deep_upstream_aggregate() {
         let mut frame = b"*1\r\n".repeat(130);
         frame.extend_from_slice(b"_\r\n");
-        assert!(read_reply(&mut frame.as_slice()).is_err());
+        assert!(read_reply(&mut frame.as_slice()).is_ok());
     }
     #[test]
     fn encode_binary() {
@@ -390,5 +448,57 @@ mod hiredis_tests {
             let mut reader = frame;
             assert_eq!(read_reply(&mut reader).unwrap(), expected);
         }
+    }
+}
+
+#[cfg(test)]
+mod parser_parity_regressions {
+    use super::*;
+    #[test]
+    fn accepts_upstream_bulk_trailer_and_embedded_linefeed_behavior() {
+        assert_eq!(
+            read_reply(&mut b"$2\r\nxx!!".as_slice()).unwrap(),
+            Reply::Bulk(b"xx".to_vec())
+        );
+        assert_eq!(
+            read_reply(&mut b"+a\nb\r\n".as_slice()).unwrap(),
+            Reply::Simple(b"a\nb".to_vec())
+        );
+    }
+    #[test]
+    fn accepts_c_double_syntax_and_exact_large_double_error() {
+        assert_eq!(
+            read_reply(&mut b",0x1p2\r\n".as_slice()).unwrap(),
+            Reply::Double(b"0x1p2".to_vec())
+        );
+        let frame = [b",".as_slice(), b"1".repeat(326).as_slice(), b"\r\n"].concat();
+        assert_eq!(
+            read_reply(&mut frame.as_slice()).unwrap_err().to_string(),
+            "Double value is too large"
+        );
+    }
+    #[test]
+    fn incomplete_large_headers_are_not_rejected_by_lower_private_caps() {
+        for frame in [b"*1048577\r\n".as_slice(), b"$536870913\r\n"] {
+            assert_eq!(
+                read_reply(&mut &frame[..]).unwrap_err().kind(),
+                io::ErrorKind::UnexpectedEof
+            );
+        }
+    }
+    #[test]
+    fn deep_aggregates_and_unknown_byte_match_hiredis() {
+        let frame = [b"*1\r\n".repeat(300), b"_\r\n".to_vec()].concat();
+        let mut reply = read_reply(&mut frame.as_slice()).unwrap();
+        let mut count = 0;
+        while let Reply::Array(mut children) = reply {
+            reply = children.remove(0);
+            count += 1;
+        }
+        assert_eq!(count, 300);
+        assert_eq!(
+            read_reply(&mut b"x".as_slice()).unwrap_err().to_string(),
+            "Protocol error, got \"x\" as reply type byte"
+        );
     }
 }

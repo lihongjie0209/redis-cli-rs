@@ -67,7 +67,10 @@ fn run() -> io::Result<u8> {
     if config.askpass {
         config.auth = Editor::new().read_password(b"Please input password: ")?;
     }
-    if config.latency || config.rdb.is_some() || config.pipe || config.scan {
+    if config.cluster_manager.enabled() {
+        return redis_cli_rs::cluster::run(&config.cluster_manager, &config);
+    }
+    if config.latency || config.replica || config.rdb.is_some() || config.pipe || config.scan {
         let Some(mut session) = connect(&config, false)? else {
             return Ok(1);
         };
@@ -76,6 +79,9 @@ fn run() -> io::Result<u8> {
         }
         if config.latency {
             return redis_cli_rs::diagnostics::latency(&mut session, &config, mode(&config));
+        }
+        if config.replica {
+            return modes::replica(&mut session, true, true);
         }
         if config.rdb.is_some() {
             return modes::download_rdb(&mut session, &config);
@@ -106,6 +112,15 @@ fn run() -> io::Result<u8> {
             }
         };
         return execute(&mut session, &mut config, &command, false);
+    }
+    if config.analysis.enabled() {
+        let Some(mut session) = connect(&config, false)? else {
+            return Ok(1);
+        };
+        if initialize(&mut session, &config).is_err() {
+            return Ok(1);
+        }
+        return redis_cli_rs::key_analysis::run(&mut session, &config, &config.analysis);
     }
     if config.test_hint.is_some() || config.test_hint_file.is_some() {
         let mut session = connect(&config, true)?;
@@ -502,6 +517,10 @@ fn execute(
     let mut count = 0i64;
     while config.repeat < 0 || count < config.repeat {
         session.send(command)?;
+        if equal(name, b"SYNC") || equal(name, b"PSYNC") {
+            println!("Entering replica output mode...  (press Ctrl-C to quit)");
+            return modes::replica(session, false, false);
+        }
         let mut redirects = 0;
         let mut confirmations = if is_subscription_command(name) {
             command.len().saturating_sub(1).max(1)

@@ -350,6 +350,96 @@ fn rdb_header(header: &[u8]) -> io::Result<(Option<u64>, Option<Vec<u8>>)> {
     }
 }
 
+/// Consume the replication snapshot then display the master's command stream.
+pub fn replica(session: &mut Session, setup: bool, send_sync: bool) -> io::Result<u8> {
+    if setup {
+        replconf(session, b"capa", b"eof")?;
+        replconf(session, b"rdb-filter-only", b"")?;
+    }
+    if send_sync {
+        session.write_raw(b"SYNC\r\n")?;
+    }
+    let mut header = session.read_line_raw()?;
+    while header == b"\n" || header == b"\r\n" {
+        header = session.read_line_raw()?;
+    }
+    if header.starts_with(b"-") {
+        eprintln!(
+            "SYNC with master failed: {}",
+            String::from_utf8_lossy(&header).trim_end()
+        );
+        return Ok(1);
+    }
+    let partial = header.starts_with(b"+CONTINUE");
+    if header.starts_with(b"+FULLRESYNC") {
+        eprintln!(
+            "PSYNC replied {}",
+            String::from_utf8_lossy(&header).trim_end()
+        );
+        header = session.read_line_raw()?;
+    }
+    let (length, marker) = if partial {
+        (Some(0), None)
+    } else {
+        rdb_header(&header)?
+    };
+    let kind = if partial {
+        "Partial resync"
+    } else {
+        "Full resync"
+    };
+    if partial {
+        eprintln!("{kind} with master...");
+    } else if marker.is_some() {
+        eprintln!("{kind} with master, discarding bytes of bulk transfer until EOF marker...");
+    } else {
+        eprintln!(
+            "{kind} with master, discarding {} bytes of bulk transfer...",
+            length.unwrap_or(0)
+        );
+    }
+    let mut count = 0u64;
+    let mut tail = Vec::new();
+    let mut buffer = [0; 1024];
+    loop {
+        let needed = length
+            .map(|n| (n - count).min(buffer.len() as u64) as usize)
+            .unwrap_or(buffer.len());
+        if needed == 0 {
+            break;
+        }
+        let size = session.read_raw(&mut buffer[..needed])?;
+        if size == 0 {
+            eprintln!("Error reading RDB payload while {kind}ing");
+            return Ok(1);
+        }
+        count += size as u64;
+        if let Some(marker) = &marker {
+            tail.extend_from_slice(&buffer[..size]);
+            if tail.ends_with(marker) {
+                break;
+            }
+            if tail.len() > marker.len() {
+                tail.drain(..tail.len() - marker.len());
+            }
+        }
+    }
+    if marker.is_some() {
+        eprintln!("{kind} done after {count} bytes. Logging commands from master.");
+        std::thread::sleep(Duration::from_secs(1));
+        replconf(session, b"ACK", b"0")?;
+    } else {
+        eprintln!("{kind} done. Logging commands from master.");
+    }
+    loop {
+        let reply = session.read()?;
+        let bytes =
+            try_format_reply(&reply, OutputMode::Csv, b"\n", b"\n").map_err(io::Error::other)?;
+        io::stdout().write_all(&bytes)?;
+        io::stdout().flush()?;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

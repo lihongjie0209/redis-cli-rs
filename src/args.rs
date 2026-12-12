@@ -19,7 +19,9 @@ pub struct Config {
     pub repeat: i64,
     /// Repeat interval in seconds. Upstream truncates to integer microseconds.
     pub interval: f64,
+    pub analysis: crate::key_analysis::AnalysisOptions,
     pub cluster: bool,
+    pub cluster_manager: crate::cluster::ClusterOptions,
     pub exit_on_error: bool,
     pub no_auth_warning: bool,
     pub command: Vec<Vec<u8>>,
@@ -83,7 +85,9 @@ impl Default for Config {
             quoted_input: false,
             repeat: 1,
             interval: 0.0,
+            analysis: crate::key_analysis::AnalysisOptions::default(),
             cluster: false,
+            cluster_manager: crate::cluster::ClusterOptions::default(),
             exit_on_error: false,
             no_auth_warning: false,
             command: Vec::new(),
@@ -144,6 +148,57 @@ fn parse_with_auth(args: Vec<OsString>, env_auth: Option<Vec<u8>>) -> Result<Act
     while i < args.len() {
         let arg = args[i].as_slice();
         let value = args.get(i + 1);
+        if let Some(next) = crate::key_analysis::parse_option(&mut c.analysis, &args, i)? {
+            i = next;
+            continue;
+        }
+        if let Some(next) = crate::cluster::parse_option(&mut c.cluster_manager, &args, i)? {
+            if arg == b"--cluster" {
+                if c.stdin_last {
+                    let mut input = Vec::new();
+                    std::io::Read::read_to_end(&mut std::io::stdin(), &mut input).map_err(
+                        |error| {
+                            format!(
+                                "Reading from standard input: {}\n",
+                                crate::session::error_text(&error)
+                            )
+                            .into_bytes()
+                        },
+                    )?;
+                    c.cluster_manager.args.push(input);
+                } else if let Some(tag) = &c.stdin_tag {
+                    let mut input = Vec::new();
+                    std::io::Read::read_to_end(&mut std::io::stdin(), &mut input).map_err(
+                        |error| {
+                            format!(
+                                "Reading from standard input: {}\n",
+                                crate::session::error_text(&error)
+                            )
+                            .into_bytes()
+                        },
+                    )?;
+                    let Some(target) = c.cluster_manager.args.iter_mut().find(|argument| {
+                        crate::input::c_string(argument) == crate::input::c_string(tag)
+                    }) else {
+                        return Err(b"Using -X option but stdin tag not match.\n".to_vec());
+                    };
+                    *target = input;
+                }
+            }
+            i = next;
+            continue;
+        }
+        if c.cluster_manager.enabled() && !arg.starts_with(b"-") {
+            if c.cluster_manager.args.is_empty() {
+                while i < args.len() && !args[i].starts_with(b"-") {
+                    c.cluster_manager.args.push(args[i].clone());
+                    i += 1;
+                }
+            } else {
+                i += 1;
+            }
+            continue;
+        }
         match arg {
             b"--help" => return Ok(Action::Help),
             b"-h" if value.is_none() => return Ok(Action::Help),
