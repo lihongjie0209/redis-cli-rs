@@ -100,14 +100,18 @@ def valid_source(record):
 
 
 def main():
+    pin=json.loads((pathlib.Path(__file__).resolve().parents[1]/'docs/reference.json').read_text())
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source',type=pathlib.Path,default=pathlib.Path(pin['source']),help='upstream checkout (default: historical source path in docs/reference.json)')
     parser.add_argument('--reference',type=pathlib.Path,required=True);parser.add_argument('--candidate',type=pathlib.Path);parser.add_argument('--artifacts',type=pathlib.Path,required=True);parser.add_argument('--timeout',type=float,default=5)
     opts=parser.parse_args()
+    source_checkout=opts.source.resolve()
+    source_commit=subprocess.check_output(['git','-C',str(source_checkout),'rev-parse',PIN]).decode().strip()
     if opts.timeout<=0:parser.error('positive timeout required')
     root=opts.artifacts.resolve();root.mkdir(parents=True,exist_ok=False)
     dependency=pathlib.Path(__file__).with_name('redirect-regressions.py');data=dependency.read_bytes();frozen=root/'request.snapshot.py';frozen.write_bytes(data);spec=importlib.util.spec_from_file_location('query_request',frozen);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-    source=subprocess.check_output(['git','-C','/root/code/redis','show',PIN+':src/redis-cli.c']);start=source.index(b'static clusterManagerNode *clusterManagerNodeByAbbreviatedName(const char*name)');end=source.index(b'\n}',start)+2;body=source[start:end];(root/'source-prefix-lookup.c.txt').write_bytes(body)
-    manifest=dict(source_commit=PIN,source_function_sha256=hashlib.sha256(body).hexdigest(),request_dependency_sha256=hashlib.sha256(data).hexdigest(),input_query_hex=b'a'.hex(),source_contract_first_match_id_hex=IDS['A'].hex(),runtime_selection_limit='weight1 on balanced path proves non-ambiguity acceptance; first-vs-last node is not independently observable here',binaries={})
+    source=subprocess.check_output(['git','-C',str(source_checkout),'show',source_commit+':src/redis-cli.c']);start=source.index(b'static clusterManagerNode *clusterManagerNodeByAbbreviatedName(const char*name)');end=source.index(b'\n}',start)+2;body=source[start:end];(root/'source-prefix-lookup.c.txt').write_bytes(body)
+    manifest=dict(source_checkout=str(source_checkout),source_commit=source_commit,source_function_sha256=hashlib.sha256(body).hexdigest(),request_dependency_sha256=hashlib.sha256(data).hexdigest(),input_query_hex=b'a'.hex(),source_contract_first_match_id_hex=IDS['A'].hex(),runtime_selection_limit='weight1 on balanced path proves non-ambiguity acceptance; first-vs-last node is not independently observable here',binaries={})
     for role in ('reference','candidate'):
         path=getattr(opts,role)
         if path is None:continue

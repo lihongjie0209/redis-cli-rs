@@ -12,7 +12,9 @@ cargo clippy --all-targets --all-features --locked --target-dir target -- -D war
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-Build the pinned reference with `python3 tools/build-reference.py`, then compare:
+Provide a local Redis checkout containing the commit pinned in `docs/reference.json`; these tools do not fetch or install it. Set `--source /path/to/redis` for a new checkout. Omitting `--source` retains the historical `/root/code/redis` default. The provenance file is unchanged.
+
+Build the pinned reference with `python3 tools/build-reference.py --source /path/to/redis`, then compare:
 
 ```sh
 python3 tools/differential.py \
@@ -42,9 +44,12 @@ To run the original upstream CLI integration assertions in a disposable source o
 
 ```sh
 python3 tools/run-upstream-tests.py \
+  --source /path/to/redis \
   --candidate target/debug/redis-cli \
   --server artifacts/reference/redis-server \
   --timeout 180 --artifacts artifacts/upstream
 ```
 
 The wrapper retains original assertions, a manifest and logs, and terminates only its own process group at the deadline. `--suite cluster` selects the cluster CLI suite; `--tls` enables TLS suites. Each new result must retain the exact candidate binary hash and scope.
+
+`tools/cluster-id-queries.py` also accepts `--source /path/to/redis` for its pinned source-function evidence. New run manifests record the resolved selected checkout and commit.

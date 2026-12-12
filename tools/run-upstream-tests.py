@@ -19,6 +19,7 @@ def main():
     root = pathlib.Path(__file__).resolve().parents[1]
     pin = json.loads((root / 'docs/reference.json').read_text())
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', type=pathlib.Path, default=pathlib.Path(pin['source']), help='upstream checkout (default: historical source path in docs/reference.json)')
     parser.add_argument('--candidate', required=True, type=pathlib.Path)
     parser.add_argument('--server', required=True, type=pathlib.Path)
     parser.add_argument('--suite', choices=['cli', 'cluster'], default='cli')
@@ -30,6 +31,7 @@ def main():
     parser.add_argument('--baseport', type=int, default=22111)
     parser.add_argument('--artifacts', type=pathlib.Path, default=root / 'artifacts/upstream')
     args = parser.parse_args()
+    source = args.source.resolve()
     if not valid_baseport(args.baseport):
         parser.error('--baseport must be1024..55535 so Redis +10000 bus probes fit TCP ports')
     if args.timeout <= 0:
@@ -40,13 +42,14 @@ def main():
     tcl = next((shutil.which(name) for name in ('tclsh9.0', 'tclsh8.7', 'tclsh8.6', 'tclsh8.5') if shutil.which(name)), None)
     if tcl is None:
         parser.error('Tcl 8.5 or later required; no packages installed automatically')
+    source_commit = subprocess.check_output(['git', '-C', str(source), 'rev-parse', pin['commit']]).decode().strip()
     args.artifacts.mkdir(parents=True, exist_ok=True)
     directory = pathlib.Path(tempfile_mkdir(args.artifacts.resolve()))
     # Upstream creates AF_UNIX sockets below cwd; Linux caps paths at 108
     # bytes. Keep the actual overlay short even with long artifact paths.
     overlay = create_overlay()
     (directory / 'source').symlink_to(overlay, target_is_directory=True)
-    archive = subprocess.Popen(['git', '-C', pin['source'], 'archive', pin['commit']], stdout=subprocess.PIPE)
+    archive = subprocess.Popen(['git', '-C', str(source), 'archive', source_commit], stdout=subprocess.PIPE)
     subprocess.run(['tar', '-x', '-C', str(overlay)], stdin=archive.stdout, check=True, timeout=30)
     archive.stdout.close()
     if archive.wait(timeout=5):
@@ -77,7 +80,7 @@ def main():
         cmd.append('--tls')
     env = {k: v for k, v in os.environ.items() if not k.startswith('REDISCLI_') and k not in ('FAKETTY', 'FAKETTY_WITH_PROMPT')}
     env.update(LC_ALL='C', TERM='dumb')
-    manifest = {'source_commit': pin['commit'], 'suite': single, 'command': cmd, 'cwd': str(overlay), 'binaries': identities, 'timeout_seconds': args.timeout, 'status': 'running', 'assertions_modified': False, 'server_logs_retained': True, 'only': args.only, 'partial_selection': bool(args.only), 'tls': args.tls, 'tcl_tls_version': tls_version, 'tls_assets_source': str(args.tls_assets.resolve()) if args.tls_assets else None}
+    manifest = {'source_checkout': str(source), 'source_commit': source_commit, 'suite': single, 'command': cmd, 'cwd': str(overlay), 'binaries': identities, 'timeout_seconds': args.timeout, 'status': 'running', 'assertions_modified': False, 'server_logs_retained': True, 'only': args.only, 'partial_selection': bool(args.only), 'tls': args.tls, 'tcl_tls_version': tls_version, 'tls_assets_source': str(args.tls_assets.resolve()) if args.tls_assets else None}
     report = directory / 'result.json'
     report.write_text(json.dumps(manifest, indent=2) + '\n')
     started = time.monotonic()
