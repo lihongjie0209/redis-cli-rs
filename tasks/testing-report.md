@@ -1583,3 +1583,23 @@ are a SEPARATE OPENgap, not waived. Targetedreceipt sent BEFOREauthorized origin
 cluster20 DEFAULToptimized sharednode-info regression onSAMEreleasebinary.
 No owner21/independent8/repair5 or full91/82/CLI13/150/stdio repeats. No production
 or ownertool/dependency/assertion edits; rawIDs toolreserveduntouched.
+
+
+### Optimized originalcluster20 after shared rawflag/node-info slice
+
+Targetedreceipt e563595 sent BEFOREoriginalrun. Parent693fd41 optimizedDEFAULT
+samefrozenSHA256768d226aa8a21085e8ee18d326e54b9bf36b45073957771a5c2a2617de79c2f8,
+profileRELEASE; originalunchangedunit/cluster/cli20/20 [ok]scenarios, exit0,
+39.373s, errors0/exceptions0/literal-skips0/no timeout orharnessblockers. Own
+base25111/deadline90, pinneddefaultRedisserver, retainedshortoverlay/logs/state:
+artifacts/rawflags-release-original-cluster20/run-r4qb4_4y/result.json.
+Newoptimized cluster semantic evidence, notinferred frompreviousdebug20 or
+TLS-feature plainfixture. Originalassertions/helpersemantics unchanged; no
+byte-parity claim for dynamicIDs/timing/outputorder. Namedhash/provenance in
+upstream-results.json; laterpatches receive no automaticcredit.
+
+KnownNEWopaqueFFID display/JSON/RDBfilename/stderr replacement remainsOPEN and
+is notexercised/waived by ordinaryASCII-node original20. Rawflagtargeted8matched
+comparisons remain scope-specificfourprofiles. No full91/82/CLI13/general150/
+stdio or owner21/independent8/repair5 repeats, production/tool edits or other
+newscope. Await parentnextboundary after this receipt.
