@@ -2,6 +2,7 @@
 
 Full compatibility remains NOT ACCEPTED. Results below belong to the recorded immutable builds; they do not automatically transfer to later source changes. Earlier records remain historical evidence.
 
+- Registered Windows pipe integration after a232022 and parent fixture/lint corrections: Linux all-feature291 library+22 executable tests; actual GNU Windows default259 library+22 executable tests; Python107; Linux all-feature/all-target and GNU Windows all-target Clippy with warnings denied plus formatting pass. Independent native Python/peer run passes both strict pipe cases, including exact output/status, known RESP framing and orderly peer EOF. Its random20-byte marker remains separately checked, not asserted equal across processes.
 - Latest registered checks at 8a7802a: Linux all-feature 291 library +22 executable tests; actual GNU Windows default-feature 247 library +22 executable tests; Python harness63; formatting and all-target/all-feature locked Clippy with warnings denied pass. Windows is native execution via WSL interoperability, not a cross-check-only claim. Earlier complete checks at c5b3aef: default: 281 library + 22 executable tests, TLS: 285 library + 22 executable tests, formatting and all-target/all-feature locked Clippy with warnings denied pass. Debug and release binaries build. Python harness: 49 tests pass.
 - All 105 option paths are implemented. The unchanged 1047-case audit per build records 2038 healthy exact matches, zero mismatches and 56 explicitly held observations. Held cases remain outside healthy parity.
 - Optimized f647a89 passed unchanged original default 91/91 (20.831s) and actual TLS 82/82 (21.585s). Optimized c5b3aef passed unchanged original cluster 20/20 (40.403s), after its targeted receipt was sent. TLS-specific 13/13 remains evidence for its earlier snapshot. Named artifacts and binary hashes are in tests/upstream-results.json.
@@ -14,7 +15,7 @@ Full compatibility remains NOT ACCEPTED. Results below belong to the recorded im
 - EVAL-file 5, hint-file 4, INFO/help metadata 7, handshake 20, PUSH 39, replication 37 and RDB-body 14 have scoped independent evidence. Native stdio 30 fixed abort-buffer loss and ignored-write behavior; earlier failures remain retained. See docs/coverage.md and agent reports for exact snapshot/transport scopes.
 - The unchanged official cluster suite explicitly skips TLS; its zero-assertion guard is not coverage. A separate TLS-only three-node create/check/call smoke validates TLS 1.3, plaintext port 0, 16384 slots and three masters/PONGs. Raw CLI tuples differ and are not byte-parity evidence.
 
-Other open dimensions include additional advertised-host/MEET behavior, real-engine migration, locale-dependent queries and unvalidated error/platform paths. Windows default executables link and pass owned-loopback PING. The retained real-console silent-exit failure was corrected by the Windows adapter; registered minimal/staged-PONG and three source-gated editing controls pass, with console modes restored. Full rendering, Unicode, TLS and other platform paths remain unaccepted. Two new native Windows pipe fixtures fail: extra EOF stderr and delayed replies lost after a blocking receive timeout; their source-first failures remain retained while a nonblocking adapter is prepared. Non-Linux stdio/assertion semantics and release packaging remain unaccepted. Raw replica references and passive distinct IDs now have bounded process evidence; this does not validate every identity consumer. Upstream allocator-dependent debugger restart/import reconnect faults, missing redirect delimiter NULL faults, undefined numeric conversions and Unix pathname termination behavior remain explicitly held rather than healthy matches. Finite passing suites do not establish complete parity.
+Other open dimensions include additional advertised-host/MEET behavior, real-engine migration, locale-dependent queries and unvalidated error/platform paths. Windows default executables link and pass owned-loopback PING. The retained real-console silent-exit failure was corrected by the Windows adapter; registered minimal/staged-PONG and three source-gated editing controls pass, with console modes restored. Full rendering, Unicode, TLS and other platform paths remain unaccepted. The two defined plain-pipe failures now pass after nonblocking reply handling and explicit owned plain-socket closure; native encrypted pipe/lifetime behavior remains separate and unmeasured. Non-Linux stdio/assertion semantics and release packaging remain unaccepted. Raw replica references and passive distinct IDs now have bounded process evidence; this does not validate every identity consumer. Upstream allocator-dependent debugger restart/import reconnect faults, missing redirect delimiter NULL faults, undefined numeric conversions and Unix pathname termination behavior remain explicitly held rather than healthy matches. Finite passing suites do not establish complete parity.
 
 ## Earlier checkpoint (historical)
 
@@ -66,3 +67,29 @@ Actual Windows filtered session14/14 and reconnect1/1 pass; the two matching Uni
 At 8a7802a, fresh GNU Windows default-feature test executables run 247 library and22 binary tests successfully. The first library launch failed in WSL UtilAcceptVsock before entering the test harness; raw stderr is retained separately, and the unchanged executable retry passes247/247. The binary run passes22/22. Records: artifacts/windows-native-unit-final. GNU C99 RESP runtime selection resolves the former hexadecimal-double failures; blocking receive timeout remains fatal as specified by the pinned hiredis source. This does not claim MSVC runtime or Windows TLS parity. Linux all-feature291+22, Python63, fmt and all-feature/all-target Clippy pass.
 
 Parent independently read back the local reviewed evidence archive:1825 regular members,1823 payload hashes/sizes and1824 checksum lines verified; archive SHA256 d9572275733048ebde450bd0d3864cb459de15f03c248b8ae032b9a52b116ee4. The archive is local only, with its original frozen selection/cutoff; no upload, evidence deletion, build-cache cleanup or publication occurred. Held/supplemental sets remain excluded.
+
+## Registered Windows plain-pipe completion
+
+The shared source loop now uses Windows WSAPoll and nonblocking reads. It drains
+buffered replies on EOF and avoids applying a blocking receive timeout to pipe
+polling. The global Session sticky-timeout rule is unchanged. A standard native
+Winsock lifetime oracle separately proves that ExitProcess with a live socket
+causes reset10054 in both fixtures, whereas closing the socket first gives EOF.
+Only actual plain TCP is disconnected before returning from Windows pipe; TLS
+is deliberately untouched. No extra shutdown call was added.
+
+Independent registered binary e0a05736d1dfe1102e69858c8791581d48b77ac7f49af8cd3797e9ed58a9ed86
+passes both unchanged strict cases under native Windows Python3.13, with the
+peer native as well. All source/app/status/known-wire/peer assertions pass.
+Receipt: artifacts/windows-pipe-root-independent/verified-summary.json. Earlier
+0/2 application failures and the intermediate0/2 peer-reset failures remain.
+
+Full registered tests found an inherited-nonblocking-mode bug in the owned PUSH
+mock, not production: recv returned10035 before its command arrived. The helper
+now explicitly sets blocking mode before its finite timeouts, as the earlier
+cluster mock already did. Original red and corrected259-pass logs remain at
+artifacts/windows-pipe-root-tests and windows-pipe-root-tests-corrected. The
+binary22-pass retry follows a retained WSL UtilAcceptVsock startup failure before
+the test harness; no product failure was retried or relabeled. Main's non-Unix
+success mapping was split from the Unix fallible subscription continuation to
+remove an actual cross-target Clippy error without changing I/O behavior.

@@ -1454,13 +1454,16 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
             {
                 BLOCKING_FD.store(active.raw_fd(), std::sync::atomic::Ordering::Relaxed);
             }
-            let result = execute(active, &mut config, &command, true).and_then(|_| {
-                #[cfg(unix)]
+            let result = execute(active, &mut config, &command, true);
+            #[cfg(unix)]
+            let result = result.and_then(|_| {
                 if active.subscribed {
                     wait_subscribed(active, &config)?;
                 }
                 Ok(0)
             });
+            #[cfg(not(unix))]
+            let result = result.map(|_| 0);
             negotiated_resp3 = active.current_resp3;
             if !active.debugger.active
                 && let Some(cached) = &active.help

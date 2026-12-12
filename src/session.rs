@@ -942,6 +942,9 @@ mod tests {
                     Err(e) => panic!("owned PUSH peer accept: {e}"),
                 }
             };
+            // Winsock inherits the listener mode. This peer uses blocking
+            // framed I/O and the finite timeouts configured below.
+            stream.set_nonblocking(false).unwrap();
             stream
                 .set_read_timeout(Some(std::time::Duration::from_secs(2)))
                 .unwrap();
