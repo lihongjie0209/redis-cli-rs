@@ -1176,3 +1176,29 @@ Owner reports allsource expectations/orderpredicates/knownwire/peerclose green;
 60exact application/wire/file +3 randomized-sentinel semantic remain separated.
 Tester did not duplicate or claim owner runs as own execution. PriorRED receipts
 retained. No whole91/82, cluster20, CLI13 or frame repeats; no source/tool edits.
+
+
+### New matrix dimension: unchanged original cluster TLS is unsupported
+
+Read-only pinned tests/unit/cluster/cli.tcl18-19 explicitly comments TLS cluster
+creation is not needed and wraps ENTIRE suite in tags{tls:skip external:skip
+cluster}. Its direct execsrc/redis-cli calls omit TLS/cert arguments; general
+support/cli.tcl rediscli_tls_config is not used by these calls. Server harness
+supports tls-port/tls-cluster/tls-replication but cannot override this guard or
+supply missing CLI flags without changing the original test code.
+
+One officialTLSreference --suitecluster --tls guard probe with validated assets,
+base41111/deadline90, unchanged archive, exits0 in0.115s at
+artifacts/original-cluster-tls-reference-guard/run-8c10yia_/result.json.
+Actual stdout:[ignore]: Not supported in tls mode. Completedassertions0,
+errors0, exceptions0, literal[skip]0, ONE[ignore] unitblock. Runner manifest
+original_skip_count0 counts literal[skip] only; this report explicitly retains
+ignore separately. Generic Tcl All tests passed trailer is NOT cluster20
+coverage. No test server/CLI encrypted traffic exercised, no source20 pass.
+Named metadata retained as referenceguard only; sourceexpectation is unsupported.
+
+Candidate NOTRUN because source does not establish actualTLS scenario validity.
+No TLS-feature/plainTCP inference, tag/assertion edits, dependency installs or
+defaultcluster20 repeat. Actual encrypted cluster-manager validation would need
+a separately authorized controlledfixture or explicit upstream-test adaptation;
+that would not be unchanged originalcluster20 evidence. No production edits.

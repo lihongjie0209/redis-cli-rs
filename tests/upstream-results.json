@@ -6194,5 +6194,33 @@
         "outcome": "ok"
       }
     ]
+  },
+  {
+    "label": "original-cluster-tls-reference-guard",
+    "role": "reference",
+    "manifest": "/root/code/redis-cli-rs/artifacts/original-cluster-tls-reference-guard/run-8c10yia_/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "unit/cluster/cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference-tls/redis-cli",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/original-cluster-tls-reference-guard/run-8c10yia_/binaries/redis-cli",
+        "sha256": "6c136c98f2a1269e4a59eeb99d669d21b2d3fa5ad26efe49ae830bc4dd613d29"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference-tls/redis-server",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/original-cluster-tls-reference-guard/run-8c10yia_/binaries/redis-server",
+        "sha256": "676c40ea93f3e0bbe82b4fb220e01560d6e76b47cf150ac474a0bfd577772020"
+      }
+    },
+    "only": [],
+    "partial_selection": false,
+    "tls": true,
+    "tcl_tls_version": "1.7.22",
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 0.11534527700860053,
+    "exceptions": [],
+    "scenarios": []
   }
 ]
