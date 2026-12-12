@@ -269,16 +269,16 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
         &mut crate::stdio::stderr(),
     );
     #[cfg(windows)]
-    return finish_plain_pipe(session, result);
+    return finish_pipe_socket(session, result);
     #[cfg(not(windows))]
     result
 }
 
 #[cfg(windows)]
-fn finish_plain_pipe(session: &mut Session, result: io::Result<u8>) -> io::Result<u8> {
-    // Windows process teardown resets live plain sockets. Drop the owned TCP
-    // socket here; TLS must retain the standalone no-close_notify policy.
-    session.disconnect_plain();
+fn finish_pipe_socket(session: &mut Session, result: io::Result<u8>) -> io::Result<u8> {
+    // Windows process teardown resets live sockets. Close only the owned TCP
+    // inside any TLS wrapper, retaining the standalone no-close_notify policy.
+    session.close_pipe_exit_socket();
     result
 }
 
@@ -1085,9 +1085,9 @@ mod windows_pipe_port_regressions {
         })
         .unwrap();
         let (_peer, _) = listener.accept().unwrap();
-        assert_eq!(super::finish_plain_pipe(&mut session, Ok(7)).unwrap(), 7);
+        assert_eq!(super::finish_pipe_socket(&mut session, Ok(7)).unwrap(), 7);
         let error =
-            super::finish_plain_pipe(&mut session, Err(std::io::Error::other("owned result")))
+            super::finish_pipe_socket(&mut session, Err(std::io::Error::other("owned result")))
                 .unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::Other);
         assert_eq!(error.to_string(), "owned result");

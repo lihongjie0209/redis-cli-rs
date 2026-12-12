@@ -114,6 +114,20 @@ impl Write for Transport {
 }
 
 impl Transport {
+    #[cfg(windows)]
+    fn close_pipe_exit_socket(&mut self) -> bool {
+        match self {
+            Self::Tcp(_) => {
+                // Only this owned TCP value is dropped. In particular do not
+                // drop an enclosing SslStream or invoke SSL_shutdown.
+                *self = Self::Closed;
+                true
+            }
+            Self::Closed => true,
+            #[cfg(feature = "tls")]
+            Self::Tls(stream) => stream.get_mut().close_pipe_exit_socket(),
+        }
+    }
     #[cfg(unix)]
     fn raw_fd(&self) -> std::os::fd::RawFd {
         use std::os::fd::AsRawFd;
@@ -195,6 +209,12 @@ impl Session {
             #[cfg(feature = "tls")]
             Transport::Tls(_) => false,
         }
+    }
+
+    /// Release only the owned socket, preserving any TLS wrapper for pipe exit.
+    #[cfg(windows)]
+    pub fn close_pipe_exit_socket(&mut self) -> bool {
+        self.stream.close_pipe_exit_socket()
     }
 
     pub fn connect(config: &Config) -> io::Result<Self> {
@@ -1496,5 +1516,39 @@ mod windows_pipe_port_regressions {
         assert!(matches!(session.stream, Transport::Closed));
         assert!(session.disconnect_plain());
         assert!(matches!(session.stream, Transport::Closed));
+    }
+    #[cfg(feature = "tls")]
+    #[test]
+    fn pipe_exit_closes_inner_socket_while_outer_tls_object_stays_alive() {
+        use openssl::ssl::{Ssl, SslContextBuilder, SslMethod, SslStream};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut session = Session::connect(&Config {
+            port: i32::from(listener.local_addr().unwrap().port()),
+            connect_timeout: 0.5,
+            ..Config::default()
+        })
+        .unwrap();
+        let (mut peer, _) = listener.accept().unwrap();
+        peer.set_read_timeout(Some(std::time::Duration::from_millis(100)))
+            .unwrap();
+        let context = SslContextBuilder::new(SslMethod::tls_client())
+            .unwrap()
+            .build();
+        let inner = std::mem::replace(&mut session.stream, Transport::Closed);
+        // A real OpenSSL SslStream/owned TCP, deliberately before handshake:
+        // lifecycle assertion only; the external MemoryBIO fixture tests TLS.
+        let wrapper = SslStream::new(Ssl::new(&context).unwrap(), inner).unwrap();
+        let ssl_address = wrapper.ssl() as *const _;
+        session.stream = Transport::Tls(Box::new(wrapper));
+        assert!(!session.disconnect_plain());
+        session.close_pipe_exit_socket();
+        assert_eq!(peer.read(&mut [0; 1]).unwrap(), 0);
+        let Transport::Tls(wrapper) = &session.stream else {
+            panic!("outer TLS dropped")
+        };
+        assert_eq!(wrapper.ssl() as *const _, ssl_address);
+        assert!(matches!(wrapper.get_ref(), Transport::Closed));
+        assert!(session.close_pipe_exit_socket());
+        assert!(matches!(session.stream, Transport::Tls(_)));
     }
 }
