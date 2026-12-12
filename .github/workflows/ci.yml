@@ -62,7 +62,7 @@ jobs:
         with:
           toolchain: 1.96.0
           targets: ${{ matrix.platform.target }}
-          components: llvm-tools-preview
+          components: llvm-tools-preview, rust-docs, clippy
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
@@ -111,6 +111,7 @@ jobs:
           features=()
           if [[ "$FEATURE_SET" == tls ]]; then features=(--features tls); fi
           cargo test --locked --release --target "$BUILD_TARGET" "${features[@]}"
+          cargo clippy --locked --release --all-targets --target "$BUILD_TARGET" "${features[@]}" -- -D warnings
           cargo build --locked --release --target "$BUILD_TARGET" "${features[@]}"
       - name: Pinned TLS fixture generator
         if: matrix.features == 'tls'
@@ -139,9 +140,10 @@ jobs:
           llvm="$sysroot/lib/rustlib/$host/bin"
           mkdir -p artifacts
           if [[ "$RUNNER_OS" == macOS ]]; then
-            "$llvm/llvm-objdump" --macho --dylibs-used "$binary" > artifacts/native-linkage.txt
+            "$llvm/llvm-readobj" --file-header "$binary" > artifacts/native-linkage.txt
+            "$llvm/llvm-objdump" --macho --dylibs-used "$binary" >> artifacts/native-linkage.txt
           else
-            "$llvm/llvm-readobj" --needed-libs --coff-imports "$binary" > artifacts/native-linkage.txt
+            "$llvm/llvm-readobj" --file-header --needed-libs --coff-imports "$binary" > artifacts/native-linkage.txt
           fi
           cat artifacts/native-linkage.txt
           if grep -Ei '(^|[/[:space:]])(libssl|libcrypto|ssleay|libeay)' artifacts/native-linkage.txt; then
@@ -165,6 +167,27 @@ jobs:
           features=()
           if [[ "$FEATURE_SET" == tls ]]; then features=(--tls-feature --tls-assets .ci-tls-reference/tests/tls); fi
           python tools/platform-smoke.py --candidate "$binary" --artifacts artifacts/native-smoke "${features[@]}"
+      - name: Verify offline dependency and runtime notices
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fetch --locked
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import subprocess
+          cargo = Path(os.environ.get('CARGO_HOME', Path.home() / '.cargo'))
+          sysroot = subprocess.check_output(['rustc', '--print', 'sysroot'], text=True).strip()
+          command = ['python', 'tools/package-licenses.py', '--lockfile', 'Cargo.lock',
+                     '--cargo-home', str(cargo), '--sysroot', sysroot,
+                     '--output', 'artifacts/native-license-bundle']
+          roots = sorted(path for path in (cargo / 'registry/src').iterdir() if path.is_dir())
+          if not roots:
+              raise SystemExit('Cargo registry sources are missing after fetch')
+          for root in roots:
+              command.extend(['--registry-source-root', str(root)])
+          subprocess.run(command, check=True)
+          PY
       - name: Preserve native smoke reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
