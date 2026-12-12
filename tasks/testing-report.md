@@ -1294,3 +1294,17 @@ Prior6/8 EXIT1 retained. Owner separately reports original21BOTHgreen and
 commit160c737c3e07db930226dae00152e92d03ae7be5; tester did not duplicate those
 runs. No numeric repair/order/lifecycle broad claim, plainTCP/syntheticRDB scope
 unchanged, no production/tool/assertion edits or broader suite repeats.
+
+
+### Registered root raw-presence acceptance0a36fc1
+
+Only unchanged independent8 rerun on parent BOTHBUILDREADY root targets, each
+snapshotted before sourcegoldens/candidate comparison. Root8/8 EACH runner0,
+allsource8valid and full raw streams/status/wire/files exact at
+artifacts/ordered-union-presence-root-default and -tls. Snapshots:
+default SHA256 234d79d97e0eda57514ea4b27a0363c2d7c87798abb5d54d6432ea5ec61f2ee4
+tls SHA256 f7d93e113761e01a5aea47d42c239dcd963badcb4b5139197a5eb9e0cfce3576
+This registered-main receipt is separate from earlier owner-provided binaries
+in d5666c5. Original6/8 RED retained, no expectations/tool changes. No owner21 or
+broad repeats. Holding for protocol canonical7,2 repair-order fixture proposal;
+backup union success does not imply repair-order/lifecycle acceptance.
