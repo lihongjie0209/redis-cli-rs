@@ -432,12 +432,14 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
     let mut file = if filename == b"-" {
         None
     } else {
-        match std::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(path(filename))
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).write(true).truncate(false);
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o644);
+        }
+        match options.open(path(filename)) {
             Ok(file) => Some(file),
             Err(error) => {
                 io::stderr().write_all(&rdb_file_error(b"Error opening", filename, &error))?;
