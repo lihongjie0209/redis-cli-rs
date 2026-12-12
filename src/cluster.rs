@@ -1,4 +1,6 @@
 //! Rust implementation of the pinned Redis CLI cluster manager.
+#[path = "cluster_dict.rs"]
+mod cluster_dict;
 use crate::args::Config;
 use crate::input::c_string;
 use crate::resp::Reply;
@@ -386,6 +388,18 @@ fn slot_state_warning(node: &NodeInfo, importing: bool) -> Vec<u8> {
     )
     .into_bytes();
     for (index, (slot, _)) in pairs.iter().enumerate() {
+        if index > 0 {
+            message.push(b',');
+        }
+        message.extend_from_slice(slot);
+    }
+    message.extend_from_slice(b".\n");
+    message
+}
+
+fn open_slots_warning(keys: &[Vec<u8>]) -> Vec<u8> {
+    let mut message = b"[WARNING] The following slots are open: ".to_vec();
+    for (index, slot) in cluster_dict::ordered_keys(keys).iter().enumerate() {
         if index > 0 {
             message.push(b',');
         }
@@ -854,6 +868,7 @@ impl<'a> Manager<'a> {
         }
         logln!(0, ">>> Check for open slots...");
         let mut open = BTreeSet::new();
+        let mut raw_open_keys = Vec::new();
         for node in &self.nodes {
             for (importing, pairs, slots) in [
                 (false, &node.info.migrating_raw, &node.info.migrating),
@@ -866,18 +881,14 @@ impl<'a> Manager<'a> {
                 let _ = crate::stdio::stdout().write_all(&raw_log_bytes(2, &message, color_term()));
                 self.errors_count += 1;
                 open.extend(slots.keys().copied());
+                // Keep every dictReplace attempt, in source node/direction/pair order.
+                raw_open_keys.extend(pairs.iter().map(|(slot, _)| slot.clone()));
             }
         }
         if !open.is_empty() {
             success = false;
-            logln!(
-                2,
-                "[WARNING] The following slots are open: {}.",
-                open.iter()
-                    .map(u16::to_string)
-                    .collect::<Vec<_>>()
-                    .join(",")
-            );
+            let message = open_slots_warning(&raw_open_keys);
+            let _ = crate::stdio::stdout().write_all(&raw_log_bytes(2, &message, color_term()));
             if fix {
                 for slot in open {
                     self.fix_open(slot)?;
@@ -3241,6 +3252,14 @@ mod tests {
         sibling.id = "c".into();
         assert_eq!(affinity_score(&[master, other, sibling]).0, 2);
         assert_eq!(most_keys(&[(0, 5), (1, 5)]), Some(0));
+    }
+    // Pinned redis-cli.c7103–7169: dictReplace uses raw SDS slot keys.
+    #[test]
+    fn union_warning_preserves_raw_slot_spelling_and_replacement() {
+        assert_eq!(
+            open_slots_warning(&[b"0002".to_vec(), b"0002".to_vec()]),
+            b"[WARNING] The following slots are open: 0002.\n"
+        );
     }
     fn ordered_metadata_node(importing: bool) -> NodeInfo {
         let marker = if importing { "-<-" } else { "->-" };
