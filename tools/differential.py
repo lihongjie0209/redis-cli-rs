@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Deadline bounded, byte-exact redis-cli differential runner (Python stdlib only)."""
 import argparse
+import hashlib
+import shutil
 import contextlib
 import errno
 import json
@@ -204,6 +206,33 @@ def known_bignum_failure(outputs):
     return all(item[0] == (b'', b'Unknown reply type: 13\n', 1, False) for item in outputs)
 
 
+
+def freeze_inputs(opts, root):
+    """Repoint every executable to one opened-inode snapshot for this run."""
+    root = pathlib.Path(root).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    directory = pathlib.Path(tempfile.mkdtemp(prefix='inputs-', dir=root))
+    manifest = {}
+    for role in ('reference', 'candidate', 'server'):
+        original = getattr(opts, role)
+        source = pathlib.Path(original)
+        if not source.is_file():
+            found = shutil.which(original)
+            if found is None:
+                raise FileNotFoundError(original)
+            source = pathlib.Path(found)
+        with source.open('rb') as stream:
+            data = stream.read()
+            permissions = os.fstat(stream.fileno()).st_mode & 0o777
+        snapshot = directory / role
+        snapshot.write_bytes(data)
+        snapshot.chmod(permissions)
+        setattr(opts, role, str(snapshot))
+        manifest[role] = {'source': str(source.resolve()), 'snapshot': str(snapshot), 'sha256': hashlib.sha256(data).hexdigest()}
+    (root / 'inputs.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    return manifest
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('reference', 'candidate', 'server'):
@@ -215,6 +244,7 @@ def main():
     opts = parser.parse_args()
     root = pathlib.Path(opts.artifacts)
     root.mkdir(parents=True, exist_ok=True)
+    freeze_inputs(opts, root)
     results = []
 
     def compare(name, args, data=b'', reply=None, real=False, password=None, expected=None, contains=None, expected_status=0, extra_env=None, exact=None):

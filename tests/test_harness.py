@@ -187,6 +187,23 @@ class OverlayTests(unittest.TestCase):
         self.assertFalse(runner.valid_baseport(56111))
         self.assertFalse(runner.valid_baseport(0))
 
+    def test_differential_repoints_inputs_to_immutable_snapshots(self):
+        import argparse
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            source = root / 'source-executable'
+            source.write_bytes(b'before-build')
+            source.chmod(0o755)
+            opts = argparse.Namespace(reference=str(source), candidate=str(source), server=str(source))
+            manifest = diff.freeze_inputs(opts, root / 'artifacts')
+            source.write_bytes(b'after-build')
+            for role in ('reference', 'candidate', 'server'):
+                passed_path = pathlib.Path(getattr(opts, role))
+                self.assertNotEqual(passed_path, source)
+                self.assertEqual(passed_path.read_bytes(), b'before-build')
+                self.assertEqual(manifest[role]['snapshot'], str(passed_path))
+
     def test_only_arguments_preserve_selectors(self):
         spec = importlib.util.spec_from_file_location('upstream_runner', pathlib.Path(__file__).resolve().parents[1] / 'tools/run-upstream-tests.py')
         runner = importlib.util.module_from_spec(spec)
