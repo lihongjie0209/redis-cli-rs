@@ -105,3 +105,30 @@ blocked by HARNESS path length: server logs report Unix socket path too long.
 The Tcl harness misreported repeated busy ports. These are NOT candidate failure
 or upstream pass evidence. Short /tmp overlays are now retained via artifact
 symlink; short-path reference/candidate reruns are in progress.
+
+## Original assertion execution evidence (short overlays)
+
+Reference: original integration/redis-cli Tcl suite completed exit0 in 20.350s,
+91 `[ok]:` assertions, zero `[err]:`. No assertions edited. Evidence:
+/root/code/redis-cli-rs/artifacts/upstream-reference-short/run-exyocly0/result.json
+and stdout.log. Underlying source /tmp/rcli-up-avh30fw7 retained via source link.
+This validates the original CLI integration unit, not cluster suite or all CLI
+modes. Cluster original unit remains UNRUN.
+
+Candidate: same unchanged suite hit the explicit 45-second deadline, runner
+exit124, child status -15. Zero `[ok]:`, eight `[err]:` observed before timeout:
+reverse-search first result, first result use, no result, submit clears prompt,
+second result ctrl+r, second result ctrl+s, exit ctrl+g, exit up arrow. Candidate
+lacks line editor/history/search behavior. Remaining tests were not reached;
+no conclusion about those tests from this run. Evidence:
+/root/code/redis-cli-rs/artifacts/upstream-candidate-short/run-37afpw4n/result.json
+and stdout.log. Source /tmp/rcli-up-ytyge_la retained. Exact binary SHA256s in
+both manifests. Do not treat the earlier long-path runs as candidate failures.
+
+Runner fix: actual overlay allocated under /tmp, linked from artifact directory,
+retained with explicit manifest cwd; unit regression reserves path budget for
+upstream tests/tmp/server.<pid>.<sequence>/socket below Linux 108-byte limit.
+Runner also records original ok/error counts and recognizes socket path blockers
+from underlying Redis logs instead of trusting Tcl's busy-port diagnostic.
+Four harness unittests pass. No rerun needed for this metadata-only addition.
+Interactive :set preferences remain an explicit candidate gap.

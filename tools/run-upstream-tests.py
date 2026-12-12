@@ -37,8 +37,10 @@ def main():
         parser.error('Tcl 8.5 or later required; no packages installed automatically')
     args.artifacts.mkdir(parents=True, exist_ok=True)
     directory = pathlib.Path(tempfile_mkdir(args.artifacts.resolve()))
-    overlay = directory / 'source'
-    overlay.mkdir()
+    # Upstream creates AF_UNIX sockets below cwd; Linux caps paths at 108
+    # bytes. Keep the actual overlay short even with long artifact paths.
+    overlay = create_overlay()
+    (directory / 'source').symlink_to(overlay, target_is_directory=True)
     archive = subprocess.Popen(['git', '-C', pin['source'], 'archive', pin['commit']], stdout=subprocess.PIPE)
     subprocess.run(['tar', '-x', '-C', str(overlay)], stdin=archive.stdout, check=True, timeout=30)
     archive.stdout.close()
@@ -79,10 +81,25 @@ def main():
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-    manifest.update(status=status, timed_out=timed_out, elapsed_seconds=time.monotonic() - started)
+    log_text = (directory / 'stdout.log').read_text(errors='replace')
+    blockers = []
+    for path in overlay.glob('tests/tmp/**/stdout'):
+        if b'unix socket path too long' in path.read_bytes():
+            blockers.append('AF_UNIX path exceeds platform limit: ' + str(path))
+    manifest.update(status=status, timed_out=timed_out, elapsed_seconds=time.monotonic() - started, original_ok_count=log_text.count('[ok]:'), original_error_count=log_text.count('[err]:'), harness_blockers=blockers)
     report.write_text(json.dumps(manifest, indent=2) + '\n')
     print(report)
     return 124 if timed_out else status
+
+
+def create_overlay():
+    import tempfile
+    overlay = pathlib.Path(tempfile.mkdtemp(prefix='rcli-up-', dir='/tmp'))
+    # Upstream server dirs use tests/tmp/server.<pid>.<sequence>/socket.
+    budget = overlay / 'tests/tmp/server.9999999999.999999/socket'
+    if len(os.fsencode(budget)) >= 108:
+        raise RuntimeError('overlay exceeds Linux AF_UNIX path budget')
+    return overlay
 
 
 def tempfile_mkdir(parent):

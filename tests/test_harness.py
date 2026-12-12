@@ -43,5 +43,20 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(fixture.errors, [])
 
 
+class OverlayTests(unittest.TestCase):
+    def test_short_overlay_socket_budget(self):
+        import os
+        import shutil
+        spec = importlib.util.spec_from_file_location('upstream_runner', pathlib.Path(__file__).resolve().parents[1] / 'tools/run-upstream-tests.py')
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        overlay = runner.create_overlay()
+        try:
+            self.assertLess(len(os.fsencode(overlay / 'tests/tmp/server.9999999999.999999/socket')), 108)
+            self.assertEqual(overlay.parent, pathlib.Path('/tmp'))
+        finally:
+            shutil.rmtree(overlay)
+
+
 if __name__ == '__main__':
     unittest.main()
