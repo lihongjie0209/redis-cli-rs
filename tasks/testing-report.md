@@ -1670,3 +1670,21 @@ Thisreceipt sent BEFOREauthorized originalcluster20 DEFAULToptimized onSAME
 releasepin. No91/82/CLI13/150 repeats. NEWrawreplica/passiveFFFEcollision/locale
 categories remain explicitlyUNCLAIMED, protocoltoolsreservednotduplicated;
 passing targetedcases neverpromotes those separate unrun/active dimensions.
+
+
+### Originalcluster20 optimized semantic regression after coherent byte-ID refactor
+
+Targetedreceipt4b65678 sent BEFOREoriginalrun. Parent-e30575b frozenDEFAULT
+RELEASE9245edf5d1590554f5d15da4c676f5e47a812c1fde423b74ea82b04751d16589,
+samepin asfourprofilebyte-IDtargetedmatrix; unchangedoriginalunit/cluster/cli
+20/20 completed[ok], exit0, 44.393s, no timeout/errors/exceptions/harnessblockers;
+literal[skip]0. Artifactbyte-ids-release-original-cluster20/run-sewppxv5/result.json,
+ownedbase26111/deadline90,pinnedreferenceRedisserver, shortoverlay/logs/state kept.
+Namedhash/provenance retained in upstream-results.json. Semantics oforiginal
+assertions unchanged; dynamicIDs/timing/order aren't claimedbyteparity.
+
+No91/82/CLI13/150 repeat, orlater-source evidence transfer. Known FF/NBSPbackup
+and rawoperationalIDcases areGREEN only ontheirrecordedsnapshots/profiles; NEW
+rawreplica/passiveFFFEcollision/localecategories remainseparateUNCLAIMED/active,
+not coveredbyordinaryASCII-IDoriginal20. No tool/assertion/productionedits or
+scopeexpansion aftertargetedreceipt. All priorraw-IDRED receipts retained.
