@@ -38,9 +38,9 @@ class Fixture:
         elif kind == 'serializer-epoch-prefix':
             parts[6] = b'7tail'
             expected = [b'"current_epoch": 7']
-        elif kind == 'serializer-uppercase-id':
+        elif kind in ('serializer-uppercase-id', 'lookup-uppercase-id'):
             parts[0] = b'A'*40
-            expected = [b'"name": "'+b'A'*40+b'"']
+            expected = [b'"name": "'+b'A'*40+b'"'] if kind == 'serializer-uppercase-id' else []
         self.nodes = b' '.join(parts)
         return expected
 
@@ -149,6 +149,7 @@ def main():
     for flag in ('reference', 'candidate', 'artifacts'):
         parser.add_argument('--'+flag, type=Path, required=True)
     parser.add_argument('--only')
+    parser.add_argument('--lookup-ascii', action='store_true', help='add one non-mutating source uppercase lookup case')
     parser.add_argument('--serializer-atomic', action='store_true', help='add defined epoch/uppercase serializer cases, preserving ten controls')
     parser.add_argument('--timeout', type=float, default=3)
     args = parser.parse_args()
@@ -174,12 +175,14 @@ def main():
         kinds = ['missing', 'not-directory', 'valid', 'nodes-json-directory', 'nodes-json-full']
         if args.serializer_atomic:
             kinds += ['serializer-epoch-negative', 'serializer-epoch-prefix', 'serializer-uppercase-id']
+        if args.lookup_ascii:
+            kinds.append('lookup-uppercase-id')
         for kind in kinds:
             if args.only and kind != args.only:
                 continue
             expected_json_fragments = fixture.configure_serializer(kind)
             is_valid = kind == 'valid' or kind.startswith('serializer-')
-            for term in ('dumb', 'xterm'):
+            for term in (('dumb',) if kind == 'lookup-uppercase-id' else ('dumb', 'xterm')):
                 name = kind+'-'+term
                 folder = root/name
                 folder.mkdir()
@@ -210,6 +213,8 @@ def main():
                            and k not in (b'FAKETTY', b'FAKETTY_WITH_PROMPT', b'LD_PRELOAD')}
                     env.update({b'LC_ALL': b'C', b'LANG': b'C', b'TERM': term.encode()})
                     argv = [b'--cluster', b'backup', b'127.0.0.1:'+str(fixture.port).encode(), directory]
+                    if kind == 'lookup-uppercase-id':
+                        argv = [b'--cluster', b'del-node', b'127.0.0.1:'+str(fixture.port).encode(), b'A'*40]
                     proc = subprocess.Popen([b'redis-cli', *argv], executable=os.fsencode(binaries[role]),
                                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                             stderr=subprocess.PIPE, env=env)
@@ -257,6 +262,12 @@ def main():
                     row['source_serializer_shape_valid'] = all(fragment in source_json for fragment in expected_json_fragments)
                 else:
                     row['source_serializer_shape_valid'] = True
+                if kind == 'lookup-uppercase-id':
+                    expected = (b'>>> Removing node '+b'A'*40+b' from cluster 127.0.0.1:'+str(fixture.port).encode()+
+                                b'\n[ERR] No such node ID '+b'A'*40+b'\n')
+                    row['source_serializer_shape_valid'] = (ref['stdout_hex'] == expected.hex() and
+                        ref['stderr_hex'] == '' and ref['wire']['commands_hex'] ==
+                        [[b'INFO'.hex()], [b'CLUSTER'.hex(), b'NODES'.hex()]] and ref['files'] == {})
                 row['expected_status_equal'] = all(r['status'] == row['expected_status'] for r in (ref, cand))
                 row['file_assertions_valid'] = all(r.get('file_assertions', True) for r in (ref, cand))
                 rows.append(row)

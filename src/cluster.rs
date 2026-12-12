@@ -405,12 +405,15 @@ fn parse_nodes(value: &[u8]) -> io::Result<Vec<NodeInfo>> {
         let (host, port, bus) =
             address(p[1].as_bytes()).ok_or_else(|| fail("invalid CLUSTER NODES reply"))?;
         let mut node = NodeInfo {
-            id: p[0].to_lowercase(),
+            id: p[0].to_owned(),
             host,
             port,
             bus,
             flags: p[2].split(',').map(str::to_owned).collect(),
-            replica: (p[3] != "-").then(|| p[3].to_lowercase()),
+            replica: p[2]
+                .split(',')
+                .any(|flag| flag == "slave")
+                .then(|| p[3].to_owned()),
             epoch: node_epoch(p[6].as_bytes()),
             ..NodeInfo::default()
         };
@@ -1376,10 +1379,9 @@ impl Manager<'_> {
         Ok(true)
     }
     fn find_id(&self, id: &[u8]) -> Option<usize> {
-        let id = text(id);
-        self.nodes
-            .iter()
-            .position(|n| n.info.id.eq_ignore_ascii_case(&id))
+        // Source lowercases the query only, then compares unchanged stored IDs.
+        let id = text(id).to_ascii_lowercase();
+        self.nodes.iter().position(|n| n.info.id == id)
     }
     fn least_replicas(&self, exclude: Option<usize>) -> Option<usize> {
         self.nodes
@@ -3212,6 +3214,54 @@ mod tests {
         assert_eq!(affinity_score(&[master, other, sibling]).0, 2);
         assert_eq!(most_keys(&[(0, 5), (1, 5)]), Some(0));
     }
+    // Pinned redis-cli.c5985–6015 copies name/master ID as received and
+    // assigns replicate only when an exact slave flag is present.
+    #[test]
+    fn parsed_ascii_ids_keep_case_and_replica_requires_slave_flag() {
+        let id = "A".repeat(40);
+        let master = "B".repeat(40);
+        for (flags, master_id, expected) in [
+            ("myself,master", master.as_str(), None),
+            ("myself,slave", master.as_str(), Some(master.as_str())),
+            ("myself,slave", "-", Some("-")),
+        ] {
+            let line = format!("{id} 127.0.0.1:7000 {flags} {master_id} 0 0 1 connected 0\n");
+            let nodes = parse_nodes(line.as_bytes()).unwrap();
+            assert_eq!(nodes[0].replica.as_deref(), expected);
+            assert_eq!(nodes[0].id, id);
+        }
+    }
+    // Source4472/4496 lowercases the query ONLY, then compares raw stored ID.
+    #[test]
+    fn named_lookup_lowercases_query_but_not_stored_ascii_id() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let config = Config {
+            port: i32::from(listener.local_addr().unwrap().port()),
+            connect_timeout: 0.02,
+            ..Config::default()
+        };
+        let options = ClusterOptions::default();
+        let session = Session::connect(&config).unwrap();
+        let mut manager = Manager {
+            options: &options,
+            config: &config,
+            nodes: vec![Node {
+                info: NodeInfo {
+                    id: "A".repeat(40),
+                    ..NodeInfo::default()
+                },
+                session,
+            }],
+            unreachable: 0,
+            errors_count: 0,
+        };
+        assert_eq!(manager.find_id("A".repeat(40).as_bytes()), None);
+        assert_eq!(manager.find_id("a".repeat(40).as_bytes()), None);
+        manager.nodes[0].info.id = "a".repeat(40);
+        assert_eq!(manager.find_id("A".repeat(40).as_bytes()), Some(0));
+        assert_eq!(manager.find_id("a".repeat(40).as_bytes()), Some(0));
+    }
+
     fn json_for_epoch(value: &str) -> String {
         let line = format!(
             "{} 127.0.0.1:7000 myself,master - 0 0 {value} connected 0-16383\n",
