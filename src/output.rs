@@ -73,6 +73,38 @@ pub fn try_format_reply(
     Ok(format_reply(reply, mode, delimiter, bulk_delimiter))
 }
 
+/// Format a spontaneous RESP3 push independently of the active command.
+pub fn format_push_reply(
+    reply: &Reply,
+    mode: OutputMode,
+    delimiter: &[u8],
+    bulk_delimiter: &[u8],
+) -> Result<Vec<u8>, &'static str> {
+    if mode == OutputMode::Standard
+        && let Reply::Push(elements) = reply
+        && elements.len() == 2
+        && let Reply::Bulk(kind) = &elements[0]
+        && kind.starts_with(b"invalidate")
+        && let Reply::Array(keys) = &elements[1]
+    {
+        let mut out = b"-> invalidate: ".to_vec();
+        for (index, key) in keys.iter().enumerate() {
+            let Reply::Bulk(key) = key else {
+                return Err("Invalid invalidation key type");
+            };
+            if index > 0 {
+                out.extend_from_slice(b", ");
+            }
+            out.push(b'\'');
+            out.extend_from_slice(cstr(key));
+            out.push(b'\'');
+        }
+        out.push(b'\n');
+        return Ok(out);
+    }
+    try_format_reply(reply, mode, delimiter, bulk_delimiter)
+}
+
 pub fn format_reply(
     reply: &Reply,
     mode: OutputMode,
@@ -476,5 +508,69 @@ mod failure_tests {
                 format_reply(&Reply::Integer(1), mode, b"\n", b"\n")
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod push_tests {
+    use super::*;
+    // Redis 666220065b7cd5073fde6d176dbd278b510c263c,
+    // redis-cli.c cliPushHandler / isInvalidateReply / cliFormatInvalidateTTY.
+    #[test]
+    fn standard_invalidation_exact_bytes() {
+        let r = Reply::Push(vec![
+            Reply::Bulk(b"invalidate".to_vec()),
+            Reply::Array(vec![Reply::Bulk(b"k".to_vec())]),
+        ]);
+        assert_eq!(
+            format_push_reply(&r, OutputMode::Standard, b"END", b"|"),
+            Ok(b"-> invalidate: 'k'\n".to_vec())
+        );
+        assert_eq!(
+            format_push_reply(&r, OutputMode::Raw, b"END", b"|"),
+            Ok(b"invalidate|kEND".to_vec())
+        );
+        assert_eq!(
+            format_push_reply(&r, OutputMode::Json, b"END", b"|"),
+            Ok(b"[\"invalidate\",[\"k\"]]\n".to_vec())
+        );
+    }
+    #[test]
+    fn invalidation_uses_c_strings_without_escaping() {
+        let r = Reply::Push(vec![
+            Reply::Bulk(b"invalidate-suffix".to_vec()),
+            Reply::Array(vec![
+                Reply::Bulk(b"a'\n\xff\0ignored".to_vec()),
+                Reply::Bulk(b"b".to_vec()),
+            ]),
+        ]);
+        assert_eq!(
+            format_push_reply(&r, OutputMode::Standard, b"", b""),
+            Ok(b"-> invalidate: 'a'\n\xff', 'b'\n".to_vec())
+        );
+    }
+    #[test]
+    fn empty_and_nonarray_invalidations() {
+        let empty = Reply::Push(vec![
+            Reply::Bulk(b"invalidate".to_vec()),
+            Reply::Array(vec![]),
+        ]);
+        assert_eq!(
+            format_push_reply(&empty, OutputMode::Standard, b"", b""),
+            Ok(b"-> invalidate: \n".to_vec())
+        );
+        let all = Reply::Push(vec![Reply::Bulk(b"invalidate".to_vec()), Reply::Nil]);
+        assert_eq!(
+            format_push_reply(&all, OutputMode::Standard, b"", b""),
+            try_format_reply(&all, OutputMode::Standard, b"", b"")
+        );
+    }
+    #[test]
+    fn info_push_uses_normal_standard_mode() {
+        let r = Reply::Push(vec![Reply::Bulk(b"foo".to_vec()), Reply::Integer(1)]);
+        assert_eq!(
+            format_push_reply(&r, OutputMode::Standard, b"\n", b"\n"),
+            Ok(b"1) \"foo\"\n2) (integer) 1\n".to_vec())
+        );
     }
 }

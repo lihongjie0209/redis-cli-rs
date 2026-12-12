@@ -64,3 +64,15 @@ Reviewed parent src/main.rs and src/session.rs against pinned cliSendCommand/iss
 4. **Bare HELP forwarded as server command.** Invocation `HELP`; fake server replies +OK. Reference sends no command and prints local help text beginning `redis-cli 255.255.255 (git:66622006)\nTo get help about Redis commands type:\n`; candidate sends `[HELP]`, prints `OK\n`; both exit 0. Upstream issueCommandRepeat intercepts HELP and ? before sending (redis-cli.c:3465). Small fixture can assert no transmitted command and exact pinned local help body; parent owns help flow. This is an ordinary command behavior gap, not generic unsupported-mode wishlist.
 
 Negative findings retained to avoid incorrect fixes: failed initial AUTH and failed explicit HELLO 3 still allow ordinary PING in both reference and candidate; tested same command sequence and stderr. INFO embedded NUL payload renders byte-identically. Synthetic RESP3 UNSUBSCRIBE EOF case does not establish a difference under Standard mode. No parser safety caps changed; all remain ledger defects.
+
+## Spontaneous push helper delivered
+
+Parent read-only review evidence commit: 322eb69c0e938618c87295dda1512224a16ea476; reviewed parent HEAD 12b458a402d82ebe1a58a384de65a24645912761.
+
+Added `pub fn format_push_reply(reply: &Reply, mode: OutputMode, delimiter: &[u8], bulk_delimiter: &[u8]) -> Result<Vec<u8>, &'static str>` in owned output.rs. Existing APIs unchanged. In Standard mode, recognizes exact upstream shape: Push of two items, first Bulk starts with first ten bytes `invalidate` (upstream strncmp permits suffix), second Array. Prints `-> invalidate: ` plus comma-separated singly quoted C-string keys and newline. Key quotes/control/non-UTF8 bytes are not escaped; embedded NUL truncates as upstream `%s`. Empty array prints empty list. Nil second element falls through to ordinary push formatting, matching upstream. Other modes/pushes use try_format_reply, preserving BigNumber failure and configured delimiters with no active command override.
+
+Four isolated tests cover exact reference-probed invalidation and INFO push bytes, nonstandard modes, empty/nonarray invalidation, suffix detection, key quote/newline/non-UTF8/NUL handling. Standalone test count now 28, all passed. Standalone clippy-driver -D warnings passed; cargo test/clippy --locked passed (0 registered here); cargo fmt --check passed. Direct rustfmt required --edition 2024 for let-chain syntax; corrected formatter invocation and rechecked.
+
+Exact INFO repro: with FAKETTY=1, invoke INFO against fake server responding `>2\r\n$3\r\nfoo\r\n:1\r\n$3\r\nabc\r\n`. Reference stdout `1) "foo"\n2) (integer) 1\nabc`, stderr empty, exit 0. Old parent stdout `foo\n1abc`. Tester rcli-testing received both exact INFO/invalidation fixture requests through HERDR; parent owns integration call path.
+
+Malformed invalidation Array containing non-Bulk keys: upstream assertion aborts; helper returns `Invalid invalidation key type` rather than panicking. This is an explicit residual compatibility defect for hostile malformed push content, not parity. Safety caps remain unchanged/open.
