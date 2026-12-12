@@ -1034,3 +1034,23 @@ Findings sent and accepted by parent before production changes; parent owns
 unit-first fopen-before-metadata/fgets-error fix. No implementation edits or
 broad reruns. py_compile/diff-check pass; this task added no harness logic change
 requiring another unit run. Both-build corrected4 await BUILDREADY.
+
+
+### Hint-file registered fix: unchanged four cases GREEN both builds
+
+Parent BOTHBUILDREADY after unit-first open-before-initialize and fgets
+read-error handling changes. Unchanged tests-only fixture b5ced8c reference
+expectations now4/4 exact EACH at artifacts/hint-file-fixed-default and -tls.
+DirectorySUCCESS0/0 and missingrawFF no-metadata-wire policies both fixed;
+emptyfile and original singleGET vector stay green. Snapshots:
+default SHA256 1d7776bffc6506d81ef677313437efbe6599bdaef34d0a3c15691ccbb7e66550
+tls SHA256 ccc196b46e0313563df08f5af17cc1656eec65bf37115fac19f18739167b5b5c
+Previous2/4 RED retained. No parser concern emerged from the single original
+GET vector or read-only diff scope, so original69 asset was not redundantly
+repeated; prior full69 observations remain recorded by their hashes. No broad91
+run or production edits. TLS-enabled fixture transport is plainTCP, encrypted
+file-open exit behavior belongs to protocol's separate tool.
+
+Protocol separately reports TLS ordinary command20/20 on8072b8ba snapshot;
+application and peer-close expectations equal, prior12/20 RED retained. This
+owner receipt is not a tester rerun and remains separate from hint-file checks.
