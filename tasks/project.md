@@ -21,3 +21,7 @@ Parent owns integration, transport, session behavior, architecture, task accepta
 6. Release acceptance: full option/scenario ledger, all supported platforms/builds, upstream suites, fuzz/adversarial differential tests, zero unexplained discrepancies.
 
 This task launches the project; milestone 1 progress is not completion of full equivalence.
+
+## Active full-replication round
+
+User goal remains active until every CLI feature is reproduced. Parent owns expanded options, transport/session and tool modes; rcli-protocol ports linenoise terminal/history/search; rcli-input implements full HELP/completion/hints and pinned metadata; rcli-testing migrates original test groups and independent byte/state regressions. Agents synchronize main before work and commit owned files separately. libc and serde_json dependencies approved for terminal syscalls and command metadata. Milestone pass counts are evidence only, never a reduced final objective.
