@@ -1,5 +1,22 @@
 //! Online COMMAND DOCS and offline pinned command documentation.
 //! Embedded command data retains upstream licensing; see commands.json provenance.
+#[path = "help_validation.rs"]
+mod validation;
+
+/// Enforce only intentional source assertions before parsing online metadata.
+pub fn validate_docs(reply: &crate::resp::Reply) {
+    if let Err(assertion) = validation::checked_docs(reply) {
+        crate::upstream_assert::fail(assertion);
+    }
+}
+
+/// Preserve the defined INFO SERVER assertion used by legacy help discovery.
+pub fn validate_server_info(reply: &crate::resp::Reply) {
+    if let Err(assertion) = validation::checked_server_info(reply) {
+        crate::upstream_assert::fail(assertion);
+    }
+}
+
 use crate::hints::{Argument, make_hint};
 use crate::input::{c_string, split_args};
 use crate::resp::Reply;
@@ -59,9 +76,12 @@ fn array(reply: &Reply) -> Result<&[Reply], HelpError> {
 }
 
 fn parse_args(reply: &Reply) -> Result<Vec<Argument>, HelpError> {
-    let values = array(reply)?;
-    values
-        .iter()
+    let _ = array(reply)?;
+    parse_args_mode(reply, false)
+}
+fn parse_args_mode(reply: &Reply, offline: bool) -> Result<Vec<Argument>, HelpError> {
+    (0..validation::element_count(reply))
+        .filter_map(|index| validation::element(reply, index))
         .map(|value| {
             let mut arg = Argument::default();
             // Upstream ignores non-map argument records. Keep their zero defaults.
@@ -73,9 +93,25 @@ fn parse_args(reply: &Reply) -> Result<Vec<Argument>, HelpError> {
                     b"name" => arg.name = blob(value)?.to_vec(),
                     b"display_text" => arg.display = Some(blob(value)?.to_vec()),
                     b"token" => arg.token = Some(blob(value)?.to_vec()),
-                    b"type" => arg.kind = blob(value)?.to_vec(),
-                    b"since" => arg.since = Some(blob(value)?.to_vec()),
-                    b"arguments" => arg.args = parse_args(value)?,
+                    b"type" => {
+                        let kind = blob(value)?;
+                        if matches!(
+                            kind,
+                            b"string"
+                                | b"integer"
+                                | b"double"
+                                | b"key"
+                                | b"pattern"
+                                | b"unix-time"
+                                | b"pure-token"
+                                | b"oneof"
+                                | b"block"
+                        ) {
+                            arg.kind = kind.to_vec();
+                        }
+                    }
+                    b"since" if offline => arg.since = Some(blob(value)?.to_vec()),
+                    b"arguments" => arg.args = parse_args_mode(value, offline)?,
                     b"flags" => {
                         for flag in array(value)? {
                             match blob(flag)? {
@@ -98,13 +134,16 @@ impl Help {
     /// Parse an online COMMAND DOCS reply. Odd trailing map keys are ignored;
     /// only one subcommand level is accepted, as in the pinned reference.
     pub fn from_reply(reply: &Reply) -> Result<Self, HelpError> {
+        Self::from_reply_mode(reply, false)
+    }
+    fn from_reply_mode(reply: &Reply, offline: bool) -> Result<Self, HelpError> {
         if matches!(reply, Reply::Error(_) | Reply::Nil) {
             return Err(HelpError::Unsupported);
         }
         let mut help = Self::default();
         let commands = pairs(reply)?;
         for (name, spec) in commands {
-            help.add_entry(blob(name)?, None, spec)?;
+            help.add_entry(blob(name)?, None, spec, offline)?;
         }
         help.entries.sort_by(|a, b| a.full.cmp(&b.full));
         Ok(help)
@@ -115,6 +154,7 @@ impl Help {
         name: &[u8],
         sub: Option<&[u8]>,
         spec: &Reply,
+        offline: bool,
     ) -> Result<(), HelpError> {
         let mut words = vec![name.to_ascii_uppercase()];
         if let Some(sub) = sub {
@@ -144,13 +184,18 @@ impl Help {
                     entry.group = Some(group);
                 }
                 b"arguments" => {
-                    let args = parse_args(value)?;
+                    let _ = array(value)?;
+                    let args = if offline {
+                        parse_args_mode(value, true)?
+                    } else {
+                        parse_args(value)?
+                    };
                     entry.params = Some(make_hint(&args, &[]));
                     entry.args = Some(args);
                 }
                 b"subcommands" if sub.is_none() => {
                     for (child, spec) in pairs(value)? {
-                        self.add_entry(name, Some(blob(child)?), spec)?;
+                        self.add_entry(name, Some(blob(child)?), spec, offline)?;
                     }
                 }
                 _ => {}
@@ -174,7 +219,7 @@ impl Help {
                 Err(_) => return Self::default(), // Generated artifact validity is tested below.
             };
         let reply = json_reply(&value["commands"]);
-        let mut help = Self::from_reply(&reply).unwrap_or_default();
+        let mut help = Self::from_reply_mode(&reply, true).unwrap_or_default();
         if let Some(version) = version {
             help.entries.retain(|e| {
                 version_supported(version, e.since.as_deref())
@@ -652,6 +697,48 @@ mod metadata_regressions {
         assert_eq!(help.hint(b"GET \0suffix"), Some(b"key".to_vec()));
         assert_eq!(help.hint(b"UNKNOWN "), None);
     }
+    #[test]
+    fn unknown_argument_type_keeps_the_prior_recognized_type() {
+        let docs = map(&[(
+            b"EXAMPLE",
+            map(&[(
+                b"arguments",
+                Reply::Array(vec![Reply::Array(vec![
+                    bulk(b"name"),
+                    bulk(b"container"),
+                    bulk(b"type"),
+                    bulk(b"block"),
+                    bulk(b"type"),
+                    bulk(b"unknown"),
+                    bulk(b"arguments"),
+                    Reply::Array(vec![map(&[
+                        (b"name", bulk(b"child")),
+                        (b"type", bulk(b"string")),
+                    ])]),
+                ])]),
+            )]),
+        )]);
+        let help = Help::from_reply(&docs).unwrap();
+        assert_eq!(help.hint(b"EXAMPLE "), Some(b"child".to_vec()));
+    }
+
+    #[test]
+    fn online_argument_since_is_unknown_even_when_not_a_string() {
+        let docs = map(&[(
+            b"EXAMPLE",
+            map(&[(
+                b"arguments",
+                Reply::Array(vec![map(&[
+                    (b"name", bulk(b"value")),
+                    (b"type", bulk(b"string")),
+                    (b"since", Reply::Integer(123)),
+                ])]),
+            )]),
+        )]);
+        let help = Help::from_reply(&docs).unwrap();
+        assert_eq!(help.hint(b"EXAMPLE "), Some(b"value".to_vec()));
+    }
+
     #[test]
     fn unsupported_and_invalid_metadata_are_fallible_not_panics() {
         assert!(matches!(
