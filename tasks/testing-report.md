@@ -90,3 +90,18 @@ Default integration/redis-cli; --suite cluster selects unit/cluster/cli.
 Initial candidate smoke run with 15-second deadline TIMED OUT (exit124), not a
 pass. Evidence: artifacts/upstream-candidate/run-0tvr1hho/result.json in main
 shared workspace. Requested 45-second candidate/reference runs follow.
+
+## Expanded targeted review probes
+
+149/149 redirected cases pass at artifacts/testing-expanded (main shared root),
+log /tmp/rcli-expanded.log. Added exact invalidation and INFO FAKETTY push bytes,
+three strtol REPL edge cases, positive REPL repetition, quoted NUL -X tag and URI
+NUL password truncation. Both new push fixture expectations also self-tested
+2/2 against official reference, /tmp/rcli-self-push. This supersedes only the
+case count of the 141-case milestone; it does not imply broad parity.
+
+Original 45-second runs at artifacts/upstream-{candidate,reference}-45 both
+blocked by HARNESS path length: server logs report Unix socket path too long.
+The Tcl harness misreported repeated busy ports. These are NOT candidate failure
+or upstream pass evidence. Short /tmp overlays are now retained via artifact
+symlink; short-path reference/candidate reruns are in progress.

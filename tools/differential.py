@@ -88,9 +88,11 @@ ENV = {k: v for k, v in os.environ.items() if not k.startswith('REDISCLI_') and 
 ENV.update(LC_ALL='C', TERM='dumb', REDISCLI_HISTFILE='/dev/null', REDISCLI_RCFILE='/dev/null')
 
 
-def run(binary, args, data, timeout, terminal=False):
+def run(binary, args, data, timeout, terminal=False, extra_env=None):
+    environment = dict(ENV)
+    environment.update(extra_env or {})
     if not terminal:
-        proc = subprocess.Popen([binary, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=ENV)
+        proc = subprocess.Popen([binary, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment)
         try:
             out, err = proc.communicate(data, timeout=timeout)
             return out, err, proc.returncode, False
@@ -101,7 +103,7 @@ def run(binary, args, data, timeout, terminal=False):
     # stdout alone is a PTY; stderr remains separately observable. Command mode
     # stdin is a pipe so binary data and EOF stay deterministic.
     master, slave = pty.openpty()
-    proc = subprocess.Popen([binary, *args], stdin=subprocess.PIPE, stdout=slave, stderr=subprocess.PIPE, env=ENV)
+    proc = subprocess.Popen([binary, *args], stdin=subprocess.PIPE, stdout=slave, stderr=subprocess.PIPE, env=environment)
     os.close(slave)
     out = bytearray()
     errors = []
@@ -202,7 +204,7 @@ def main():
     root.mkdir(parents=True, exist_ok=True)
     results = []
 
-    def compare(name, args, data=b'', reply=None, real=False, password=None, expected=None, contains=None, expected_status=0):
+    def compare(name, args, data=b'', reply=None, real=False, password=None, expected=None, contains=None, expected_status=0, extra_env=None, exact=None):
         if opts.filter not in name:
             return
         directory = root / name
@@ -213,7 +215,7 @@ def main():
             if reply is not None:
                 fixture = Fixture(reply)
                 try:
-                    output = run(binary, ['-h', '127.0.0.1', '-p', str(fixture.port), *args], data, opts.timeout, opts.pty)
+                    output = run(binary, ['-h', '127.0.0.1', '-p', str(fixture.port), *args], data, opts.timeout, opts.pty, extra_env)
                 finally:
                     fixture.close()
                 transcript = fixture.commands
@@ -227,7 +229,7 @@ def main():
                             setup.connect(path)
                             command(setup, [b'CONFIG', b'SET', b'requirepass', password])
                             assert setup.recv(1024) == b'+OK\r\n'
-                    output = run(binary, ['-s', path, *args], data, opts.timeout, opts.pty)
+                    output = run(binary, ['-s', path, *args], data, opts.timeout, opts.pty, extra_env)
                     # Canonical state check: sorted keys and DUMP values, excludes
                     # server IDs, timestamps, scan order, and unrelated server state.
                     with socket.socket(socket.AF_UNIX) as conn:
@@ -239,7 +241,7 @@ def main():
                         command(conn, [b'EVAL', b"local r={} local k=redis.call('keys','*') table.sort(k) for _,v in ipairs(k) do table.insert(r,v) table.insert(r,redis.call('dump',v)) end return r", b'0'])
                         transcript = read_resp(conn.makefile('rb'))
             else:
-                output = run(binary, args, data, opts.timeout, opts.pty)
+                output = run(binary, args, data, opts.timeout, opts.pty, extra_env)
             for channel, value in zip(('stdout', 'stderr'), output[:2]):
                 (directory / (label + '.' + channel)).write_bytes(value)
             (directory / (label + '.json')).write_text(json.dumps({'status': output[2], 'timeout': output[3], 'commands_or_state': transcript}, indent=2))
@@ -249,6 +251,8 @@ def main():
             healthy = healthy and known_bignum_failure(outputs)
         passed = healthy and outputs[0] == outputs[1] and not outputs[0][0][3] and not outputs[1][0][3]
         assertions = all((expected is None or item[0][0] == expected) and (contains is None or contains in item[0][0] + item[0][1]) for item in outputs)
+        if exact is not None:
+            assertions = assertions and all(item[0] == (*exact, False) for item in outputs)
         passed = passed and assertions
         results.append({'case': name, 'passed': passed, 'upstream_assertions': assertions, 'healthy_fixture': healthy})
         print(('PASS ' if passed else 'FAIL ') + name, flush=True)
@@ -256,6 +260,8 @@ def main():
     for reply_name, reply in REPLIES.items():
         for mode, args in MODES.items():
             compare('fixture-' + reply_name + '-' + mode, [*args, 'TEST'], reply=reply, expected_status=1 if reply_name == 'bignum' else 0, contains=b'Unknown reply type: 13' if reply_name == 'bignum' else None)
+    compare('fixture-invalidation-faketty', ['GET', 'k'], reply=b'>2\r\n$10\r\ninvalidate\r\n*1\r\n$1\r\nk\r\n$1\r\nv\r\n', extra_env={'FAKETTY': '1'}, exact=(b'-> invalidate: \'k\'\n"v"\n', b'', 0))
+    compare('fixture-info-push-faketty', ['INFO'], reply=b'>2\r\n$3\r\nfoo\r\n:1\r\n$3\r\nabc\r\n', extra_env={'FAKETTY': '1'}, exact=(b'1) "foo"\n2) (integer) 1\nabc', b'', 0))
     for name, args in [('help', ['--help']), ('version', ['--version']), ('unknown', ['--definitely-unknown']), ('missing-port', ['-p']), ('missing-tag', ['-X', 'tag', 'PING']), ('invalid-quoted', ['--quoted-input', 'ECHO', '"bad'])]:
         compare('args-' + name, args)
     for name, args, data in [
@@ -263,6 +269,11 @@ def main():
         ('stdin-tag', ['-X', 'tag', 'SET', 'key', 'tag'], b'foo\n'),
         ('quoted-input', ['--quoted-input', 'SET', '"\\x41\\x41"', 'quoted-val'], b''),
         ('repeat', ['-r', '3', 'INCR', 'counter'], b''),
+        ('repl-repeat-overflow', [], b'9223372036854775808 PING\n'),
+        ('repl-repeat-empty', [], b'"" PING\n'),
+        ('repl-repeat-whitespace', [], b'" 2" PING\n'),
+        ('repl-repeat-prefix', [], b'3 INCR counter\nGET counter\nquit\n'),
+        ('stdin-tag-nul', ['--quoted-input', '-X', 'tag', 'SET', 'key', '"tag\\x00suffix"'], b'replaced'),
         ('repl-quotes', [], b'SET key " bar "\nGET key\nquit\n'),
         ('repl-invalid', [], b'get ""key\nget "key"x\nquit\n'),
         ('repl-adjacent', [], b'set key"" bar\nget key\nquit\n'),
@@ -272,6 +283,7 @@ def main():
     # assertions and add exact bytes/status/state differential verification.
     secret = b'uri-no-username-pass'
     for name, prefix, uri, protected in [
+        ('nul-password', [], ':uri-no-username-pass%00suffix', True),
         ('empty-user', [], ':uri-no-username-pass', True),
         ('explicit-user', [], 'default:uri-no-username-pass', True),
         ('override-auth', ['-a', 'wrong-pass'], 'default:uri-no-username-pass', True),
