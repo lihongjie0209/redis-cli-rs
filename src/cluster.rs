@@ -7,6 +7,7 @@ use crate::resp::Reply;
 use crate::session::{Session, error_text};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Write};
+#[cfg(not(unix))]
 use std::net::ToSocketAddrs;
 use std::time::{Duration, Instant};
 
@@ -330,8 +331,36 @@ fn manager_help() -> Vec<u8> {
 fn text(value: &[u8]) -> String {
     String::from_utf8_lossy(c_string(value)).into_owned()
 }
-fn fail(message: impl Into<String>) -> io::Error {
-    io::Error::other(message.into())
+#[derive(Debug)]
+struct ByteDiagnostic(Vec<u8>);
+impl std::fmt::Display for ByteDiagnostic {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match std::str::from_utf8(&self.0) {
+            Ok(message) => formatter.write_str(message),
+            Err(_) => formatter.write_str("cluster error (byte diagnostic)"),
+        }
+    }
+}
+impl std::error::Error for ByteDiagnostic {}
+fn fail(message: impl AsRef<[u8]>) -> io::Error {
+    io::Error::other(ByteDiagnostic(message.as_ref().to_vec()))
+}
+fn diagnostic_bytes(error: &io::Error) -> Vec<u8> {
+    error
+        .get_ref()
+        .and_then(|error| error.downcast_ref::<ByteDiagnostic>())
+        .map_or_else(|| error_text(error).into_bytes(), |error| error.0.clone())
+}
+fn error_contains(error: &io::Error, needle: &[u8]) -> bool {
+    diagnostic_bytes(error)
+        .windows(needle.len())
+        .any(|part| part == needle)
+}
+fn cluster_log_raw(level: u8, body: &[u8]) {
+    let _ = crate::stdio::stdout().write_all(&raw_log_bytes(level, body, color_term()));
+}
+fn cluster_log_raw_line(level: u8, body: &[u8]) {
+    cluster_log_raw(level, &[body, b"\n"].concat());
 }
 fn payload(reply: Reply) -> io::Result<Vec<u8>> {
     match reply {
@@ -351,12 +380,13 @@ fn words(values: &[&str]) -> Vec<Vec<u8>> {
     values.iter().map(|v| v.as_bytes().to_vec()).collect()
 }
 type NodeId = Vec<u8>;
+type NodeHost = Vec<u8>;
 type RawSlotPairs = Vec<(Vec<u8>, NodeId)>;
 #[derive(Clone, Debug, Default)]
 struct NodeInfo {
     dirty: bool,
     id: NodeId,
-    host: String,
+    host: NodeHost,
     port: i32,
     bus: i32,
     flags: Vec<String>,
@@ -375,8 +405,8 @@ impl NodeInfo {
     fn master(&self) -> bool {
         self.replica.is_none() && !self.flags.iter().any(|f| f == "slave")
     }
-    fn address(&self) -> String {
-        format!("{}:{}", self.host, self.port)
+    fn address(&self) -> Vec<u8> {
+        [c_string(&self.host), format!(":{}", self.port).as_bytes()].concat()
     }
 }
 fn split_node_flags(value: &[u8]) -> Vec<Vec<u8>> {
@@ -397,7 +427,14 @@ fn lower_id_query(value: &[u8]) -> Vec<u8> {
     c_string(value).to_ascii_lowercase()
 }
 fn backup_node_filename(node: &NodeInfo) -> Vec<u8> {
-    let mut out = format!("redis-node-{}-{}-", node.host, node.port).into_bytes();
+    let mut out = [
+        b"redis-node-".to_vec(),
+        (node.host).to_vec(),
+        b"-".to_vec(),
+        format!("{}", node.port).into_bytes(),
+        b"-".to_vec(),
+    ]
+    .concat();
     out.extend_from_slice(c_string(&node.id));
     out.extend_from_slice(b".rdb");
     out
@@ -423,6 +460,27 @@ fn id_matches_lowered_query(stored: &[u8], query: &[u8]) -> bool {
 }
 fn id_has_lowered_prefix(stored: &[u8], query: &[u8]) -> bool {
     stored.starts_with(&lower_id_query(query))
+}
+
+fn node_connection_config(base: &Config, info: &NodeInfo) -> Config {
+    let mut config = base.clone();
+    // Session (including TLS) consumes host_bytes directly; do not regenerate
+    // a String shadow or reconstruct bytes through Config.host.
+    config.host_bytes = c_string(&info.host).to_vec();
+    config.port = info.port;
+    config.socket = None;
+    config.socket_bytes = None;
+    config
+}
+fn node_connection_message(info: &NodeInfo, error: &str, source: bool) -> Vec<u8> {
+    [
+        b"Could not connect to Redis at ".as_slice(),
+        &info.address(),
+        b": ",
+        error.as_bytes(),
+        if source { b".\n" } else { b"\n" },
+    ]
+    .concat()
 }
 
 fn node_flag_bytes(node: &NodeInfo) -> Vec<u8> {
@@ -454,7 +512,7 @@ fn node_info_bytes(n: &NodeInfo, indent: usize, replicas_count: usize) -> Vec<u8
     };
     let mut out = format!("{spaces}{role}: ").into_bytes();
     out.extend_from_slice(c_string(&n.id));
-    out.extend_from_slice(format!(" {}", n.address()).as_bytes());
+    out.extend_from_slice([b" ".to_vec(), (n.address()).to_vec()].concat().as_slice());
     if !dirty_replica {
         out.extend_from_slice(
             format!(
@@ -483,11 +541,12 @@ fn slot_state_warning(node: &NodeInfo, importing: bool) -> Vec<u8> {
     } else {
         ("migrating", &node.migrating_raw)
     };
-    let mut message = format!(
-        "[WARNING] Node {} has slots in {kind} state ",
-        node.address()
-    )
-    .into_bytes();
+    let mut message = [
+        b"[WARNING] Node ".to_vec(),
+        (node.address()).to_vec(),
+        format!(" has slots in {kind} state ").into_bytes(),
+    ]
+    .concat();
     for (index, (slot, _)) in pairs.iter().enumerate() {
         if index > 0 {
             message.push(b',');
@@ -582,26 +641,36 @@ struct Node {
     info: NodeInfo,
     session: Session,
 }
-fn address(value: &[u8]) -> Option<(String, i32, i32)> {
-    let value = text(value);
-    let value = value.split(',').next()?;
-    let (addr, bus) = value
-        .rsplit_once('@')
-        .map_or((value, 0), |(a, b)| (a, atoi(b.as_bytes())));
-    let (host, port) = if let Some(rest) = addr.strip_prefix('[') {
-        rest.split_once("]:")?
-    } else {
-        addr.rsplit_once(':')?
+fn address(value: &[u8]) -> Option<(NodeHost, i32, i32)> {
+    let value = c_string(value);
+    // Preserve the existing caller's comma handling; broader endpoint suffix
+    // semantics require their own source-first fixture.
+    let value = value.split(|&byte| byte == b',').next()?;
+    let (addr, bus) = match value.iter().rposition(|&byte| byte == b'@') {
+        Some(at) => (&value[..at], atoi(&value[at + 1..])),
+        None => (value, 0),
     };
-    Some((host.to_owned(), atoi(port.as_bytes()), bus))
-}
-fn host_args(args: &[Vec<u8>]) -> Option<(String, i32, i32)> {
-    if args.len() == 1 {
-        address(&args[0]).filter(|(_, p, _)| *p != 0)
+    let (host, port) = if let Some(rest) = addr.strip_prefix(b"[") {
+        let close = rest.iter().position(|&byte| byte == b']')?;
+        if rest.get(close + 1) != Some(&b':') {
+            return None;
+        }
+        (&rest[..close], &rest[close + 2..])
     } else {
-        Some((text(args.first()?), atoi(args.get(1)?), 0)).filter(|(_, p, _)| *p != 0)
+        let colon = addr.iter().rposition(|&byte| byte == b':')?;
+        (&addr[..colon], &addr[colon + 1..])
+    };
+    Some((host.to_vec(), atoi(port), bus))
+}
+fn host_args(args: &[Vec<u8>]) -> Option<(NodeHost, i32, i32)> {
+    if args.len() == 1 {
+        address(&args[0]).filter(|(_, port, _)| *port != 0)
+    } else {
+        Some((c_string(args.first()?).to_vec(), atoi(args.get(1)?), 0))
+            .filter(|(_, port, _)| *port != 0)
     }
 }
+
 fn parse_nodes(value: &[u8]) -> io::Result<Vec<NodeInfo>> {
     let mut nodes = vec![];
     for raw_line in value.split_inclusive(|&byte| byte == b'\n') {
@@ -725,30 +794,24 @@ fn connect_node(config: &Config, info: NodeInfo) -> io::Result<Node> {
     connect_node_mode(config, info, false)
 }
 fn connect_node_mode(config: &Config, info: NodeInfo, source: bool) -> io::Result<Node> {
-    let mut config = config.clone();
-    config.host = info.host.clone();
-    config.host_bytes = info.host.as_bytes().to_vec();
+    let config = node_connection_config(config, &info);
     if info.port < 0 {
-        crate::cli_eprintln!(
-            "Could not connect to Redis at {}: Servname not supported for ai_socktype{}",
-            info.address(),
-            if source { "." } else { "" }
-        );
+        let _ = crate::stdio::stderr().write_all(&node_connection_message(
+            &info,
+            "Servname not supported for ai_socktype",
+            source,
+        ));
         return Err(io::Error::from(io::ErrorKind::AddrNotAvailable));
     }
-    config.port = info.port;
-    config.socket = None;
-    config.socket_bytes = None;
     let mut session = match Session::connect(&config) {
-        Ok(s) => s,
-        Err(e) => {
-            crate::cli_eprintln!(
-                "Could not connect to Redis at {}: {}{}",
-                info.address(),
-                connection_error(&e),
-                if source { "." } else { "" }
-            );
-            return Err(io::Error::new(e.kind(), ReportedDiagnostic(e)));
+        Ok(session) => session,
+        Err(error) => {
+            let _ = crate::stdio::stderr().write_all(&node_connection_message(
+                &info,
+                &connection_error(&error),
+                source,
+            ));
+            return Err(io::Error::new(error.kind(), ReportedDiagnostic(error)));
         }
     };
     if let Some(auth) = &config.auth {
@@ -772,11 +835,15 @@ fn connect_node_mode(config: &Config, info: NodeInfo, source: bool) -> io::Resul
                 crate::cli_eprintln!("AUTH failed: {}", text(&e));
                 return Err(io::Error::other(ReportedDiagnostic(fail(text(&e)))));
             }
-            return Err(fail(format!(
-                "Node {} replied with error:\n{}",
-                info.address(),
-                text(&e)
-            )));
+            return Err(fail(
+                [
+                    b"Node ".to_vec(),
+                    (info.address()).to_vec(),
+                    b" replied with error:\n".to_vec(),
+                    text(&e).into_bytes(),
+                ]
+                .concat(),
+            ));
         }
     }
     // Upstream cluster-manager connections deliberately stay in DB0 (not -n).
@@ -793,18 +860,22 @@ impl<'a> Manager<'a> {
     fn command(&mut self, node: usize, args: &[Vec<u8>]) -> io::Result<Reply> {
         let reply = self.nodes[node].session.command(args)?;
         match reply {
-            Reply::Error(e) => Err(fail(format!(
-                "Node {} replied with error:\n{}",
-                self.nodes[node].info.address(),
-                text(&e)
-            ))),
+            Reply::Error(e) => Err(fail(
+                [
+                    b"Node ".to_vec(),
+                    (self.nodes[node].info.address()).to_vec(),
+                    b" replied with error:\n".to_vec(),
+                    text(&e).into_bytes(),
+                ]
+                .concat(),
+            )),
             _ => Ok(reply),
         }
     }
     fn cmd(&mut self, node: usize, args: &[&str]) -> io::Result<Reply> {
         self.command(node, &words(args))
     }
-    fn open(&mut self, host: String, port: i32) -> io::Result<usize> {
+    fn open(&mut self, host: NodeHost, port: i32) -> io::Result<usize> {
         let node = connect_node(
             self.config,
             NodeInfo {
@@ -837,14 +908,11 @@ impl<'a> Manager<'a> {
         let info = payload(self.cmd(index, &["INFO"])?)?;
         let ci = payload(self.cmd(index, &["CLUSTER", "INFO"])?)?;
         if info.windows(4).any(|w| w == b"db0:") || info_field(&ci, "cluster_known_nodes") != 1 {
-            return Err(fail(format!(
-                "[ERR] Node {} is not empty. Either the node already knows other nodes (check with CLUSTER NODES) or contains some key in database 0.",
-                self.nodes[index].info.address()
-            )));
+            return Err(fail([b"[ERR] Node ".to_vec(), (self.nodes[index].info.address()).to_vec(), b" is not empty. Either the node already knows other nodes (check with CLUSTER NODES) or contains some key in database 0.".to_vec()].concat()));
         }
         Ok(())
     }
-    fn load(&mut self, host: String, port: i32) -> io::Result<()> {
+    fn load(&mut self, host: NodeHost, port: i32) -> io::Result<()> {
         self.nodes.clear();
         let root = self.open(host, port)?;
         self.ensure_cluster(root)?;
@@ -887,11 +955,13 @@ impl<'a> Manager<'a> {
             {
                 log_id(
                     1,
-                    format!(
-                        "*** WARNING: {} claims to be slave of unknown node ID ",
-                        node.info.address()
-                    )
-                    .as_bytes(),
+                    [
+                        b"*** WARNING: ".to_vec(),
+                        (node.info.address()).to_vec(),
+                        b" claims to be slave of unknown node ID ".to_vec(),
+                    ]
+                    .concat()
+                    .as_slice(),
                     id,
                     b".\n",
                 );
@@ -931,7 +1001,7 @@ impl<'a> Manager<'a> {
                 .iter()
                 .filter(|x| x.info.replica.as_deref() == Some(n.id.as_slice()))
                 .count();
-            let mut line = format!("{} (", n.address()).into_bytes();
+            let mut line = [(n.address()).to_vec(), b" (".to_vec()].concat();
             line.extend_from_slice(&n.id[..n.id.len().min(8)]);
             line.extend_from_slice(
                 format!(
@@ -985,7 +1055,7 @@ impl<'a> Manager<'a> {
             std::thread::sleep(Duration::from_secs(1));
             counter += 1;
             if counter > check_after {
-                let mut status: BTreeMap<String, Vec<String>> = BTreeMap::new();
+                let mut status: BTreeMap<Vec<u8>, Vec<Vec<u8>>> = BTreeMap::new();
                 for node in &mut self.nodes {
                     let reply = node.session.command(&words(&["CLUSTER", "NODES"]));
                     if let Ok(Reply::Bulk(data)) = reply {
@@ -998,18 +1068,30 @@ impl<'a> Manager<'a> {
                     crate::cli_println!();
                     logln!(2, "Warning: {} node(s) may be unreachable", status.len());
                     for (addr, from) in status {
-                        if let Some((host, _, bus)) =
-                            address(addr.as_bytes()).filter(|(_, _, bus)| *bus != 0)
+                        if let Some((host, _, bus)) = address(&addr).filter(|(_, _, bus)| *bus != 0)
                         {
-                            logln!(
+                            cluster_log_raw(
                                 2,
-                                " - The port {bus} of node {host} may be unreachable from:"
+                                &[
+                                    format!(" - The port {bus} of node ").as_bytes(),
+                                    &host,
+                                    b" may be unreachable from:\n",
+                                ]
+                                .concat(),
                             );
                         } else {
-                            logln!(2, " - Node {addr} may be unreachable from:");
+                            cluster_log_raw(
+                                2,
+                                &[
+                                    b" - Node ".as_slice(),
+                                    &addr,
+                                    b" may be unreachable from:\n",
+                                ]
+                                .concat(),
+                            );
                         }
                         for source in from {
-                            logln!(2, "   {source}");
+                            cluster_log_raw(2, &[b"   ".as_slice(), &source, b"\n"].concat());
                         }
                         cluster_log(
                             2,
@@ -1024,10 +1106,14 @@ impl<'a> Manager<'a> {
         Ok(())
     }
     fn check(&mut self, quiet: bool, fix: bool) -> io::Result<bool> {
-        logln!(
+        cluster_log_raw(
             0,
-            ">>> Performing Cluster Check (using node {})",
-            self.nodes[0].info.address()
+            &[
+                b">>> Performing Cluster Check (using node ".to_vec(),
+                (self.nodes[0].info.address()).to_vec(),
+                b")\n".to_vec(),
+            ]
+            .concat(),
         );
         if !quiet {
             self.show_nodes();
@@ -1122,7 +1208,7 @@ fn config_signature(data: &[u8]) -> Option<Vec<u8>> {
         Some(configs.join(&b'|'))
     }
 }
-fn disconnected_links(data: &[u8]) -> Vec<String> {
+fn disconnected_links(data: &[u8]) -> Vec<Vec<u8>> {
     let mut links = vec![];
     for line in c_string(data).split_inclusive(|&c| c == b'\n') {
         if !line.ends_with(b"\n") {
@@ -1139,20 +1225,27 @@ fn disconnected_links(data: &[u8]) -> Vec<String> {
                 || flags.contains("handshake")
                 || state.contains("disconnected"))
         {
-            links.push(text(fields[1]));
+            links.push(c_string(fields[1]).to_vec());
         }
     }
     links
 }
 
-fn check_cluster_info(address: &str, reply: io::Result<Reply>) -> io::Result<()> {
+fn check_cluster_info(address: &[u8], reply: io::Result<Reply>) -> io::Result<()> {
     let fallback = || {
-        fail(format!(
-            "[ERR] Node {address} is not configured as a cluster node."
-        ))
+        fail(
+            [
+                b"[ERR] Node ".as_slice(),
+                address,
+                b" is not configured as a cluster node.",
+            ]
+            .concat(),
+        )
     };
     match reply {
-        Ok(Reply::Error(error)) => Err(fail(format!("[ERR] Node {address} {}", text(&error)))),
+        Ok(Reply::Error(error)) => Err(fail(
+            [b"[ERR] Node ".as_slice(), address, b" ", c_string(&error)].concat(),
+        )),
         Ok(reply) => {
             if payload(reply).is_ok_and(|data| info_field(&data, "cluster_enabled") != 0) {
                 Ok(())
@@ -1163,12 +1256,19 @@ fn check_cluster_info(address: &str, reply: io::Result<Reply>) -> io::Result<()>
         Err(_) => Err(fallback()),
     }
 }
-fn reply_error(error: &io::Error) -> String {
-    let message = error_text(error);
+
+fn reply_error(error: &io::Error) -> Vec<u8> {
+    let message = diagnostic_bytes(error);
+    let prefix = b"replied with error:\n";
     message
-        .split_once("replied with error:\n")
-        .map_or(message.clone(), |(_, body)| body.to_owned())
+        .windows(prefix.len())
+        .position(|part| part == prefix)
+        .map_or_else(
+            || message.clone(),
+            |at| message[at + prefix.len()..].to_vec(),
+        )
 }
+
 fn info_field(data: &[u8], field: &str) -> i64 {
     String::from_utf8_lossy(data)
         .lines()
@@ -1212,11 +1312,11 @@ fn read_input_chunk<R: Read>(reader: &mut R, limit: usize) -> io::Result<Option<
 }
 /// Same-host affinity scoring from clusterManagerGetAntiAffinityScore.
 fn affinity_score(nodes: &[NodeInfo]) -> (i32, Vec<usize>) {
-    type AffinityGroups<'a> = BTreeMap<(&'a str, &'a [u8]), (bool, Vec<usize>)>;
+    type AffinityGroups<'a> = BTreeMap<(&'a [u8], &'a [u8]), (bool, Vec<usize>)>;
     let mut related: AffinityGroups<'_> = BTreeMap::new();
     for (i, node) in nodes.iter().enumerate() {
         let master = node.replica.as_deref().unwrap_or(node.id.as_slice());
-        let entry = related.entry((&node.host, master)).or_default();
+        let entry = related.entry((node.host.as_slice(), master)).or_default();
         if node.replica.is_some() {
             entry.1.push(i);
         } else {
@@ -1298,20 +1398,101 @@ fn optimize_anti_affinity(nodes: &mut [NodeInfo]) {
     }
 }
 
-fn resolve(host: &str, port: i32, config: &Config) -> io::Result<String> {
-    let addresses: Vec<_> = (host, port as u16).to_socket_addrs()?.collect();
-    addresses
-        .iter()
-        .find(|a| (!config.ipv4 || a.is_ipv4()) && (!config.ipv6 || a.is_ipv6()))
-        .or_else(|| addresses.first())
-        .map(|a| a.ip().to_string())
-        .ok_or_else(|| fail(format!("Invalid IP address or hostname specified: {host}")))
+#[cfg(unix)]
+fn resolve(host: &[u8], _port: i32, config: &Config) -> io::Result<Vec<u8>> {
+    use std::ffi::CString;
+    struct Addresses(*mut libc::addrinfo);
+    impl Drop for Addresses {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: this guard owns the successful getaddrinfo list and
+                // drops it once, after all borrowed sockaddr reads are finished.
+                unsafe { libc::freeaddrinfo(self.0) };
+            }
+        }
+    }
+    let host_c = CString::new(c_string(host)).map_err(|_| fail("Invalid host"))?;
+    // SAFETY: addrinfo is a C integer/pointer structure; zeroed hints are valid.
+    let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
+    hints.ai_family = if config.ipv4 && !config.ipv6 {
+        libc::AF_INET
+    } else if config.ipv6 && !config.ipv4 {
+        libc::AF_INET6
+    } else {
+        libc::AF_UNSPEC
+    };
+    hints.ai_socktype = libc::SOCK_STREAM;
+    let mut addresses = std::ptr::null_mut();
+    // SAFETY: host_c, hints and the output pointer stay live for the call;
+    // the null service matches anetResolve's host-only lookup.
+    let mut result =
+        unsafe { libc::getaddrinfo(host_c.as_ptr(), std::ptr::null(), &hints, &mut addresses) };
+    if result != 0 && hints.ai_family != libc::AF_UNSPEC {
+        hints.ai_family = if hints.ai_family == libc::AF_INET {
+            libc::AF_INET6
+        } else {
+            libc::AF_INET
+        };
+        // SAFETY: the same live inputs are reused with only ai_family changed.
+        result =
+            unsafe { libc::getaddrinfo(host_c.as_ptr(), std::ptr::null(), &hints, &mut addresses) };
+    }
+    if result != 0 || addresses.is_null() {
+        return Err(fail(
+            [
+                b"Invalid IP address or hostname specified: ".as_slice(),
+                c_string(host),
+            ]
+            .concat(),
+        ));
+    }
+    let addresses = Addresses(addresses);
+    // SAFETY: success plus the non-null check gives a live first addrinfo;
+    // the guard retains the allocation throughout the reads below.
+    let entry = unsafe { &*addresses.0 };
+    if entry.ai_addr.is_null() {
+        return Err(fail("Invalid resolved address"));
+    }
+    let ip = match entry.ai_family {
+        libc::AF_INET if entry.ai_addrlen as usize >= std::mem::size_of::<libc::sockaddr_in>() => {
+            // SAFETY: getaddrinfo supplies aligned sockaddr storage; family,
+            // length and the pointer were checked before this typed read.
+            let address = unsafe { &*entry.ai_addr.cast::<libc::sockaddr_in>() };
+            std::net::Ipv4Addr::from(address.sin_addr.s_addr.to_ne_bytes()).to_string()
+        }
+        libc::AF_INET6
+            if entry.ai_addrlen as usize >= std::mem::size_of::<libc::sockaddr_in6>() =>
+        {
+            // SAFETY: family/length match sockaddr_in6 and the successful
+            // getaddrinfo allocation remains live under the guard.
+            let address = unsafe { &*entry.ai_addr.cast::<libc::sockaddr_in6>() };
+            std::net::Ipv6Addr::from(address.sin6_addr.s6_addr).to_string()
+        }
+        _ => return Err(fail("Invalid resolved address")),
+    };
+    Ok(ip.into_bytes())
 }
+#[cfg(not(unix))]
+fn resolve(host: &[u8], port: i32, _config: &Config) -> io::Result<Vec<u8>> {
+    let host = std::str::from_utf8(c_string(host))
+        .map_err(|_| fail("Non-UTF8 host resolution is unvalidated on this platform"))?;
+    (host, port as u16)
+        .to_socket_addrs()?
+        .next()
+        .map(|address| address.ip().to_string().into_bytes())
+        .ok_or_else(|| fail("Invalid resolved address"))
+}
+
 impl Manager<'_> {
     fn meet(&mut self, index: usize, reference: usize) -> io::Result<()> {
         let n = self.nodes[reference].info.clone();
         let ip = resolve(&n.host, n.port, self.config)?;
-        let mut cmd = words(&["CLUSTER", "MEET", &ip, &n.port.to_string()]);
+        let mut cmd = vec![
+            b"CLUSTER".to_vec(),
+            b"MEET".to_vec(),
+            ip,
+            n.port.to_string().into_bytes(),
+        ];
         if n.bus != 0 && i64::from(n.bus) != i64::from(n.port) + 10000 {
             cmd.push(n.bus.to_string().into_bytes());
         }
@@ -1321,7 +1502,14 @@ impl Manager<'_> {
     fn create(&mut self) -> io::Result<bool> {
         for addr in &self.options.args {
             let Some((host, port, _)) = address(addr) else {
-                crate::cli_eprintln!("Invalid address format: {}", text(addr));
+                let _ = crate::stdio::stderr().write_all(
+                    &[
+                        b"Invalid address format: ".as_slice(),
+                        c_string(addr),
+                        b"\n",
+                    ]
+                    .concat(),
+                );
                 return Ok(false);
             };
             let i = self.open(host, port)?;
@@ -1355,7 +1543,7 @@ impl Manager<'_> {
             ">>> Performing hash slots allocation on {count} nodes..."
         );
         // Interleave hosts in first-seen order before selecting masters.
-        let mut hosts: Vec<String> = vec![];
+        let mut hosts: Vec<NodeHost> = vec![];
         for node in &self.nodes {
             if !hosts.contains(&node.info.host) {
                 hosts.push(node.info.host.clone());
@@ -1421,11 +1609,18 @@ impl Manager<'_> {
             let id = self.nodes[master].info.id.clone();
             self.nodes[replica].info.replica = Some(id);
             self.nodes[replica].info.dirty = true;
-            crate::cli_println!(
-                "Adding replica {} to {}",
-                self.nodes[replica].info.address(),
-                self.nodes[master].info.address()
-            );
+            {
+                let _ = crate::stdio::stdout().write_all(
+                    &[
+                        b"Adding replica ".to_vec(),
+                        (self.nodes[replica].info.address()).to_vec(),
+                        b" to ".to_vec(),
+                        (self.nodes[master].info.address()).to_vec(),
+                        b"\n".to_vec(),
+                    ]
+                    .concat(),
+                );
+            };
         }
         let mut layout: Vec<_> = self.nodes.iter().map(|n| n.info.clone()).collect();
         optimize_anti_affinity(&mut layout);
@@ -1494,9 +1689,16 @@ impl Manager<'_> {
             crate::cli_eprint!("{INVALID_HOST}");
             return Ok(false);
         };
-        logln!(
+        cluster_log_raw(
             0,
-            ">>> Adding node {host}:{port} to cluster {refhost}:{refport}"
+            &[
+                b">>> Adding node ".as_slice(),
+                &host,
+                format!(":{port} to cluster ").as_bytes(),
+                &refhost,
+                format!(":{refport}\n").as_bytes(),
+            ]
+            .concat(),
         );
         self.load(refhost, refport)?;
         if !self.check(false, false)? {
@@ -1513,10 +1715,16 @@ impl Manager<'_> {
                 let i = self
                     .least_replicas(None)
                     .ok_or_else(|| fail("No master available"))?;
-                crate::cli_println!(
-                    "Automatically selected master {}",
-                    self.nodes[i].info.address()
-                );
+                {
+                    let _ = crate::stdio::stdout().write_all(
+                        &[
+                            b"Automatically selected master ".to_vec(),
+                            (self.nodes[i].info.address()).to_vec(),
+                            b"\n".to_vec(),
+                        ]
+                        .concat(),
+                    );
+                };
                 Some(i)
             }
         } else {
@@ -1538,10 +1746,14 @@ impl Manager<'_> {
                     text(&e)
                 ),
                 Reply::Bulk(data) => {
-                    logln!(
+                    cluster_log_raw(
                         0,
-                        ">>> Send FUNCTION LIST to {} to verify there is no functions in it",
-                        self.nodes[new].info.address()
+                        &[
+                            b">>> Send FUNCTION LIST to ".to_vec(),
+                            (self.nodes[new].info.address()).to_vec(),
+                            b" to verify there is no functions in it\n".to_vec(),
+                        ]
+                        .concat(),
                     );
                     if let Reply::Array(list) = self.cmd(new, &["FUNCTION", "LIST"])?
                         && !list.is_empty()
@@ -1552,29 +1764,41 @@ impl Manager<'_> {
                         );
                         return Ok(false);
                     }
-                    logln!(
+                    cluster_log_raw(
                         0,
-                        ">>> Send FUNCTION RESTORE to {}",
-                        self.nodes[new].info.address()
+                        &[
+                            b">>> Send FUNCTION RESTORE to ".to_vec(),
+                            (self.nodes[new].info.address()).to_vec(),
+                            b"\n".to_vec(),
+                        ]
+                        .concat(),
                     );
                     self.command(new, &[b"FUNCTION".to_vec(), b"RESTORE".to_vec(), data])?;
                 }
                 _ => return Err(fail("unexpected FUNCTION DUMP reply")),
             }
         }
-        logln!(
+        cluster_log_raw(
             0,
-            ">>> Send CLUSTER MEET to node {} to make it join the cluster.",
-            self.nodes[new].info.address()
+            &[
+                b">>> Send CLUSTER MEET to node ".to_vec(),
+                (self.nodes[new].info.address()).to_vec(),
+                b" to make it join the cluster.\n".to_vec(),
+            ]
+            .concat(),
         );
         self.meet(new, 0)?;
         if let Some(master) = master {
             std::thread::sleep(Duration::from_secs(1));
             self.wait_join()?;
-            logln!(
+            cluster_log_raw(
                 0,
-                ">>> Configure node as replica of {}.",
-                self.nodes[master].info.address()
+                &[
+                    b">>> Configure node as replica of ".to_vec(),
+                    (self.nodes[master].info.address()).to_vec(),
+                    b".\n".to_vec(),
+                ]
+                .concat(),
             );
             let id = self.nodes[master].info.id.clone();
             self.command(new, &id_command(&["CLUSTER", "REPLICATE"], &id))?;
@@ -1611,7 +1835,12 @@ impl Manager<'_> {
             0,
             b">>> Removing node ",
             &id,
-            format!(" from cluster {host}:{port}\n").as_bytes(),
+            &[
+                b" from cluster ".as_slice(),
+                &host,
+                format!(":{port}\n").as_bytes(),
+            ]
+            .concat(),
         );
         self.load(host, port)?;
         let Some(deleted) = self.find_id(&id) else {
@@ -1619,10 +1848,14 @@ impl Manager<'_> {
             return Ok(false);
         };
         if !self.nodes[deleted].info.slots.is_empty() {
-            logln!(
+            cluster_log_raw(
                 2,
-                "[ERR] Node {} is not empty! Reshard data away and try again.",
-                self.nodes[deleted].info.address()
+                &[
+                    b"[ERR] Node ".to_vec(),
+                    (self.nodes[deleted].info.address()).to_vec(),
+                    b" is not empty! Reshard data away and try again.\n".to_vec(),
+                ]
+                .concat(),
             );
             return Ok(false);
         }
@@ -1640,11 +1873,16 @@ impl Manager<'_> {
                 let master = self
                     .least_replicas(Some(deleted))
                     .ok_or_else(|| fail("No replacement master"))?;
-                logln!(
+                cluster_log_raw(
                     0,
-                    ">>> {} as replica of {}",
-                    self.nodes[i].info.address(),
-                    self.nodes[master].info.address()
+                    &[
+                        b">>> ".to_vec(),
+                        (self.nodes[i].info.address()).to_vec(),
+                        b" as replica of ".to_vec(),
+                        (self.nodes[master].info.address()).to_vec(),
+                        b"\n".to_vec(),
+                    ]
+                    .concat(),
                 );
                 let mid = self.nodes[master].info.id.clone();
                 self.command(i, &id_command(&["CLUSTER", "REPLICATE"], &mid))?;
@@ -1794,11 +2032,18 @@ impl Manager<'_> {
         let target = self.nodes[dst].info.clone();
         let s = slot.to_string();
         if !quiet {
-            crate::cli_print!(
-                "Moving slot {slot} from {} to {}: ",
-                source.address(),
-                target.address()
-            );
+            {
+                let _ = crate::stdio::stdout().write_all(
+                    &[
+                        format!("Moving slot {slot} from ").into_bytes(),
+                        (source.address()).to_vec(),
+                        b" to ".to_vec(),
+                        (target.address()).to_vec(),
+                        b": ".to_vec(),
+                    ]
+                    .concat(),
+                );
+            };
             crate::stdio::stdout().flush()?;
         }
         if !cold {
@@ -1844,13 +2089,7 @@ impl Manager<'_> {
                         let b = self.command(dst, &digest)?;
                         let diffs = different_digest_keys(&keys, a, b)?;
                         if !diffs.is_empty() {
-                            logln!(
-                                2,
-                                "*** Found {} key(s) in both source node and target node having different values.\n    Source node: {}\n    Target node: {}\n    Keys(s):",
-                                diffs.len(),
-                                source.address(),
-                                target.address()
-                            );
+                            cluster_log_raw(2, &[b"*** Found ".to_vec(), format!("{}", diffs.len()).into_bytes(), b" key(s) in both source node and target node having different values.\n    Source node: ".to_vec(), (source.address()).to_vec(), b"\n    Target node: ".to_vec(), (target.address()).to_vec(), b"\n    Keys(s):\n".to_vec()].concat());
                             for key in diffs {
                                 if color_term() {
                                     crate::stdio::stdout().write_all(b"\x1b[31;1m")?;
@@ -1881,10 +2120,14 @@ impl Manager<'_> {
                     ))?;
                 } else if !self.slot_served(src, slot)? {
                     if self.options.command.as_deref() == Some(b"fix") {
-                        logln!(
+                        cluster_log_raw(
                             1,
-                            "*** Slot was not served, setting owner to node {}.",
-                            target.address()
+                            &[
+                                b"*** Slot was not served, setting owner to node ".to_vec(),
+                                (target.address()).to_vec(),
+                                b".\n".to_vec(),
+                            ]
+                            .concat(),
                         );
                         self.command(
                             src,
@@ -1896,11 +2139,15 @@ impl Manager<'_> {
             }
             if let Reply::Error(error) = reply {
                 crate::cli_println!();
-                return Err(fail(format!(
-                    "Node {} replied with error:\n{}",
-                    source.address(),
-                    text(&error)
-                )));
+                return Err(fail(
+                    [
+                        b"Node ".to_vec(),
+                        (source.address()).to_vec(),
+                        b" replied with error:\n".to_vec(),
+                        text(&error).into_bytes(),
+                    ]
+                    .concat(),
+                ));
             }
             if !quiet {
                 crate::cli_print!("{}", ".".repeat(count));
@@ -1915,9 +2162,7 @@ impl Manager<'_> {
             if let Err(error) = self.command(
                 src,
                 &move_slot_setslot_args(&s, MoveSlotState::Node, &target.id),
-            ) && !error
-                .to_string()
-                .contains("ERR Please use SETSLOT only with masters.")
+            ) && !error_contains(&error, b"ERR Please use SETSLOT only with masters.")
             {
                 return Err(error);
             }
@@ -2113,12 +2358,20 @@ impl Manager<'_> {
                 if slots.is_empty() {
                     continue;
                 }
-                crate::cli_println!(
-                    "Moving {} slots from {} to {}",
-                    slots.len(),
-                    self.nodes[src].info.address(),
-                    self.nodes[dst].info.address()
-                );
+                {
+                    let _ = crate::stdio::stdout().write_all(
+                        &[
+                            b"Moving ".to_vec(),
+                            format!("{}", slots.len()).into_bytes(),
+                            b" slots from ".to_vec(),
+                            (self.nodes[src].info.address()).to_vec(),
+                            b" to ".to_vec(),
+                            (self.nodes[dst].info.address()).to_vec(),
+                            b"\n".to_vec(),
+                        ]
+                        .concat(),
+                    );
+                };
                 self.atomic_move(src, dst, &slots, false)?;
             }
         } else {
@@ -2223,11 +2476,17 @@ impl Manager<'_> {
         );
         if self.config.verbose {
             for &i in &sorted {
-                crate::cli_println!(
-                    "{} balance is {} slots",
-                    self.nodes[i].info.address(),
-                    balance[i]
-                );
+                {
+                    let _ = crate::stdio::stdout().write_all(
+                        &[
+                            (self.nodes[i].info.address()).to_vec(),
+                            b" balance is ".to_vec(),
+                            format!("{}", balance[i]).into_bytes(),
+                            b" slots\n".to_vec(),
+                        ]
+                        .concat(),
+                    );
+                };
             }
         }
         let atomic = !self.options.simulate && self.asm_enabled()?;
@@ -2236,11 +2495,18 @@ impl Manager<'_> {
             let (dst, src) = (sorted[lo], sorted[hi]);
             let count = balance[dst].unsigned_abs().min(balance[src].unsigned_abs()) as usize;
             if count > 0 {
-                crate::cli_println!(
-                    "Moving {count} slots from {} to {}",
-                    self.nodes[src].info.address(),
-                    self.nodes[dst].info.address()
-                );
+                {
+                    let _ = crate::stdio::stdout().write_all(
+                        &[
+                            format!("Moving {count} slots from ").into_bytes(),
+                            (self.nodes[src].info.address()).to_vec(),
+                            b" to ".to_vec(),
+                            (self.nodes[dst].info.address()).to_vec(),
+                            b"\n".to_vec(),
+                        ]
+                        .concat(),
+                    );
+                };
                 let slots: Vec<_> = self.nodes[src]
                     .info
                     .slots
@@ -2314,19 +2580,28 @@ impl Manager<'_> {
                 .and_then(|_| self.cmd(i, &["CONFIG", "REWRITE"]));
             match result {
                 Ok(_) => {
-                    logln!(
+                    cluster_log_raw(
                         1,
-                        "*** New timeout set for {}",
-                        self.nodes[i].info.address()
+                        &[
+                            b"*** New timeout set for ".to_vec(),
+                            (self.nodes[i].info.address()).to_vec(),
+                            b"\n".to_vec(),
+                        ]
+                        .concat(),
                     );
                     ok += 1;
                 }
                 Err(e) => {
-                    logln!(
+                    cluster_log_raw(
                         2,
-                        "ERR setting node-timeout for {}: {}",
-                        self.nodes[i].info.address(),
-                        reply_error(&e)
+                        &[
+                            b"ERR setting node-timeout for ".to_vec(),
+                            (self.nodes[i].info.address()).to_vec(),
+                            b": ".to_vec(),
+                            (reply_error(&e)).to_vec(),
+                            b"\n".to_vec(),
+                        ]
+                        .concat(),
                     );
                     errors += 1;
                 }
@@ -2360,7 +2635,15 @@ impl Manager<'_> {
                         self.config,
                     ))?;
                 }
-                Err(_) => crate::cli_println!("{}: Failed!", self.nodes[i].info.address()),
+                Err(_) => {
+                    let _ = crate::stdio::stdout().write_all(
+                        &[
+                            (self.nodes[i].info.address()).to_vec(),
+                            b": Failed!\n".to_vec(),
+                        ]
+                        .concat(),
+                    );
+                }
             }
         }
         Ok(true)
@@ -2402,11 +2685,15 @@ impl Manager<'_> {
             return Err(fail("Unexpected slot owner EXEC reply"));
         };
         if let Some(Reply::Error(error)) = results.get(1) {
-            return Err(fail(format!(
-                "Node {} replied with error:\n{}",
-                self.nodes[owner].info.address(),
-                text(error)
-            )));
+            return Err(fail(
+                [
+                    b"Node ".to_vec(),
+                    (self.nodes[owner].info.address()).to_vec(),
+                    b" replied with error:\n".to_vec(),
+                    text(error).into_bytes(),
+                ]
+                .concat(),
+            ));
         }
         self.nodes[owner].info.slots.insert(slot);
         Ok(())
@@ -2431,10 +2718,14 @@ impl Manager<'_> {
             }
             let count = number(self.cmd(i, &["CLUSTER", "COUNTKEYSINSLOT", &slot.to_string()])?)?;
             if count > 0 {
-                logln!(
+                cluster_log_raw(
                     1,
-                    "*** Found keys about slot {slot} in non-owner node {}!",
-                    self.nodes[i].info.address()
+                    &[
+                        format!("*** Found keys about slot {slot} in non-owner node ").into_bytes(),
+                        (self.nodes[i].info.address()).to_vec(),
+                        b"!\n".to_vec(),
+                    ]
+                    .concat(),
                 );
                 owners.push((i, count));
             }
@@ -2464,10 +2755,14 @@ impl Manager<'_> {
             } else if Some(i) != owner
                 && number(self.cmd(i, &["CLUSTER", "COUNTKEYSINSLOT", &slot.to_string()])?)? > 0
             {
-                logln!(
+                cluster_log_raw(
                     1,
-                    "*** Found keys about slot {slot} in node {}!",
-                    self.nodes[i].info.address()
+                    &[
+                        format!("*** Found keys about slot {slot} in node ").into_bytes(),
+                        (self.nodes[i].info.address()).to_vec(),
+                        b"!\n".to_vec(),
+                    ]
+                    .concat(),
                 );
                 importing.push(i);
             }
@@ -2476,17 +2771,19 @@ impl Manager<'_> {
             .iter()
             .map(|&i| self.nodes[i].info.address())
             .collect::<Vec<_>>()
-            .join(",");
+            .join(&b',');
         let importing_str = importing
             .iter()
             .map(|&i| self.nodes[i].info.address())
             .collect::<Vec<_>>()
-            .join(",");
+            .join(&b',');
         if !migrating_str.is_empty() {
-            crate::cli_println!("Set as migrating in: {migrating_str}");
+            let _ = crate::stdio::stdout()
+                .write_all(&[b"Set as migrating in: ".as_slice(), &migrating_str, b"\n"].concat());
         }
         if !importing_str.is_empty() {
-            crate::cli_println!("Set as importing in: {importing_str}");
+            let _ = crate::stdio::stdout()
+                .write_all(&[b"Set as importing in: ".as_slice(), &importing_str, b"\n"].concat());
         }
         if owner.is_none() {
             logln!(
@@ -2505,10 +2802,14 @@ impl Manager<'_> {
             let Some(selected) = most_keys(&counts) else {
                 return Err(fail("[ERR] Can't select a slot owner. Impossible to fix."));
             };
-            logln!(
+            cluster_log_raw(
                 1,
-                "*** Configuring {} as the slot owner",
-                self.nodes[selected].info.address()
+                &[
+                    b"*** Configuring ".to_vec(),
+                    (self.nodes[selected].info.address()).to_vec(),
+                    b" as the slot owner\n".to_vec(),
+                ]
+                .concat(),
             );
             self.clear_slot(selected, slot)?;
             self.set_owner(slot, selected, false)?;
@@ -2539,11 +2840,16 @@ impl Manager<'_> {
         }
         if migrating.len() == 1 && importing.len() == 1 {
             let (src, dst) = (migrating[0], importing[0]);
-            logln!(
+            cluster_log_raw(
                 0,
-                ">>> Case 1: Moving slot {slot} from {} to {}",
-                self.nodes[src].info.address(),
-                self.nodes[dst].info.address()
+                &[
+                    format!(">>> Case 1: Moving slot {slot} from ").into_bytes(),
+                    (self.nodes[src].info.address()).to_vec(),
+                    b" to ".to_vec(),
+                    (self.nodes[dst].info.address()).to_vec(),
+                    b"\n".to_vec(),
+                ]
+                .concat(),
             );
             self.move_slot(
                 src,
@@ -2558,10 +2864,15 @@ impl Manager<'_> {
             return Ok(());
         }
         if migrating.is_empty() && !importing.is_empty() {
-            logln!(
+            cluster_log_raw(
                 0,
-                ">>> Case 2: Moving all the {slot} slot keys to its owner {}",
-                self.nodes[owner].info.address()
+                &[
+                    format!(">>> Case 2: Moving all the {slot} slot keys to its owner ")
+                        .into_bytes(),
+                    (self.nodes[owner].info.address()).to_vec(),
+                    b"\n".to_vec(),
+                ]
+                .concat(),
             );
             for i in importing {
                 if i == owner {
@@ -2577,10 +2888,14 @@ impl Manager<'_> {
                         update: false,
                     },
                 )?;
-                logln!(
+                cluster_log_raw(
                     0,
-                    ">>> Setting {slot} as STABLE in {}",
-                    self.nodes[i].info.address()
+                    &[
+                        format!(">>> Setting {slot} as STABLE in ").into_bytes(),
+                        (self.nodes[i].info.address()).to_vec(),
+                        b"\n".to_vec(),
+                    ]
+                    .concat(),
                 );
                 self.clear_slot(i, slot)?;
             }
@@ -2608,11 +2923,16 @@ impl Manager<'_> {
             }
             if can_fix {
                 if let Some(dst) = dst {
-                    logln!(
+                    cluster_log_raw(
                         0,
-                        ">>> Case 3: Moving slot {slot} from {} to {} and closing it on all the other importing nodes.",
-                        self.nodes[src].info.address(),
-                        self.nodes[dst].info.address()
+                        &[
+                            format!(">>> Case 3: Moving slot {slot} from ").into_bytes(),
+                            (self.nodes[src].info.address()).to_vec(),
+                            b" to ".to_vec(),
+                            (self.nodes[dst].info.address()).to_vec(),
+                            b" and closing it on all the other importing nodes.\n".to_vec(),
+                        ]
+                        .concat(),
                     );
                     self.move_slot(
                         src,
@@ -2650,19 +2970,20 @@ impl Manager<'_> {
                 matches!(self.cmd(src,&["CLUSTER","GETKEYSINSLOT",&s,"10"])?,Reply::Array(keys)if keys.is_empty())
             };
             if empty {
-                logln!(
+                cluster_log_raw(
                     0,
-                    ">>> Case 4: Closing slot {slot} on {}",
-                    self.nodes[src].info.address()
+                    &[
+                        format!(">>> Case 4: Closing slot {slot} on ").into_bytes(),
+                        (self.nodes[src].info.address()).to_vec(),
+                        b"\n".to_vec(),
+                    ]
+                    .concat(),
                 );
                 self.clear_slot(src, slot)?;
                 return Ok(());
             }
         }
-        Err(fail(format!(
-            "[ERR] Sorry, redis-cli can't fix this slot yet (work in progress). Slot is set as migrating in {migrating_str}, as importing in {importing_str}, owner is {}",
-            self.nodes[owner].info.address()
-        )))
+        Err(fail([b"[ERR] Sorry, redis-cli can't fix this slot yet (work in progress). Slot is set as migrating in ".as_slice(), &migrating_str, b", as importing in ", &importing_str, b", owner is ", &self.nodes[owner].info.address()].concat()))
     }
     fn fix_coverage(&mut self, covered: &BTreeSet<u16>) -> io::Result<bool> {
         self.check_fix_danger("slots coverage")?;
@@ -2743,16 +3064,24 @@ impl Manager<'_> {
                         .ok_or_else(|| fail("No owner selected for uncovered slot"))?
                 };
                 if kind == 2 {
-                    logln!(
+                    cluster_log_raw(
                         0,
-                        ">>> Covering slot {slot} moving keys to {}",
-                        self.nodes[owner].info.address()
+                        &[
+                            format!(">>> Covering slot {slot} moving keys to ").into_bytes(),
+                            (self.nodes[owner].info.address()).to_vec(),
+                            b"\n".to_vec(),
+                        ]
+                        .concat(),
                     );
                 } else {
-                    logln!(
+                    cluster_log_raw(
                         0,
-                        ">>> Covering slot {slot} with {}",
-                        self.nodes[owner].info.address()
+                        &[
+                            format!(">>> Covering slot {slot} with ").into_bytes(),
+                            (self.nodes[owner].info.address()).to_vec(),
+                            b"\n".to_vec(),
+                        ]
+                        .concat(),
                     );
                 }
                 self.set_owner(slot, owner, kind == 2)?;
@@ -2802,15 +3131,27 @@ impl Manager<'_> {
             errors += 1;
             logln!(2, "[WARNING] Slot {slot} has {} owners:", owners.len());
             for &(i, _) in &owners {
-                logln!(2, "    {}", self.nodes[i].info.address());
+                cluster_log_raw(
+                    2,
+                    &[
+                        b"    ".to_vec(),
+                        (self.nodes[i].info.address()).to_vec(),
+                        b"\n".to_vec(),
+                    ]
+                    .concat(),
+                );
             }
             if fix {
                 logln!(0, ">>> Fixing multiple owners for slot {slot}...");
                 let owner = most_keys(&owners).ok_or_else(|| fail("No slot owners"))?;
-                logln!(
+                cluster_log_raw(
                     0,
-                    ">>> Setting slot {slot} owner: {}",
-                    self.nodes[owner].info.address()
+                    &[
+                        format!(">>> Setting slot {slot} owner: ").into_bytes(),
+                        (self.nodes[owner].info.address()).to_vec(),
+                        b"\n".to_vec(),
+                    ]
+                    .concat(),
                 );
                 self.set_owner(slot, owner, false)?;
                 let id = self.nodes[owner].info.id.clone();
@@ -2925,8 +3266,16 @@ impl Manager<'_> {
                 let node = self.nodes[target].info.clone();
                 crate::stdio::stdout().write_all(b"Migrating ")?;
                 crate::stdio::stdout().write_all(c_string(&key))?;
-                crate::cli_print!(" to {}: ", node.address());
-                let mut cmd = words(&["MIGRATE", &node.host, &node.port.to_string()]);
+                {
+                    let _ = crate::stdio::stdout().write_all(
+                        &[b" to ".to_vec(), (node.address()).to_vec(), b": ".to_vec()].concat(),
+                    );
+                };
+                let mut cmd = vec![
+                    b"MIGRATE".to_vec(),
+                    c_string(&node.host).to_vec(),
+                    node.port.to_string().into_bytes(),
+                ];
                 cmd.push(c_string(&key).to_vec());
                 cmd.extend(words(&["0", &self.options.timeout.to_string()]));
                 self.migration_auth(&mut cmd);
@@ -2937,11 +3286,16 @@ impl Manager<'_> {
                     cmd.push(b"REPLACE".to_vec());
                 }
                 if let Reply::Error(e) = source_command(&mut source, &cmd, self.config)? {
-                    logln!(
+                    cluster_log_raw(
                         2,
-                        "Source {} replied with error:\n{}",
-                        source.info.address(),
-                        text(&e)
+                        &[
+                            b"Source ".to_vec(),
+                            (source.info.address()).to_vec(),
+                            b" replied with error:\n".to_vec(),
+                            text(&e).into_bytes(),
+                            b"\n".to_vec(),
+                        ]
+                        .concat(),
                     );
                     return Ok(false);
                 }
@@ -3002,7 +3356,15 @@ impl Manager<'_> {
                 continue;
             }
             let node = &self.nodes[i].info;
-            logln!(0, ">>> Node {} -> Saving RDB...", node.address());
+            cluster_log_raw(
+                0,
+                &[
+                    b">>> Node ".to_vec(),
+                    (node.address()).to_vec(),
+                    b" -> Saving RDB...\n".to_vec(),
+                ]
+                .concat(),
+            );
             crate::stdio::stdout().flush()?;
             let filename = dir.join(crate::modes::path(&backup_node_filename(node)));
             let mut config = self.config.clone();
@@ -3038,7 +3400,7 @@ impl Manager<'_> {
         Ok(true)
     }
 }
-fn call_reply_line(address: &str, reply: &Reply, config: &Config) -> Vec<u8> {
+fn call_reply_line(address: &[u8], reply: &Reply, config: &Config) -> Vec<u8> {
     let raw = crate::output::format_reply(
         reply,
         crate::output::OutputMode::Raw,
@@ -3048,7 +3410,7 @@ fn call_reply_line(address: &str, reply: &Reply, config: &Config) -> Vec<u8> {
     let raw = raw
         .strip_suffix(config.bulk_delimiter.as_slice())
         .unwrap_or(&raw);
-    let mut line = format!("{address}: ").into_bytes();
+    let mut line = [address, b": "].concat();
     line.extend_from_slice(c_string(raw));
     line.push(b'\n');
     line
@@ -3072,11 +3434,15 @@ fn source_command_inner(
         }
         match source.session.command(args) {
             Ok(Reply::Error(error)) => {
-                return Err(fail(format!(
-                    "Source {} replied with error:\n{}",
-                    source.info.address(),
-                    text(&error)
-                )));
+                return Err(fail(
+                    [
+                        b"Source ".to_vec(),
+                        (source.info.address()).to_vec(),
+                        b" replied with error:\n".to_vec(),
+                        text(&error).into_bytes(),
+                    ]
+                    .concat(),
+                ));
             }
             Ok(reply) => return Ok(reply),
             Err(error) if error.kind() == io::ErrorKind::InvalidData => return Err(error),
@@ -3128,14 +3494,14 @@ fn migrate_keys_command(
     replace: bool,
     keys: &[Vec<u8>],
 ) -> Vec<Vec<u8>> {
-    let mut cmd = words(&[
-        "MIGRATE",
-        &target.host,
-        &target.port.to_string(),
-        "",
-        "0",
-        &timeout.to_string(),
-    ]);
+    let mut cmd = vec![
+        b"MIGRATE".to_vec(),
+        c_string(&target.host).to_vec(),
+        target.port.to_string().into_bytes(),
+        Vec::new(),
+        b"0".to_vec(),
+        timeout.to_string().into_bytes(),
+    ];
     if replace {
         cmd.push(b"REPLACE".to_vec());
     }
@@ -3201,11 +3567,15 @@ fn node_json(node: &NodeInfo, errors: usize) -> Vec<u8> {
     let mut out = b"  {\n    \"name\": \"".to_vec();
     out.extend_from_slice(c_string(&node.id));
     out.extend_from_slice(
-        format!(
-            "\",\n    \"host\": \"{}\",\n    \"port\": {},\n    \"replicate\": ",
-            node.host, node.port
-        )
-        .as_bytes(),
+        [
+            b"\",\n    \"host\": \"".to_vec(),
+            (node.host).to_vec(),
+            b"\",\n    \"port\": ".to_vec(),
+            format!("{}", node.port).into_bytes(),
+            b",\n    \"replicate\": ".to_vec(),
+        ]
+        .concat()
+        .as_slice(),
     );
     if let Some(replica) = &node.replica {
         out.push(b'"');
@@ -3312,9 +3682,16 @@ pub fn run(options: &ClusterOptions, config: &Config) -> io::Result<u8> {
                     && let Some((source, source_port, _)) =
                         options.from.as_deref().and_then(address)
                 {
-                    logln!(
+                    cluster_log_raw(
                         0,
-                        ">>> Importing data from {source}:{source_port} to cluster {host}:{port}"
+                        &[
+                            b">>> Importing data from ".as_slice(),
+                            &source,
+                            format!(":{source_port} to cluster ").as_bytes(),
+                            &host,
+                            format!(":{port}\n").as_bytes(),
+                        ]
+                        .concat(),
                     );
                 }
                 manager.load(host, port)?;
@@ -3347,7 +3724,7 @@ pub fn run(options: &ClusterOptions, config: &Config) -> io::Result<u8> {
                 && e.kind() != io::ErrorKind::ConnectionRefused
                 && e.kind() != io::ErrorKind::AddrNotAvailable
             {
-                cluster_log(2, &format!("{}\n", error_text(&e)));
+                cluster_log_raw_line(2, &diagnostic_bytes(&e));
             }
             Ok(1)
         }
@@ -3937,6 +4314,99 @@ mod tests {
             .remove(0);
         assert_eq!(node.slots.len(), 16384);
     }
+    #[test]
+    fn byte_host_parser_and_connection_config_preserve_raw_endpoint() {
+        let (host, port, _) = address(b"h-\xff:1").unwrap();
+        assert_eq!(host.as_slice(), b"h-\xff");
+        let node = NodeInfo {
+            host,
+            port,
+            ..NodeInfo::default()
+        };
+        assert_eq!(
+            node_connection_config(&Config::default(), &node).host_bytes,
+            b"h-\xff"
+        );
+    }
+    #[test]
+    fn byte_host_connection_diagnostic_preserves_raw_bytes() {
+        let (host, port, _) = address(b"h-\xff:1").unwrap();
+        let node = NodeInfo {
+            host,
+            port,
+            ..NodeInfo::default()
+        };
+        assert_eq!(
+            node_connection_message(&node, "Name or service not known", false),
+            b"Could not connect to Redis at h-\xff:1: Name or service not known\n"
+        );
+    }
+    #[test]
+    fn byte_host_node_output_json_filename_and_migrate_preserve_bytes() {
+        let line = b"id h-\xff:1 myself,master - 0 0 1 connected 0-16383\n".to_vec();
+        let node = parse_nodes(&line).unwrap().remove(0);
+        assert!(
+            node_info_bytes(&node, 0, 0)
+                .windows(4)
+                .any(|w| w == b"h-\xff:")
+        );
+        let expected = b"\"host\": \"h-\xff\"";
+        assert!(
+            node_json(&node, 0)
+                .windows(expected.len())
+                .any(|w| w == expected)
+        );
+        assert_eq!(backup_node_filename(&node), b"redis-node-h-\xff-1-id.rdb");
+        assert_eq!(
+            migrate_keys_command(&Config::default(), &node, 1, false, &[])[1],
+            b"h-\xff"
+        );
+    }
+    #[test]
+    fn byte_host_unprinted_error_keeps_bytes_and_reply_handling() {
+        let error =
+            fail(b"Node h-\xff:1 replied with error:\nERR Please use SETSLOT only with masters.");
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+        assert!(error.get_ref().unwrap().is::<ByteDiagnostic>());
+        assert!(!error.get_ref().unwrap().is::<ReportedDiagnostic>());
+        assert_eq!(
+            diagnostic_bytes(&error),
+            b"Node h-\xff:1 replied with error:\nERR Please use SETSLOT only with masters."
+        );
+        assert!(error_contains(
+            &error,
+            b"ERR Please use SETSLOT only with masters."
+        ));
+        assert_eq!(
+            reply_error(&error),
+            b"ERR Please use SETSLOT only with masters."
+        );
+    }
+    #[test]
+    fn byte_host_address_c_boundaries_and_existing_ascii_shapes() {
+        assert_eq!(
+            address(b"[::1]:7000@17000"),
+            Some((b"::1".to_vec(), 7000, 17000))
+        );
+        assert_eq!(
+            address(b"h-\xff:7tail@9tail,hostname"),
+            Some((b"h-\xff".to_vec(), 7, 9))
+        );
+        assert_eq!(
+            host_args(&[b"h-\xff\0ignored".to_vec(), b"7tail".to_vec()]),
+            Some((b"h-\xff".to_vec(), 7, 0))
+        );
+        assert_eq!(address(b"h:7\0ignored:8"), Some((b"h".to_vec(), 7, 0)));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn byte_host_meet_resolver_accepts_numeric_inputs_without_port_wrapping() {
+        assert_eq!(
+            resolve(b"127.0.0.1", -1, &Config::default()).unwrap(),
+            b"127.0.0.1"
+        );
+        assert_eq!(resolve(b"::1", 70000, &Config::default()).unwrap(), b"::1");
+    }
     fn ordered_metadata_node(importing: bool) -> NodeInfo {
         let marker = if importing { "-<-" } else { "->-" };
         let line = format!(
@@ -4179,7 +4649,7 @@ mod tests {
         assert_eq!(log_bytes(2, "failure\n", false), b"failure\n");
         assert_eq!(
             reply_error(&fail("Node h:1 replied with error:\nERR no config file")),
-            "ERR no config file"
+            b"ERR no config file"
         );
     }
     #[test]
@@ -4193,20 +4663,20 @@ mod tests {
     #[test]
     fn cluster_info_io_failure_uses_not_configured_diagnostic() {
         assert_eq!(
-            check_cluster_info("bad.invalid:1", Err(io::ErrorKind::UnexpectedEof.into()))
+            check_cluster_info(b"bad.invalid:1", Err(io::ErrorKind::UnexpectedEof.into()))
                 .unwrap_err()
                 .to_string(),
             "[ERR] Node bad.invalid:1 is not configured as a cluster node."
         );
         assert_eq!(
-            check_cluster_info("h:1", Ok(Reply::Error(b"NOPERM denied".to_vec())))
+            check_cluster_info(b"h:1", Ok(Reply::Error(b"NOPERM denied".to_vec())))
                 .unwrap_err()
                 .to_string(),
             "[ERR] Node h:1 NOPERM denied"
         );
         assert!(
             check_cluster_info(
-                "h:1",
+                b"h:1",
                 Ok(Reply::Bulk(b"# Cluster\r\ncluster_enabled:1\r\n".to_vec()))
             )
             .is_ok()
@@ -4233,7 +4703,7 @@ mod tests {
     }
     #[test]
     fn disconnected_link_diagnostics_include_handshake_and_link_state() {
-        assert_eq!(disconnected_links(b"a h:1@11 myself,master - 0 0 0 disconnected\nb h:2@12 handshake - 0 0 0 connected\nc h:3@13 master - 0 0 0 disconnected\n"),vec!["h:2@12","h:3@13"]);
+        assert_eq!(disconnected_links(b"a h:1@11 myself,master - 0 0 0 disconnected\nb h:2@12 handshake - 0 0 0 connected\nc h:3@13 master - 0 0 0 disconnected\n"),vec![b"h:2@12".to_vec(),b"h:3@13".to_vec()]);
     }
     #[test]
     fn confirmation_reads_four_bytes_and_accepts_yes_prefix_exactly() {
@@ -4266,7 +4736,7 @@ mod tests {
     fn cluster_call_prints_binary_bytes_and_c_nul_termination() {
         assert_eq!(
             call_reply_line(
-                "h:1",
+                b"h:1",
                 &Reply::Bulk(vec![255, b'a', 0, b'b']),
                 &Config::default()
             ),
@@ -4274,7 +4744,7 @@ mod tests {
         );
         assert_eq!(
             call_reply_line(
-                "h:1",
+                b"h:1",
                 &Reply::Error(b"ERR bad".to_vec()),
                 &Config::default()
             ),
