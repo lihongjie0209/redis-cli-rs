@@ -8,7 +8,6 @@ use redis_cli_rs::session::{Session, error_text};
 use redis_cli_rs::terminal::Editor;
 use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
-use std::time::Duration;
 
 #[cfg(unix)]
 static BLOCKING_FD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
@@ -839,8 +838,13 @@ fn execute(
             }
         }
         count += 1;
-        if config.interval > 0.0 && config.interval.is_finite() {
-            std::thread::sleep(Duration::from_secs_f64(config.interval));
+        let micros = repeat_delay_micros(config.interval);
+        if micros != 0 {
+            // SAFETY: usleep accepts the source's wrapping useconds_t value;
+            // interrupted sleeps are deliberately not resumed.
+            unsafe {
+                libc::usleep(micros);
+            }
         }
     }
     if !interactive && session.subscribed {
@@ -1323,9 +1327,21 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
     Ok(0)
 }
 
+fn repeat_delay_micros(seconds: f64) -> u32 {
+    // redis-cli stores a truncated signed long before conversion to useconds_t.
+    (seconds * 1_000_000.0) as i64 as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn repeat_delay_uses_truncated_wrapping_c_microseconds() {
+        assert_eq!(repeat_delay_micros(4294.967296), 0);
+        assert_eq!(repeat_delay_micros(0.0000009), 0);
+        assert_eq!(repeat_delay_micros(0.0000019), 1);
+        assert_eq!(repeat_delay_micros(-4294.967296), 0);
+    }
     #[test]
     fn info_version_requires_source_delimiters_and_truncates_at_c_nul() {
         assert_eq!(
