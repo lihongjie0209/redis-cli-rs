@@ -41,6 +41,10 @@ pub struct Session {
     stream: Transport,
     pending: Vec<u8>,
     pub selected_db: i64,
+    pub current_resp3: bool,
+    pub subscribed: bool,
+    pub in_multi: bool,
+    pub pre_multi_db: i64,
     pub help: Option<crate::help::Help>,
 }
 
@@ -59,8 +63,33 @@ impl Session {
             stream,
             pending: Vec::new(),
             selected_db: 0,
+            current_resp3: false,
+            subscribed: false,
+            in_multi: false,
+            pre_multi_db: 0,
             help: None,
         })
+    }
+
+    #[cfg(unix)]
+    pub fn raw_fd(&self) -> std::os::fd::RawFd {
+        use std::os::fd::AsRawFd;
+        match &self.stream {
+            Transport::Tcp(stream) => stream.as_raw_fd(),
+            Transport::Unix(stream) => stream.as_raw_fd(),
+        }
+    }
+    pub fn buffered_reply(&mut self) -> io::Result<Option<Reply>> {
+        let mut cursor = io::Cursor::new(self.pending.as_slice());
+        match resp::read_reply(&mut cursor) {
+            Ok(reply) => {
+                let consumed = cursor.position() as usize;
+                self.pending.drain(..consumed);
+                Ok(Some(reply))
+            }
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     pub fn writer_clone(&self) -> io::Result<Box<dyn Write + Send>> {
@@ -284,6 +313,43 @@ mod tests {
                 ])
             ]
         );
+    }
+
+    #[test]
+    fn interrupted_partial_reply_is_retained_for_the_next_read() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let config = Config {
+            port: listener.local_addr().unwrap().port(),
+            ..Config::default()
+        };
+        let (sent_tx, sent_rx) = std::sync::mpsc::channel();
+        let (resume_tx, resume_rx) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.write_all(b"$5\r\nhe").unwrap();
+            sent_tx.send(()).unwrap();
+            resume_rx
+                .recv_timeout(std::time::Duration::from_secs(3))
+                .unwrap();
+            stream.write_all(b"llo\r\n").unwrap();
+        });
+        let mut session = Session::connect(&config).unwrap();
+        sent_rx
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .unwrap();
+        session
+            .set_read_timeout(Some(std::time::Duration::from_millis(20)))
+            .unwrap();
+        assert!(matches!(
+            session.read().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ));
+        resume_tx.send(()).unwrap();
+        session
+            .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+            .unwrap();
+        assert_eq!(session.read().unwrap(), Reply::Bulk(b"hello".to_vec()));
+        worker.join().unwrap();
     }
 
     #[test]

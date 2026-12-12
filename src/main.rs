@@ -10,6 +10,26 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::process::ExitCode;
 use std::time::Duration;
 
+#[cfg(unix)]
+static BLOCKING_FD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+#[cfg(unix)]
+static CANCEL_BLOCKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(unix)]
+extern "C" fn interactive_interrupt(_: libc::c_int) {
+    use std::sync::atomic::Ordering;
+    let fd = BLOCKING_FD.load(Ordering::Relaxed);
+    // SAFETY: the descriptor is only published while Session owns it. shutdown
+    // wakes a blocking read without releasing Rust's ownership of the descriptor.
+    unsafe {
+        if fd >= 0 {
+            CANCEL_BLOCKING.store(true, Ordering::Relaxed);
+            libc::shutdown(fd, libc::SHUT_RDWR);
+        } else {
+            libc::_exit(1);
+        }
+    }
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(code) => ExitCode::from(code),
@@ -94,7 +114,17 @@ fn run() -> io::Result<u8> {
         }
         let help = load_help(session.as_mut());
         if let Some(input) = &config.test_hint {
-            io::stdout().write_all(help.hint(input).as_deref().unwrap_or(b"(null)"))?;
+            let Some(hint) = help.hint(input) else {
+                #[cfg(unix)]
+                // SAFETY: the reference's puts(NULL) is reproduced as an explicit
+                // process signal, without dereferencing an invalid Rust pointer.
+                unsafe {
+                    libc::signal(libc::SIGSEGV, libc::SIG_DFL);
+                    libc::raise(libc::SIGSEGV);
+                }
+                return Ok(139);
+            };
+            io::stdout().write_all(&hint)?;
             println!();
             return Ok(0);
         }
@@ -229,13 +259,15 @@ fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<()> {
     if select_database(session, config)? {
         return Ok(());
     }
-    if config.resp3
-        && !config.resp2
-        && let Reply::Error(error) = session.command(&[b"HELLO".to_vec(), b"3".to_vec()])?
-    {
-        io::stderr().write_all(b"HELLO 3 failed: ")?;
-        io::stderr().write_all(&error)?;
-        io::stderr().write_all(b"\n")?;
+    if config.resp3 && !config.resp2 {
+        let reply = session.command(&[b"HELLO".to_vec(), b"3".to_vec()])?;
+        if let Reply::Error(error) = reply {
+            io::stderr().write_all(b"HELLO 3 failed: ")?;
+            io::stderr().write_all(&error)?;
+            io::stderr().write_all(b"\n")?;
+        } else {
+            session.current_resp3 = true;
+        }
     }
     if let Some(name) = &config.client_name
         && let Reply::Error(error) = session.command(&[
@@ -471,6 +503,12 @@ fn execute(
     while config.repeat < 0 || count < config.repeat {
         session.send(command)?;
         let mut redirects = 0;
+        let mut confirmations = if is_subscription_command(name) {
+            command.len().saturating_sub(1).max(1)
+        } else {
+            0
+        };
+        let mut emitted = false;
         let reply = loop {
             let reply = match session.read() {
                 Ok(reply) => reply,
@@ -504,8 +542,22 @@ fn execute(
                 redirects += 1;
                 continue;
             }
-            if matches!(reply, Reply::Push(_)) && !is_subscribe(name) {
-                if config.show_pushes.unwrap_or_else(|| {
+            if (session.subscribed || confirmations > 0) && is_pubsub_reply(&reply) {
+                update_subscriptions(session, &reply);
+                emit(&reply, config, command)?;
+                if pubsub_kind(&reply).is_some_and(|kind| equal(kind, name)) && confirmations > 0 {
+                    confirmations -= 1;
+                    if confirmations == 0 {
+                        emitted = true;
+                        break reply;
+                    }
+                }
+                continue;
+            }
+            if matches!(reply, Reply::Push(_)) {
+                if session.subscribed {
+                    emit(&reply, config, command)?;
+                } else if config.show_pushes.unwrap_or_else(|| {
                     io::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some()
                 }) {
                     let bytes = format_push_reply(
@@ -530,7 +582,16 @@ fn execute(
             io::stderr().write_all(b"\n")?;
             return Ok(1);
         }
-        emit(&reply, config, command)?;
+        if !emitted {
+            emit(&reply, config, command)?;
+        }
+        if equal(name, b"HELLO") {
+            match &reply {
+                Reply::Map(_) => session.current_resp3 = true,
+                Reply::Array(_) => session.current_resp3 = false,
+                _ => {}
+            }
+        }
         if equal(name, b"AUTH") && (command.len() == 2 || command.len() == 3) {
             select_database(session, config)?;
         }
@@ -545,8 +606,27 @@ fn execute(
             if equal(name, b"RESET") {
                 config.db = 0;
                 session.selected_db = 0;
+                session.subscribed = false;
+                session.current_resp3 = false;
+                session.in_multi = false;
             }
-            if equal(name, b"MONITOR") || is_subscribe(name) {
+            if equal(name, b"MULTI") && command.len() == 1 {
+                session.in_multi = true;
+                session.pre_multi_db = session.selected_db;
+            }
+            if equal(name, b"DISCARD") && session.in_multi {
+                session.in_multi = false;
+                session.selected_db = session.pre_multi_db;
+                config.db = session.pre_multi_db;
+            }
+            if equal(name, b"EXEC") && session.in_multi {
+                session.in_multi = false;
+                if matches!(reply, Reply::Nil) {
+                    session.selected_db = session.pre_multi_db;
+                    config.db = session.pre_multi_db;
+                }
+            }
+            if equal(name, b"MONITOR") {
                 loop {
                     emit(&session.read()?, config, command)?;
                 }
@@ -557,13 +637,134 @@ fn execute(
             std::thread::sleep(Duration::from_secs_f64(config.interval));
         }
     }
+    if !interactive && session.subscribed {
+        loop {
+            let reply = session.read()?;
+            emit(&reply, config, command)?;
+            update_subscriptions(session, &reply);
+        }
+    }
     Ok(0)
 }
 
-fn is_subscribe(name: &[u8]) -> bool {
-    [b"SUBSCRIBE".as_slice(), b"PSUBSCRIBE", b"SSUBSCRIBE"]
-        .iter()
-        .any(|v| equal(name, v))
+fn is_subscription_command(name: &[u8]) -> bool {
+    [
+        b"SUBSCRIBE".as_slice(),
+        b"PSUBSCRIBE",
+        b"SSUBSCRIBE",
+        b"UNSUBSCRIBE",
+        b"PUNSUBSCRIBE",
+        b"SUNSUBSCRIBE",
+    ]
+    .iter()
+    .any(|verb| equal(name, verb))
+}
+fn pubsub_kind(reply: &Reply) -> Option<&[u8]> {
+    match reply {
+        Reply::Array(entries) | Reply::Push(entries) if entries.len() >= 3 => match &entries[0] {
+            Reply::Bulk(kind) => Some(kind),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+fn is_pubsub_reply(reply: &Reply) -> bool {
+    pubsub_kind(reply)
+        .is_some_and(|kind| kind.ends_with(b"message") || kind.ends_with(b"subscribe"))
+}
+fn update_subscriptions(session: &mut Session, reply: &Reply) {
+    if pubsub_kind(reply).is_some_and(|kind| kind.ends_with(b"subscribe"))
+        && let Reply::Array(entries) | Reply::Push(entries) = reply
+        && let Some(Reply::Integer(count)) = entries.get(2)
+    {
+        session.subscribed = *count != 0;
+    }
+}
+
+#[cfg(unix)]
+struct MessageInputMode(Option<libc::termios>);
+#[cfg(unix)]
+impl MessageInputMode {
+    fn new() -> Self {
+        let mut original = std::mem::MaybeUninit::<libc::termios>::uninit();
+        // SAFETY: tcgetattr initializes original on success; stdin may be a pipe.
+        unsafe {
+            if libc::tcgetattr(0, original.as_mut_ptr()) != 0 {
+                return Self(None);
+            }
+            let original = original.assume_init();
+            let mut raw = original;
+            raw.c_lflag &= !(libc::ICANON | libc::ECHO);
+            raw.c_cc[libc::VMIN] = 1;
+            raw.c_cc[libc::VTIME] = 0;
+            if libc::tcsetattr(0, libc::TCSANOW, &raw) == 0 {
+                Self(Some(original))
+            } else {
+                Self(None)
+            }
+        }
+    }
+}
+#[cfg(unix)]
+impl Drop for MessageInputMode {
+    fn drop(&mut self) {
+        if let Some(original) = &self.0 {
+            // SAFETY: original was obtained successfully from stdin before entering this scope.
+            unsafe {
+                libc::tcsetattr(0, libc::TCSANOW, original);
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn wait_subscribed(session: &mut Session, config: &Config) -> io::Result<()> {
+    let _mode = MessageInputMode::new();
+    let show = !matches!(mode(config), OutputMode::Raw)
+        && (io::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some());
+    while session.subscribed {
+        while let Some(reply) = session.buffered_reply()? {
+            emit(&reply, config, &[])?;
+            update_subscriptions(session, &reply);
+        }
+        if show {
+            print!("Reading messages... (press Ctrl-C to quit or any key to type command)\r");
+            io::stdout().flush()?;
+        }
+        let mut events = [
+            libc::pollfd {
+                fd: session.raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: 0,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        // SAFETY: events is an initialized two-element pollfd array.
+        let result = unsafe { libc::poll(events.as_mut_ptr(), 2, 5000) };
+        if show {
+            print!("\x1b[K");
+            io::stdout().flush()?;
+        }
+        if result < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error);
+        }
+        if events[0].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
+            let reply = session.read()?;
+            emit(&reply, config, &[])?;
+            update_subscriptions(session, &reply);
+        } else if events[1].revents & (libc::POLLIN | libc::POLLHUP) != 0 {
+            return Ok(());
+        }
+    }
+    Ok(())
 }
 
 fn redirect(error: &[u8], previous_host: &str) -> Option<(String, String, u16, bool)> {
@@ -589,10 +790,10 @@ fn dotfile(env: &str, name: &str) -> Option<std::path::PathBuf> {
     }
     std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(name))
 }
-fn prompt_text(config: &Config, connected: bool) -> Vec<u8> {
-    if !connected {
+fn prompt_text(config: &Config, session: Option<&Session>) -> Vec<u8> {
+    let Some(session) = session else {
         return b"not connected> ".to_vec();
-    }
+    };
     let mut prompt = if let Some(socket) = &config.socket_bytes {
         [b"redis ".as_slice(), socket].concat()
     } else {
@@ -602,8 +803,14 @@ fn prompt_text(config: &Config, connected: bool) -> Vec<u8> {
         ]
         .concat()
     };
-    if config.db != 0 {
-        prompt.extend_from_slice(format!("[{}]", config.db).as_bytes());
+    if session.selected_db != 0 {
+        prompt.extend_from_slice(format!("[{}]", session.selected_db).as_bytes());
+    }
+    if session.in_multi {
+        prompt.extend_from_slice(b"(TX)");
+    }
+    if session.subscribed {
+        prompt.extend_from_slice(b"(subscribed mode)");
     }
     prompt.extend_from_slice(b"> ");
     prompt
@@ -694,7 +901,24 @@ fn sensitive_command(command: &[Vec<u8>]) -> bool {
     false
 }
 
+fn reconnect_config(config: &Config, negotiated_resp3: bool) -> Config {
+    let mut reconnect = config.clone();
+    if negotiated_resp3 && !config.resp3 {
+        reconnect.resp3 = true;
+    }
+    reconnect
+}
+
 fn repl(mut config: Config) -> io::Result<u8> {
+    #[cfg(unix)]
+    // SAFETY: handler uses atomics and socket shutdown/_exit only.
+    unsafe {
+        libc::signal(
+            libc::SIGINT,
+            interactive_interrupt as *const () as libc::sighandler_t,
+        );
+        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+    }
     let mut session = connect(&config, false)?;
     if let Some(session) = &mut session {
         initialize(session, &config)?;
@@ -705,6 +929,7 @@ fn repl(mut config: Config) -> io::Result<u8> {
     } else {
         Help::default()
     };
+    let mut negotiated_resp3 = false;
     let mut editor = Editor::new();
     let mut hints_enabled = true;
     if history {
@@ -723,11 +948,18 @@ fn repl(mut config: Config) -> io::Result<u8> {
         }
     }
     loop {
-        let prompt = prompt_text(&config, session.is_some());
+        let prompt = prompt_text(&config, session.as_ref());
         let line = match editor.read_line(&prompt, &mut |line| help.complete(line), &mut |line| {
             if hints_enabled { help.hint(line) } else { None }
         }) {
             Ok(Some(line)) => line,
+            Ok(None) if session.as_ref().is_some_and(|active| active.subscribed) => {
+                session = connect(&config, false)?;
+                if let Some(active) = &mut session {
+                    let _ = initialize(active, &config);
+                }
+                continue;
+            }
             Ok(None) => break,
             Err(error) if error.raw_os_error() == Some(libc::EAGAIN) => break,
             Err(_) => break,
@@ -810,15 +1042,42 @@ fn repl(mut config: Config) -> io::Result<u8> {
         }
         if session.is_none() {
             session = connect(&config, false)?;
-            if let Some(session) = &mut session {
-                initialize(session, &config)?;
+            if let Some(active) = &mut session {
+                let reconnect = reconnect_config(&config, negotiated_resp3);
+                let _ = initialize(active, &reconnect);
             }
         }
-        if let Some(active) = &mut session
-            && let Err(error) = execute(active, &mut config, &command, true)
-        {
-            eprintln!("Error: {}", error_text(&error));
-            session = None;
+        if let Some(active) = &mut session {
+            #[cfg(unix)]
+            if active.subscribed
+                || is_subscription_command(&command[0])
+                || equal(&command[0], b"MONITOR")
+            {
+                BLOCKING_FD.store(active.raw_fd(), std::sync::atomic::Ordering::Relaxed);
+            }
+            let result = execute(active, &mut config, &command, true).and_then(|_| {
+                #[cfg(unix)]
+                if active.subscribed {
+                    wait_subscribed(active, &config)?;
+                }
+                Ok(0)
+            });
+            negotiated_resp3 = active.current_resp3;
+            #[cfg(unix)]
+            {
+                BLOCKING_FD.store(-1, std::sync::atomic::Ordering::Relaxed);
+                if CANCEL_BLOCKING.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                    session = connect(&config, false)?;
+                    if let Some(active) = &mut session {
+                        let _ = initialize(active, &config);
+                    }
+                    continue;
+                }
+            }
+            if let Err(error) = result {
+                eprintln!("Error: {}", error_text(&error));
+                session = None;
+            }
         }
     }
     Ok(0)
@@ -827,6 +1086,27 @@ fn repl(mut config: Config) -> io::Result<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn negotiated_upgrade_is_restored_without_latching_a_later_downgrade() {
+        let config = Config::default();
+        assert!(reconnect_config(&config, true).resp3);
+        assert!(!reconnect_config(&config, false).resp3);
+        let configured = Config {
+            resp3: true,
+            ..Config::default()
+        };
+        assert!(reconnect_config(&configured, false).resp3);
+    }
+    #[test]
+    fn preference_commands_are_local_and_match_unknown_diagnostics() {
+        let mut hints = true;
+        assert!(preference(&[b":set".to_vec(), b"nohints".to_vec()], &mut hints, true).is_empty());
+        assert!(!hints);
+        assert_eq!(
+            preference(&[b":set".to_vec(), b"invalid".to_vec()], &mut hints, false),
+            b".redisclirc: unknown redis-cli preference 'invalid'\n"
+        );
+    }
     #[test]
     fn bare_help_and_question_mark_are_local_commands() {
         assert_eq!(
