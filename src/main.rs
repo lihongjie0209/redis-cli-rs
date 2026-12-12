@@ -41,6 +41,11 @@ fn report_cli_error(error: &io::Error) {
     }
 }
 
+fn write_exit_error(error: &[u8], output: &mut impl Write) -> io::Result<()> {
+    output.write_all(c_string(error))?;
+    output.write_all(b"\n")
+}
+
 fn finish_standalone_tool(result: io::Result<u8>) -> ! {
     let status = match result {
         Ok(status) => status,
@@ -769,6 +774,11 @@ fn execute(
             let reply = match session.read() {
                 Ok(reply) => reply,
                 Err(_) if equal(name, b"SHUTDOWN") => return Ok(0),
+                Err(error) if !interactive => {
+                    report_cli_error(&error);
+                    // cliReadReply exits before freeing its context.
+                    std::process::exit(1);
+                }
                 Err(error) => return Err(error),
             };
             if let Reply::Error(error) = &reply
@@ -839,9 +849,8 @@ fn execute(
             && !interactive
             && let Reply::Error(error) = &reply
         {
-            redis_cli_rs::stdio::stderr().write_all(error)?;
-            redis_cli_rs::stdio::stderr().write_all(b"\n")?;
-            return Ok(1);
+            write_exit_error(error, &mut redis_cli_rs::stdio::stderr())?;
+            std::process::exit(1);
         }
         if !emitted {
             if session.debugger.active && matches!(mode(config), OutputMode::Raw) {
@@ -1458,6 +1467,12 @@ fn repeat_delay_micros(seconds: f64) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exit_error_diagnostic_uses_c_string_bytes() {
+        let mut output = Vec::new();
+        write_exit_error(b"ERR \xff\0hidden", &mut output).unwrap();
+        assert_eq!(output, b"ERR \xff\n");
+    }
     #[test]
     fn repeat_delay_uses_truncated_wrapping_c_microseconds() {
         assert_eq!(repeat_delay_micros(4294.967296), 0);

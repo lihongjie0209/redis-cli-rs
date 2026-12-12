@@ -29,12 +29,40 @@ impl Read for Transport {
             Self::Closed => Err(io::ErrorKind::NotConnected.into()),
             Self::Tcp(s) => s.read(buf),
             #[cfg(feature = "tls")]
-            Self::Tls(stream) => stream.read(buf),
+            Self::Tls(stream) => {
+                use foreign_types::ForeignTypeRef;
+                if buf.is_empty() {
+                    return Ok(0);
+                }
+                // hiredis uses SSL_read, classifying a zero return as EOF
+                // before consulting SSL_get_error. SSL_read_ex hides that
+                // distinction behind an OpenSSL protocol error on abrupt EOF.
+                // SAFETY: this session exclusively owns the live SSL object;
+                // buf is writable for the clamped positive length.
+                let count = unsafe {
+                    openssl_sys::SSL_read(
+                        stream.ssl().as_ptr(),
+                        buf.as_mut_ptr().cast(),
+                        buf.len().min(libc::c_int::MAX as usize) as libc::c_int,
+                    )
+                };
+                let errno = io::Error::last_os_error().raw_os_error().unwrap_or(0);
+                tls_read_result(count, errno)
+            }
             #[cfg(unix)]
             Self::Unix(s) => s.read(buf),
         }
     }
 }
+#[cfg(feature = "tls")]
+fn tls_read_result(count: libc::c_int, errno: libc::c_int) -> io::Result<usize> {
+    match count {
+        1.. => Ok(count as usize),
+        0 => Err(io::ErrorKind::UnexpectedEof.into()),
+        _ => Err(io::Error::from_raw_os_error(errno)),
+    }
+}
+
 impl Write for Transport {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         match self {
@@ -691,6 +719,20 @@ mod tests {
     use std::thread;
 
     #[cfg(unix)]
+    #[cfg(feature = "tls")]
+    #[test]
+    fn tls_zero_read_is_eof_even_after_an_openssl_protocol_error() {
+        assert_eq!(
+            tls_read_result(0, 0).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            tls_read_result(-1, libc::EINTR).unwrap_err().kind(),
+            io::ErrorKind::Interrupted
+        );
+        assert_eq!(tls_read_result(3, 0).unwrap(), 3);
+    }
+
     #[test]
     fn native_service_and_sockaddr_preserve_hiredis_port_semantics() {
         assert_eq!(&tcp_service(200017), b"20001\0");
