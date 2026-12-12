@@ -16,3 +16,5 @@ pub mod runtime_signals;
 pub mod session;
 pub mod terminal;
 pub mod tls;
+
+pub(crate) mod upstream_assert;
