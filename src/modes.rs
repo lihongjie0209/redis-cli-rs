@@ -6,7 +6,9 @@ use crate::resp::Reply;
 use crate::session::{Session, error_text};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(unix))]
+use std::time::Instant;
 
 pub fn path(bytes: &[u8]) -> PathBuf {
     #[cfg(unix)]
@@ -125,142 +127,202 @@ fn scan_page(reply: Reply) -> Result<(u64, Vec<Vec<u8>>), Vec<u8>> {
 }
 
 #[cfg(unix)]
-pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
-    enum Input {
-        Chunk(Vec<u8>),
-        End,
-        Error(String),
+trait PipeIo {
+    fn wait(&mut self, writable: bool) -> i32;
+    fn read_buffer(&mut self) -> io::Result<()>;
+    fn reply(&mut self) -> io::Result<Option<Reply>>;
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize>;
+    fn last_error(&self) -> Option<io::Error>;
+    fn stdin(&mut self, bytes: &mut [u8]) -> io::Result<usize>;
+    fn seconds(&mut self) -> i64;
+    fn magic(&mut self) -> [u8; 20];
+}
+
+#[cfg(unix)]
+fn pipe_ready(result: i32, events: i16) -> i32 {
+    if result != 1 {
+        return result;
     }
-    let (sender, receiver) = std::sync::mpsc::sync_channel(8);
-    std::thread::spawn(move || {
-        loop {
-            let mut chunk = vec![0; 16384];
-            let input = match crate::input::read_stdin_chunk(&mut chunk) {
-                Ok(0) => Input::End,
-                Ok(size) => {
-                    chunk.truncate(size);
-                    Input::Chunk(chunk)
-                }
-                Err(error) => Input::Error(error_text(&error)),
-            };
-            let stop = matches!(input, Input::End | Input::Error(_));
-            if sender.send(input).is_err() || stop {
-                break;
-            }
-        }
-    });
-    let mut magic = vec![0; 20];
-    // SAFETY: C RNG has no pointer arguments; same marker generation as the reference.
-    unsafe {
-        libc::srand(libc::time(std::ptr::null_mut()) as u32);
-        for byte in &mut magic {
-            *byte = libc::rand() as u8;
-        }
+    let mut mask = 0;
+    if events & libc::POLLIN != 0 {
+        mask |= 1;
     }
-    let mut output = Vec::new();
-    let mut position = 0;
-    let mut eof = false;
-    let mut marker_sent = false;
-    let mut errors = 0u64;
-    let mut replies = 0u64;
-    let mut last_read = Instant::now();
-    session.set_nonblocking(true)?;
-    'transfer: loop {
-        if position == output.len() && !eof {
-            match receiver.try_recv() {
-                Ok(Input::Chunk(chunk)) => {
-                    output = chunk;
-                    position = 0;
-                }
-                Ok(Input::End) => eof = true,
-                Ok(Input::Error(message)) => {
-                    crate::cli_eprintln!("Error reading from stdin: {message}");
-                    return Ok(1);
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => eof = true,
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-            }
-        }
-        if eof && position == output.len() && !marker_sent {
-            output = b"\r\n".to_vec();
-            crate::resp::write_command(&mut output, &[b"ECHO".to_vec(), magic.clone()])?;
-            position = 0;
-            marker_sent = true;
-            crate::cli_println!("All data transferred. Waiting for the last reply...");
-            crate::stdio::stdout().flush()?;
-        }
-        // SSL may already hold decrypted bytes, so drain before waiting on the fd.
-        loop {
-            match session.read() {
-                Ok(Reply::Bulk(value)) if marker_sent && value == magic => {
-                    crate::cli_println!("Last reply received from server.");
-                    break 'transfer;
-                }
-                Ok(reply) => {
-                    last_read = Instant::now();
-                    replies += 1;
-                    if let Reply::Error(error) = reply {
-                        crate::stdio::stderr().write_all(c_string(&error))?;
-                        crate::cli_eprintln!();
-                        errors += 1;
-                    }
-                }
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        io::ErrorKind::WouldBlock
-                            | io::ErrorKind::TimedOut
-                            | io::ErrorKind::Interrupted
-                    ) =>
-                {
-                    break;
-                }
-                Err(_) => {
-                    crate::cli_eprintln!("Error reading replies from server");
-                    return Ok(1);
-                }
-            }
-        }
-        let write = position < output.len();
-        let mut events = libc::pollfd {
-            fd: session.raw_fd(),
-            events: libc::POLLIN | if write { libc::POLLOUT } else { 0 },
+    // aeWait maps socket error/hangup to WRITABLE, never implicitly READABLE.
+    if events & (libc::POLLOUT | libc::POLLERR | libc::POLLHUP) != 0 {
+        mask |= 2;
+    }
+    mask
+}
+
+#[cfg(unix)]
+struct LivePipe<'a>(&'a mut Session);
+#[cfg(unix)]
+impl PipeIo for LivePipe<'_> {
+    fn wait(&mut self, writable: bool) -> i32 {
+        let mut event = libc::pollfd {
+            fd: self.0.raw_fd(),
+            events: libc::POLLIN | if writable { libc::POLLOUT } else { 0 },
             revents: 0,
         };
-        // SAFETY: events is one initialized pollfd. Short wakeups also service the bounded stdin channel.
-        let result = unsafe { libc::poll(&mut events, 1, if write || eof { 1000 } else { 1 }) };
-        if result < 0 {
-            if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(io::Error::last_os_error());
+        // SAFETY: event is initialized and the session owns this descriptor.
+        let result = unsafe { libc::poll(&mut event, 1, 1000) };
+        pipe_ready(result, event.revents)
+    }
+    fn read_buffer(&mut self) -> io::Result<()> {
+        self.0.read_buffer_once()
+    }
+    fn reply(&mut self) -> io::Result<Option<Reply>> {
+        self.0.buffered_command_reply()
+    }
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write_some(bytes)
+    }
+    fn last_error(&self) -> Option<io::Error> {
+        self.0.last_error()
+    }
+    fn stdin(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        crate::input::read_stdin_chunk(bytes)
+    }
+    fn seconds(&mut self) -> i64 {
+        // SAFETY: NULL requests no additional time_t output storage.
+        unsafe { libc::time(std::ptr::null_mut()) as i64 }
+    }
+    fn magic(&mut self) -> [u8; 20] {
+        let mut bytes = [0; 20];
+        for byte in &mut bytes {
+            // SAFETY: process-local C RNG, matching the source EOF sentinel.
+            *byte = unsafe { libc::rand() as u8 };
         }
-        if write && events.revents & libc::POLLOUT != 0 {
-            match session.write_some(&output[position..]) {
-                Ok(0) => {}
-                Ok(size) => position += size,
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                    ) => {}
-                Err(error) => {
-                    crate::cli_eprintln!("Error writing to the server: {}", error_text(&error));
+        bytes
+    }
+}
+
+#[cfg(unix)]
+pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
+    // Source records the timeout epoch, seeds rand, then makes the socket nonblocking.
+    // SAFETY: NULL requests no output storage; srand has no pointer arguments.
+    let last_read = unsafe { libc::time(std::ptr::null_mut()) as i64 };
+    // SAFETY: same process-local seed and timing as pipeMode.
+    unsafe { libc::srand(libc::time(std::ptr::null_mut()) as u32) };
+    if let Err(error) = session.set_nonblocking(true) {
+        crate::cli_eprintln!(
+            "Can't set the socket in non blocking mode: {}",
+            error_text(&error)
+        );
+        return Ok(1);
+    }
+    pipe_loop(
+        &mut LivePipe(session),
+        i64::from(config.pipe_timeout),
+        last_read,
+        &mut crate::stdio::stdout(),
+        &mut crate::stdio::stderr(),
+    )
+}
+
+#[cfg(unix)]
+fn pipe_loop(
+    io: &mut impl PipeIo,
+    timeout: i64,
+    mut last_read: i64,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> io::Result<u8> {
+    let (mut errors, mut replies) = (0i64, 0i64);
+    let mut buffer = [0u8; 16384];
+    let (mut length, mut position) = (0usize, 0usize);
+    let (mut eof, mut done) = (false, false);
+    let mut magic = [0u8; 20];
+    while !done {
+        let mask = io.wait(!eof || length != 0);
+        if mask & 1 != 0 {
+            let mut read_error = false;
+            loop {
+                if !read_error && io.read_buffer().is_err() {
+                    read_error = true;
+                }
+                let reply = match io.reply() {
+                    Ok(Some(reply)) => reply,
+                    Ok(None) => break,
+                    Err(_) => {
+                        err.write_all(b"Error reading replies from server\n")?;
+                        return Ok(1);
+                    }
+                };
+                last_read = io.seconds();
+                if let Reply::Error(error) = &reply {
+                    err.write_all(c_string(error))?;
+                    err.write_all(b"\n")?;
+                    errors = errors.wrapping_add(1);
+                } else if eof && matches!(&reply,Reply::Bulk(bytes) if bytes.as_slice()==magic) {
+                    out.write_all(b"Last reply received from server.\n")?;
+                    done = true;
+                    replies = replies.wrapping_sub(1);
+                }
+                replies = replies.wrapping_add(1);
+            }
+            // A transport EOF is deliberately silent after draining complete replies.
+            if read_error {
+                return Ok(1);
+            }
+        }
+        if mask & 2 != 0 {
+            let mut written = 0usize;
+            loop {
+                if length != 0 {
+                    // cliWriteConn forces EAGAIN for a nonblocking write failure;
+                    // Session retains the original sticky error for the later branch.
+                    let count = io.write(&buffer[position..position + length]).unwrap_or(0);
+                    length -= count;
+                    position += count;
+                    written += count;
+                    if length != 0 {
+                        break;
+                    }
+                }
+                if let Some(error) = io.last_error() {
+                    writeln!(err, "Server I/O Error: {}", error_text(&error))?;
                     return Ok(1);
+                }
+                if length == 0 && !eof {
+                    match io.stdin(&mut buffer) {
+                        Ok(0) => {
+                            eof = true;
+                            magic = io.magic();
+                            let mut echo = b"\r\n".to_vec();
+                            crate::resp::write_command(
+                                &mut echo,
+                                &[b"ECHO".to_vec(), magic.to_vec()],
+                            )?;
+                            buffer[..echo.len()].copy_from_slice(&echo);
+                            length = echo.len();
+                            position = 0;
+                            out.write_all(
+                                b"All data transferred. Waiting for the last reply...\n",
+                            )?;
+                        }
+                        Ok(count) => {
+                            length = count;
+                            position = 0;
+                        }
+                        Err(error) => {
+                            writeln!(err, "Error reading from stdin: {}", error_text(&error))?;
+                            return Ok(1);
+                        }
+                    }
+                }
+                if (length == 0 && eof) || written > 128 * 1024 {
+                    break;
                 }
             }
         }
-        if eof
-            && config.pipe_timeout > 0
-            && last_read.elapsed().as_secs() > config.pipe_timeout as u64
-        {
-            crate::cli_eprintln!("No replies for {} seconds: exiting.", config.pipe_timeout);
-            errors += 1;
+        if eof && timeout > 0 && io.seconds() - last_read > timeout {
+            writeln!(err, "No replies for {timeout} seconds: exiting.")?;
+            errors = errors.wrapping_add(1);
             break;
         }
     }
-    session.set_nonblocking(false)?;
-    crate::cli_println!("errors: {errors}, replies: {replies}");
+    writeln!(out, "errors: {errors}, replies: {replies}")?;
     Ok(u8::from(errors != 0))
 }
 
@@ -784,5 +846,137 @@ mod tests {
             scan_page(Reply::Error(b"NOPERM denied".to_vec())).unwrap_err(),
             b"SCAN error: NOPERM denied\n"
         );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod pipe_source_tests {
+    use super::*;
+    use std::collections::VecDeque;
+    struct Fake {
+        ready: VecDeque<i32>,
+        replies: VecDeque<io::Result<Option<Reply>>>,
+        input: VecDeque<Vec<u8>>,
+        events: Vec<&'static str>,
+        writes: Vec<Vec<u8>>,
+        seconds: i64,
+    }
+    impl PipeIo for Fake {
+        fn wait(&mut self, writable: bool) -> i32 {
+            assert!(writable || self.input.is_empty());
+            self.events.push("wait");
+            self.ready.pop_front().expect("unexpected poll")
+        }
+        fn read_buffer(&mut self) -> io::Result<()> {
+            self.events.push("read");
+            Err(io::ErrorKind::UnexpectedEof.into())
+        }
+        fn reply(&mut self) -> io::Result<Option<Reply>> {
+            self.events.push("reply");
+            self.replies.pop_front().unwrap_or(Ok(None))
+        }
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.events.push("write");
+            self.writes.push(bytes.to_vec());
+            Ok(bytes.len())
+        }
+        fn last_error(&self) -> Option<io::Error> {
+            None
+        }
+        fn stdin(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+            self.events.push("stdin");
+            let data = self.input.pop_front().unwrap_or_default();
+            bytes[..data.len()].copy_from_slice(&data);
+            Ok(data.len())
+        }
+        fn seconds(&mut self) -> i64 {
+            self.seconds += 1;
+            self.seconds
+        }
+        fn magic(&mut self) -> [u8; 20] {
+            [42; 20]
+        }
+    }
+    fn fake(ready: &[i32]) -> Fake {
+        Fake {
+            ready: ready.iter().copied().collect(),
+            replies: VecDeque::new(),
+            input: VecDeque::new(),
+            events: Vec::new(),
+            writes: Vec::new(),
+            seconds: 0,
+        }
+    }
+    #[test]
+    fn source_poll_error_and_hangup_are_writable_only() {
+        assert_eq!(pipe_ready(1, libc::POLLERR | libc::POLLHUP), 2);
+        assert_eq!(pipe_ready(1, libc::POLLIN | libc::POLLHUP), 3);
+        assert_eq!(pipe_ready(0, libc::POLLIN), 0);
+        assert_eq!(pipe_ready(-1, 0), -1);
+    }
+    #[test]
+    fn source_readable_first_drains_buffered_replies_after_transport_failure_silently() {
+        let mut io = fake(&[3]);
+        io.replies = VecDeque::from([
+            Ok(Some(Reply::Error(b"ERR \xff\0hidden".to_vec()))),
+            Ok(Some(Reply::Simple(b"OK".to_vec()))),
+            Ok(None),
+        ]);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(pipe_loop(&mut io, 0, 0, &mut out, &mut err).unwrap(), 1);
+        assert_eq!(io.events, ["wait", "read", "reply", "reply", "reply"]);
+        assert!(io.writes.is_empty());
+        assert!(out.is_empty());
+        assert_eq!(err, b"ERR \xff\n");
+    }
+    #[test]
+    fn source_parser_failure_has_diagnostic_unlike_transport_eof() {
+        let mut io = fake(&[1]);
+        io.replies.push_back(Err(io::ErrorKind::InvalidData.into()));
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(pipe_loop(&mut io, 0, 0, &mut out, &mut err).unwrap(), 1);
+        assert_eq!(err, b"Error reading replies from server\n");
+        assert!(out.is_empty());
+    }
+    #[test]
+    fn source_writable_loop_blocks_on_stdin_and_sends_echo_before_next_poll() {
+        let mut io = fake(&[2, 1]);
+        io.input = VecDeque::from([b"first".to_vec(), b"second".to_vec(), Vec::new()]);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(pipe_loop(&mut io, 0, 0, &mut out, &mut err).unwrap(), 1);
+        assert_eq!(
+            &io.events[..8],
+            [
+                "wait", "stdin", "write", "stdin", "write", "stdin", "write", "wait"
+            ]
+        );
+        assert_eq!(&io.writes[..2], [b"first".to_vec(), b"second".to_vec()]);
+        assert_eq!(
+            io.writes[2],
+            [
+                b"\r\n*2\r\n$4\r\nECHO\r\n$20\r\n".as_slice(),
+                &[42; 20],
+                b"\r\n"
+            ]
+            .concat()
+        );
+        assert_eq!(
+            out,
+            b"All data transferred. Waiting for the last reply...\n"
+        );
+        assert!(err.is_empty());
+    }
+    #[test]
+    fn source_budget_is_strict_greater_and_wallclock_timeout_is_strict() {
+        let mut io = fake(&[2, 1]);
+        io.input = VecDeque::from(vec![vec![b'x'; 16384]; 12]);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(pipe_loop(&mut io, 0, 0, &mut out, &mut err).unwrap(), 1);
+        assert_eq!(io.writes.len(), 9);
+        assert_eq!(io.events.iter().filter(|v| **v == "stdin").count(), 10);
+        let mut io = fake(&[2, 0, 0]);
+        assert_eq!(pipe_loop(&mut io, 2, 0, &mut out, &mut err).unwrap(), 1);
+        assert!(err.ends_with(b"No replies for 2 seconds: exiting.\n"));
+        assert!(out.ends_with(b"errors: 1, replies: 0\n"));
     }
 }
