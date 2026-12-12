@@ -152,9 +152,6 @@ fn repr(key: &[u8]) -> String {
     bytes.pop();
     String::from_utf8_lossy(&bytes).into_owned()
 }
-fn name(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(cstr(bytes)).into_owned()
-}
 fn percent(value: f64) -> String {
     if value.is_nan() {
         " -nan".to_owned()
@@ -163,6 +160,26 @@ fn percent(value: f64) -> String {
     } else {
         format!("{value:05.2}")
     }
+}
+fn typed(
+    prefix: impl AsRef<[u8]>,
+    kind: &[u8],
+    width: usize,
+    left: bool,
+    suffix: impl AsRef<[u8]>,
+) -> Vec<u8> {
+    let kind = cstr(kind);
+    let padding = width.saturating_sub(kind.len());
+    let mut out = prefix.as_ref().to_vec();
+    if !left {
+        out.resize(out.len() + padding, b' ');
+    }
+    out.extend_from_slice(kind);
+    if left {
+        out.resize(out.len() + padding, b' ');
+    }
+    out.extend_from_slice(suffix.as_ref());
+    out
 }
 fn human(n: u64) -> String {
     match n {
@@ -756,13 +773,17 @@ fn big_keys<C: Commands, W: Write, E: Write>(
             totlen = totlen.wrapping_add(key.len() as u64);
             sampled = sampled.wrapping_add(1);
             if info.update(key, size) && !tty {
-                writeln!(
-                    out,
-                    "[{pct}%] Biggest {:<6} found so far {} with {size} {}",
-                    name(&info.name),
-                    info.key.as_deref().unwrap_or(""),
-                    if memory { "bytes" } else { info.unit }
-                )?;
+                out.write_all(&typed(
+                    format!("[{pct}%] Biggest "),
+                    &info.name,
+                    6,
+                    true,
+                    format!(
+                        " found so far {} with {size} {}\n",
+                        info.key.as_deref().unwrap_or(""),
+                        if memory { "bytes" } else { info.unit }
+                    ),
+                ))?;
             }
             if sampled.is_multiple_of(1_000_000) && !tty {
                 writeln!(out, "[{pct}%] Sampled {sampled} keys so far")?;
@@ -775,11 +796,16 @@ fn big_keys<C: Commands, W: Write, E: Write>(
                 for i in types.order() {
                     let t = &types.entries[i];
                     if let Some(key) = &t.key {
-                        text.line(format!(
-                            "Biggest {:<9} found so far {key} with {} {}",
-                            name(&t.name),
-                            t.biggest,
-                            if memory { "bytes" } else { t.unit }
+                        text.line(typed(
+                            b"Biggest ",
+                            &t.name,
+                            9,
+                            true,
+                            format!(
+                                " found so far {key} with {} {}",
+                                t.biggest,
+                                if memory { "bytes" } else { t.unit }
+                            ),
                         ));
                     }
                 }
@@ -822,36 +848,43 @@ fn big_keys<C: Commands, W: Write, E: Write>(
     for i in types.order() {
         let t = &types.entries[i];
         if let Some(key) = &t.key {
-            writeln!(
-                out,
-                "Biggest {:>6} found {key} has {} {}",
-                name(&t.name),
-                t.biggest,
-                if memory { "bytes" } else { t.unit }
-            )?;
+            out.write_all(&typed(
+                b"Biggest ",
+                &t.name,
+                6,
+                false,
+                format!(
+                    " found {key} has {} {}\n",
+                    t.biggest,
+                    if memory { "bytes" } else { t.unit }
+                ),
+            ))?;
         }
     }
     writeln!(out)?;
     for i in types.order() {
         let t = &types.entries[i];
-        writeln!(
-            out,
-            "{} {}s with {} {} ({:05.2}% of keys, avg size {:.2})",
-            t.count,
-            name(&t.name),
-            t.total,
-            if memory { "bytes" } else { t.unit },
-            if sampled == 0 {
-                0.0
-            } else {
-                100.0 * t.count as f64 / sampled as f64
-            },
-            if t.count == 0 {
-                0.0
-            } else {
-                t.total as f64 / t.count as f64
-            }
-        )?;
+        out.write_all(&typed(
+            format!("{} ", t.count),
+            &t.name,
+            0,
+            true,
+            format!(
+                "s with {} {} ({:05.2}% of keys, avg size {:.2})\n",
+                t.total,
+                if memory { "bytes" } else { t.unit },
+                if sampled == 0 {
+                    0.0
+                } else {
+                    100.0 * t.count as f64 / sampled as f64
+                },
+                if t.count == 0 {
+                    0.0
+                } else {
+                    t.total as f64 / t.count as f64
+                }
+            ),
+        ))?;
     }
     Ok(())
 }
@@ -953,13 +986,14 @@ impl Stats {
         text.line("");
         text.line(format!("--- Top {limit} key sizes ---"));
         for (i, key) in self.top.iter().enumerate() {
-            let kind = name(&self.mem.entries[key.kind].name);
-            text.line(format!(
-                "{:3} {:>8} {:<10} {}",
-                i + 1,
-                human(key.size),
-                kind.chars().take(9).collect::<String>(),
-                key.key
+            let kind = &self.mem.entries[key.kind].name;
+            let kind = &kind[..kind.len().min(9)];
+            text.line(typed(
+                format!("{:3} {:>8} ", i + 1, human(key.size)),
+                kind,
+                10,
+                true,
+                format!(" {}", key.key),
             ));
         }
         text.line("");
@@ -967,10 +1001,12 @@ impl Stats {
         for i in self.mem.order() {
             let t = &self.mem.entries[i];
             if let Some(key) = &t.key {
-                text.line(format!(
-                    "{:<10} {key} is {}",
-                    name(&t.name),
-                    human(t.biggest)
+                text.line(typed(
+                    b"",
+                    &t.name,
+                    10,
+                    true,
+                    format!(" {key} is {}", human(t.biggest)),
                 ));
             }
         }
@@ -979,14 +1015,19 @@ impl Stats {
         for i in self.big.order() {
             let t = &self.big.entries[i];
             if let Some(key) = &t.key {
-                text.line(format!(
-                    "{:<10} {key} has {}",
-                    name(&t.name),
-                    if t.unit == "bytes" {
-                        human(t.biggest)
-                    } else {
-                        format!("{} {}", t.biggest, t.unit)
-                    }
+                text.line(typed(
+                    b"",
+                    &t.name,
+                    10,
+                    true,
+                    format!(
+                        " {key} has {}",
+                        if t.unit == "bytes" {
+                            human(t.biggest)
+                        } else {
+                            format!("{} {}", t.biggest, t.unit)
+                        }
+                    ),
                 ));
             }
         }
@@ -1044,19 +1085,24 @@ impl Stats {
                     average = format!("{avg:.2}");
                 }
             }
-            text.line(format!(
-                "{:<10} {:11} {:6.2}% {:>8} {:>8} {:>18} {:>11}",
-                name(&t.name),
-                t.count,
-                if self.sampled == 0 {
-                    0.0
-                } else {
-                    100.0 * t.count as f64 / self.sampled as f64
-                },
-                human(t.total),
-                human(t.total / t.count),
-                length,
-                average
+            text.line(typed(
+                b"",
+                &t.name,
+                10,
+                true,
+                format!(
+                    " {:11} {:6.2}% {:>8} {:>8} {:>18} {:>11}",
+                    t.count,
+                    if self.sampled == 0 {
+                        0.0
+                    } else {
+                        100.0 * t.count as f64 / self.sampled as f64
+                    },
+                    human(t.total),
+                    human(t.total / t.count),
+                    length,
+                    average
+                ),
             ));
         }
     }
@@ -1304,6 +1350,9 @@ fn hot_keys<C: Commands, W: Write, E: Write>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn name(bytes: &[u8]) -> String {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
     #[derive(Default)]
     struct Fixture {
         replies: std::collections::VecDeque<Reply>,
@@ -1450,6 +1499,21 @@ mod tests {
         assert_eq!(percent(f64::NAN), " -nan");
         assert_eq!(percent(f64::INFINITY), "  inf");
         assert_eq!(percent(0.0), "00.00");
+    }
+    #[test]
+    fn type_reports_preserve_non_utf8_labels_and_byte_padding() {
+        let mut stats = Stats::new().unwrap();
+        let i = stats.mem.find(b"x\xff").unwrap();
+        stats.mem.entries[i].update(b"k", 100);
+        stats.sampled = 1;
+        let mut text = Text::new(false);
+        stats.types_report(&mut text);
+        assert!(
+            text.bytes
+                .windows(b"x\xff         ".len())
+                .any(|w| w == b"x\xff         ")
+        );
+        assert!(!text.bytes.windows(3).any(|w| w == b"\xef\xbf\xbd"));
     }
     #[test]
     fn binary_size_warning_uses_c_string_bytes() {
