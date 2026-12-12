@@ -1,6 +1,6 @@
 use redis_cli_rs::args::{self, Action, Config};
-use redis_cli_rs::input::split_args;
-use redis_cli_rs::output::{OutputMode, try_format_reply};
+use redis_cli_rs::input::{c_string, repeat_prefix, split_args};
+use redis_cli_rs::output::{OutputMode, format_push_reply, try_format_reply};
 use redis_cli_rs::resp::Reply;
 use redis_cli_rs::session::{Session, error_text};
 use std::io::{self, BufRead, IsTerminal, Read, Write};
@@ -46,8 +46,10 @@ fn run() -> io::Result<u8> {
     }
     // Upstream probes the connection before validating quoted arguments or reading stdin.
     let mut session = connect(&config, true)?;
-    if let Some(active) = &mut session {
-        initialize(active, &config)?;
+    if let Some(active) = &mut session
+        && initialize(active, &config).is_err()
+    {
+        session = None;
     }
     let mut command = std::mem::take(&mut config.command);
     if config.quoted_input {
@@ -63,18 +65,44 @@ fn run() -> io::Result<u8> {
     }
     if config.stdin_last {
         let mut input = Vec::new();
-        io::stdin().read_to_end(&mut input)?;
+        if let Err(error) = io::stdin().read_to_end(&mut input) {
+            writeln!(
+                io::stderr(),
+                "Reading from standard input: {}",
+                error_text(&error)
+            )?;
+            return Ok(1);
+        }
         command.push(input);
     } else if let Some(tag) = &config.stdin_tag {
-        let Some(arg) = command.iter_mut().find(|arg| *arg == tag) else {
+        let Some(arg) = command
+            .iter_mut()
+            .find(|arg| c_string(arg) == c_string(tag))
+        else {
             io::stderr().write_all(b"Using -X option but stdin tag not match.\n")?;
             return Ok(1);
         };
         arg.clear();
-        io::stdin().read_to_end(arg)?;
+        if let Err(error) = io::stdin().read_to_end(arg) {
+            writeln!(
+                io::stderr(),
+                "Reading from standard input: {}",
+                error_text(&error)
+            )?;
+            return Ok(1);
+        }
+    }
+    if let Some(help) = local_help(&command) {
+        io::stdout().write_all(help)?;
+        return Ok(0);
     }
     if session.is_none() {
         session = connect(&config, false)?;
+        if let Some(active) = &mut session
+            && initialize(active, &config).is_err()
+        {
+            return Ok(1);
+        }
     }
     let Some(mut session) = session else {
         return Ok(1);
@@ -108,12 +136,20 @@ fn connect(config: &Config, quiet: bool) -> io::Result<Option<Session>> {
 }
 
 fn initialize(session: &mut Session, config: &Config) -> io::Result<()> {
+    let result = initialize_inner(session, config);
+    if result.is_err() {
+        io::stderr().write_all(b"\nI/O error\n")?;
+    }
+    result
+}
+
+fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<()> {
     if let Some(auth) = &config.auth {
         let mut command = vec![b"AUTH".to_vec()];
         if let Some(user) = &config.user {
-            command.push(user.clone());
+            command.push(c_string(user).to_vec());
         }
-        command.push(auth.clone());
+        command.push(c_string(auth).to_vec());
         if let Reply::Error(error) = session.command(&command)? {
             io::stderr().write_all(b"AUTH failed: ")?;
             io::stderr().write_all(&error)?;
@@ -121,13 +157,7 @@ fn initialize(session: &mut Session, config: &Config) -> io::Result<()> {
             return Ok(());
         }
     }
-    if config.db != 0
-        && let Reply::Error(error) =
-            session.command(&[b"SELECT".to_vec(), config.db.to_string().into_bytes()])?
-    {
-        write!(io::stderr(), "SELECT {} failed: ", config.db)?;
-        io::stderr().write_all(&error)?;
-        io::stderr().write_all(b"\n")?;
+    if select_database(session, config)? {
         return Ok(());
     }
     if config.resp3
@@ -139,6 +169,16 @@ fn initialize(session: &mut Session, config: &Config) -> io::Result<()> {
         io::stderr().write_all(b"\n")?;
     }
     Ok(())
+}
+
+fn select_database(session: &mut Session, config: &Config) -> io::Result<bool> {
+    if let Some(Reply::Error(error)) = session.select_database(config.db)? {
+        write!(io::stderr(), "SELECT {} failed: ", config.db)?;
+        io::stderr().write_all(&error)?;
+        io::stderr().write_all(b"\n")?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 fn mode(config: &Config) -> OutputMode {
@@ -155,8 +195,16 @@ fn mode(config: &Config) -> OutputMode {
     }
 }
 
+fn local_help(command: &[Vec<u8>]) -> Option<&'static [u8]> {
+    if command.len() == 1 && (equal(&command[0], b"HELP") || equal(&command[0], b"?")) {
+        Some(include_bytes!("../data/repl-help.txt"))
+    } else {
+        None
+    }
+}
+
 fn equal(arg: &[u8], expected: &[u8]) -> bool {
-    arg.eq_ignore_ascii_case(expected)
+    c_string(arg).eq_ignore_ascii_case(expected)
 }
 
 fn verbatim(command: &[Vec<u8>]) -> bool {
@@ -256,7 +304,15 @@ fn execute(
             }
             if matches!(reply, Reply::Push(_)) && !is_subscribe(name) {
                 if io::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some() {
-                    emit(&reply, config, command)?;
+                    let bytes = format_push_reply(
+                        &reply,
+                        mode(config),
+                        &config.bulk_delimiter,
+                        &config.delimiter,
+                    )
+                    .map_err(|message| io::Error::new(io::ErrorKind::Unsupported, message))?;
+                    io::stdout().write_all(&bytes)?;
+                    io::stdout().flush()?;
                 }
                 continue;
             }
@@ -271,15 +327,20 @@ fn execute(
             return Ok(1);
         }
         emit(&reply, config, command)?;
+        if equal(name, b"AUTH") && (command.len() == 2 || command.len() == 3) {
+            select_database(session, config)?;
+        }
         if !matches!(reply, Reply::Error(_)) {
             if equal(name, b"SELECT")
                 && command.len() == 2
                 && let Ok(db) = String::from_utf8_lossy(&command[1]).parse()
             {
                 config.db = db;
+                session.selected_db = db;
             }
             if equal(name, b"RESET") {
                 config.db = 0;
+                session.selected_db = 0;
             }
             if equal(name, b"MONITOR") || is_subscribe(name) {
                 loop {
@@ -345,7 +406,7 @@ fn repl(mut config: Config) -> io::Result<u8> {
             io::stdout().flush()?;
         }
         let mut line = Vec::new();
-        if input.read_until(b'\n', &mut line)? == 0 {
+        if input.read_until(b'\n', &mut line).unwrap_or(0) == 0 {
             break;
         }
         while matches!(line.last(), Some(b'\n' | b'\r')) {
@@ -374,14 +435,22 @@ fn repl(mut config: Config) -> io::Result<u8> {
         }
         config.repeat = 1;
         if command.len() > 1
-            && let Ok(repeat) = String::from_utf8_lossy(&command[0]).parse::<i64>()
+            && let Some(repeat) = repeat_prefix(&command[0])
         {
-            if repeat <= 0 {
-                println!("Invalid redis-cli repeat command option value.");
-                continue;
+            match repeat {
+                Ok(repeat) => {
+                    config.repeat = repeat;
+                    command.remove(0);
+                }
+                Err(_) => {
+                    println!("Invalid redis-cli repeat command option value.");
+                    continue;
+                }
             }
-            config.repeat = repeat;
-            command.remove(0);
+        }
+        if let Some(help) = local_help(&command) {
+            io::stdout().write_all(help)?;
+            continue;
         }
         if session.is_none() {
             session = connect(&config, false)?;
@@ -402,6 +471,15 @@ fn repl(mut config: Config) -> io::Result<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bare_help_and_question_mark_are_local_commands() {
+        assert_eq!(
+            local_help(&[b"HELP".to_vec()]),
+            Some(include_bytes!("../data/repl-help.txt").as_slice())
+        );
+        assert!(local_help(&[b"?".to_vec()]).is_some());
+        assert!(local_help(&[b"HELP".to_vec(), b"GET".to_vec()]).is_none());
+    }
     #[test]
     fn quiet_initial_probe_does_not_add_stderr_to_input_errors() {
         let error = io::Error::from(io::ErrorKind::ConnectionRefused);

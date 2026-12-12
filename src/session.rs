@@ -11,6 +11,7 @@ impl<T: Read + Write> Stream for T {}
 
 pub struct Session {
     stream: BufReader<Box<dyn Stream>>,
+    pub selected_db: i64,
 }
 
 impl Session {
@@ -27,7 +28,20 @@ impl Session {
             Box::new(TcpStream::connect((config.host.as_str(), config.port))?);
         Ok(Self {
             stream: BufReader::new(stream),
+            selected_db: 0,
         })
+    }
+
+    /// Cache only successful selections; AUTH may make a previously rejected selection possible.
+    pub fn select_database(&mut self, db: i64) -> io::Result<Option<Reply>> {
+        if self.selected_db == db {
+            return Ok(None);
+        }
+        let reply = self.command(&[b"SELECT".to_vec(), db.to_string().into_bytes()])?;
+        if !matches!(reply, Reply::Error(_)) {
+            self.selected_db = db;
+        }
+        Ok(Some(reply))
     }
 
     pub fn send(&mut self, args: &[Vec<u8>]) -> io::Result<()> {
@@ -94,6 +108,63 @@ mod tests {
         );
         assert_eq!(session.read().unwrap(), Reply::Simple(b"NEXT".to_vec()));
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn failed_database_selection_remains_pending_after_authentication() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let config = Config {
+            port: listener.local_addr().unwrap().port(),
+            ..Config::default()
+        };
+        let worker = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+                .unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut commands = Vec::new();
+            for response in [
+                b"-NOAUTH Authentication required.\r\n".as_slice(),
+                b"+OK\r\n",
+                b"+OK\r\n",
+            ] {
+                commands.push(resp::read_reply(&mut reader).unwrap());
+                reader.get_mut().write_all(response).unwrap();
+            }
+            commands
+        });
+        let mut session = Session::connect(&config).unwrap();
+        assert!(matches!(
+            session.select_database(1).unwrap(),
+            Some(Reply::Error(_))
+        ));
+        assert_eq!(session.selected_db, 0);
+        session
+            .command(&[b"AUTH".to_vec(), b"pw".to_vec()])
+            .unwrap();
+        assert_eq!(
+            session.select_database(1).unwrap(),
+            Some(Reply::Simple(b"OK".to_vec()))
+        );
+        assert!(session.select_database(1).unwrap().is_none());
+        assert_eq!(
+            worker.join().unwrap(),
+            vec![
+                Reply::Array(vec![
+                    Reply::Bulk(b"SELECT".to_vec()),
+                    Reply::Bulk(b"1".to_vec())
+                ]),
+                Reply::Array(vec![
+                    Reply::Bulk(b"AUTH".to_vec()),
+                    Reply::Bulk(b"pw".to_vec())
+                ]),
+                Reply::Array(vec![
+                    Reply::Bulk(b"SELECT".to_vec()),
+                    Reply::Bulk(b"1".to_vec())
+                ])
+            ]
+        );
     }
 
     #[test]
