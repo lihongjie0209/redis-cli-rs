@@ -1,4 +1,4 @@
-name: Manual MSVC linker evidence
+name: Manual MSVC verbose link and map evidence
 
 # Diagnostic branch only; do not merge this replacement into main.
 on:
@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: manual-msvc-link-evidence
+  group: manual-msvc-map-evidence
   cancel-in-progress: false
 
 env:
@@ -48,7 +48,7 @@ jobs:
               return command(['git', '--no-replace-objects', *args])
           base = os.environ['PROBE_BASE']
           head = git('rev-parse', 'HEAD').decode().strip()
-          if head != os.environ['GITHUB_SHA'] or os.environ['GITHUB_REF'] != 'refs/heads/probe-msvc-link':
+          if head != os.environ['GITHUB_SHA'] or os.environ['GITHUB_REF'] != 'refs/heads/probe-msvc-map':
               raise SystemExit('Unexpected diagnostic source or branch')
           git('merge-base', '--is-ancestor', base, head)
           changed = git('diff', '--name-only', '--no-renames', base, head).decode().splitlines()
@@ -145,12 +145,31 @@ jobs:
                   (out / (name + '.json')).write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
               if expired or failure is not None or status != 0:
                   raise SystemExit('Build prerequisite failed: ' + name)
+          def require_fresh_map(path):
+              if path.exists() or path.is_symlink():
+                  raise ValueError('Map output must be absent before the final link')
+          def map_record(path):
+              if path.is_symlink() or not path.is_file():
+                  raise ValueError('Map output must be a regular file')
+              data = path.read_bytes()
+              if not data.strip() or b'\x00' in data:
+                  raise ValueError('Map output must be nonempty text')
+              try:
+                  data.decode('utf-8', errors='strict')
+              except UnicodeError as error:
+                  raise ValueError('Map output is not UTF-8 text') from error
+              return dict(path=str(path), sha256=hashlib.sha256(data).hexdigest(),
+                          size=len(data), encoding='utf-8', status='unparsed')
           invoke('warm-build', ['cargo', 'build', '--locked', '--release', '--target', target,
                                '--bin', 'redis-cli', '--features', 'default', '--message-format=json'])
           before = hashlib.sha256(binary.read_bytes()).hexdigest()
+          map_path = out / 'native-final-link.map'
+          require_fresh_map(map_path)
           invoke('final-link', ['cargo', 'rustc', '--locked', '--release', '--target', target,
                                '--bin', 'redis-cli', '--features', 'default', '--message-format=json',
-                               '--', '-C', 'link-arg=/VERBOSE:LIB'], trace=True, timeout_seconds=240)
+                               '--', '-C', 'link-arg=/VERBOSE',
+                               '-C', 'link-arg=/MAP:' + str(map_path.resolve())], trace=True, timeout_seconds=240)
+          native_map = map_record(map_path)
           messages = [json.loads(line) for line in (out / 'final-link.stdout').read_text(encoding='utf-8').splitlines() if line]
           artifacts = [m for m in messages if m.get('reason') == 'compiler-artifact'
                        and m.get('target', {}).get('name') == 'redis-cli'
@@ -162,12 +181,12 @@ jobs:
           if not any(m.get('reason') == 'build-finished' and m.get('success') is True for m in messages):
               raise SystemExit('Cargo did not report a successful final build')
           log = (out / 'final-link.stderr').read_text(encoding='utf-8', errors='strict')
-          if '/VERBOSE:LIB' not in log or 'reporting linker output: flavor=Msvc' not in log or 'linker stdout:' not in log:
+          if '/VERBOSE' not in log or '/MAP:' not in log or 'reporting linker output: flavor=Msvc' not in log or 'linker stdout:' not in log:
               raise SystemExit('Pinned compiler did not retain requested native linker output')
           payload = binary.read_bytes()
           record = dict(binary_sha256=hashlib.sha256(payload).hexdigest(), binary_size=len(payload),
                         warm_binary_sha256=before, cargo_artifact=artifacts[0],
-                        final_link_actual=True, source_commit=os.environ['GITHUB_SHA'],
+                        final_link_actual=True, native_map=native_map, source_commit=os.environ['GITHUB_SHA'],
                         target=target, features=[], raw_linker_trace_sha256=hashlib.sha256((out / 'final-link.stderr').read_bytes()).hexdigest(),
                         selected_inputs_status='unparsed-awaiting-native-format-review',
                         scope='Actual final binary plus compiler/linker output; not all-loaded-input classification or license acceptance')
@@ -201,9 +220,12 @@ jobs:
           manifest = json.loads((out / 'native-smoke/manifest.json').read_text(encoding='utf-8'))
           summary = json.loads((out / 'native-smoke/summary.json').read_text(encoding='utf-8'))
           verify_smoke_binding(record['binary_sha256'], pin(), manifest, summary)
+          if map_record(map_path) != record['native_map']:
+              raise SystemExit('Recorded map bytes changed after final link')
           subprocess.run(['git', '--no-replace-objects', 'diff', '--exit-code', 'HEAD', '--'], check=True, timeout=15)
           (out / 'final-check.json').write_text(json.dumps(dict(exact_traced_smoke=True, cases=5,
-              binary_sha256=pin(), compatibility_status='not-accepted',
+              binary_sha256=pin(), native_map_sha256=record['native_map']['sha256'],
+              selected_inputs_status='unparsed-awaiting-native-format-review', compatibility_status='not-accepted',
               scope='Producer diagnostic evidence only; all-selected CRT inputs/full terms still unreviewed'), indent=2)+'\n', encoding='utf-8')
           '@ | python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -211,7 +233,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: msvc-default-link-evidence
+          name: msvc-default-map-evidence
           if-no-files-found: error
           retention-days: 30
           path: |
@@ -230,6 +252,7 @@ jobs:
             artifacts/smoke-driver.stderr
             artifacts/smoke-driver.json
             artifacts/final-binary.json
+            artifacts/native-final-link.map
             artifacts/final-check.json
             artifacts/native-linkage.txt
             artifacts/native-smoke/manifest.json

@@ -1,6 +1,7 @@
 """Offline contract tests for the diagnostic branch's final-link smoke binding."""
 import ast
 import copy
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -129,3 +130,43 @@ class LinkProbeDriverCleanup(unittest.TestCase):
             result = json.loads((root / "missing.json").read_text())
             self.assertEqual(result["failure"], "FileNotFoundError")
             self.assertIsNone(result["status"])
+
+
+class LinkProbeMapEvidence(unittest.TestCase):
+    def test_map_pin_preserves_exact_crlf_bytes_without_classification(self):
+        collect = load_function("map_record", {"hashlib": hashlib})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "native-final-link.map"
+            raw = b"owned map\r\n  Address Publics by Value\r\n"
+            path.write_bytes(raw)
+            result = collect(path)
+            self.assertEqual(result["sha256"], hashlib.sha256(raw).hexdigest())
+            self.assertEqual(result["size"], len(raw))
+            self.assertEqual(result["status"], "unparsed")
+            self.assertEqual(path.read_bytes(), raw)
+
+    def test_missing_empty_or_nontext_map_cannot_be_accepted(self):
+        collect = load_function("map_record", {"hashlib": hashlib})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "native-final-link.map"
+            with self.assertRaises(ValueError):
+                collect(path)
+            for raw in (b"", b" \r\n", b"map\0object", b"map\xff"):
+                path.write_bytes(raw)
+                with self.assertRaises(ValueError):
+                    collect(path)
+
+    def test_existing_map_is_rejected_before_link_even_when_empty(self):
+        require_fresh = load_function("require_fresh_map")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "native-final-link.map"
+            require_fresh(path)
+            path.write_bytes(b"")
+            with self.assertRaises(ValueError):
+                require_fresh(path)
+
+    def test_directory_is_not_regular_map_text(self):
+        collect = load_function("map_record", {"hashlib": hashlib})
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ValueError):
+                collect(Path(directory))
