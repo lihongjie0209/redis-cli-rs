@@ -44,6 +44,20 @@ fn backup_log_path(level: u8, prefix: &[u8], path: &[u8], suffix: &[u8]) {
     let _ = crate::stdio::stdout().write_all(&raw_log_bytes(level, &message, color_term()));
 }
 
+// Pinned clusterManagerCommandBackup uses fopen("w+"), then ignores both
+// fputs and fclose results. Only failure to open makes the backup fail.
+fn backup_save_nodes(path: &[u8], json: &[u8]) -> io::Result<()> {
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(crate::modes::path(c_string(path)))?;
+    let _ = file.write_all(c_string(json));
+    // File's drop ignores close errors, as the source ignores fclose's return.
+    Ok(())
+}
+
 fn cluster_log(level: u8, body: &str) {
     let bytes = log_bytes(level, body, color_term());
     let _ = crate::stdio::stdout().write_all(&bytes);
@@ -2671,7 +2685,11 @@ impl Manager<'_> {
         json.push_str("\n]");
         let path = backup_nodes_path(directory);
         backup_log_path(0, b"Saving cluster configuration to: ", &path, b"\n");
-        std::fs::write(crate::modes::path(&path), json)?;
+        if backup_save_nodes(&path, json.as_bytes()).is_err() {
+            backup_log_path(2, b"Could not save nodes to: ", &path, b"\n");
+            logln!(3, "[ERR] Failed to back cluster!");
+            return Ok(false);
+        }
         if !healthy {
             logln!(
                 1,
@@ -3185,6 +3203,69 @@ mod tests {
         assert_eq!(affinity_score(&[master, other, sibling]).0, 2);
         assert_eq!(most_keys(&[(0, 5), (1, 5)]), Some(0));
     }
+    #[cfg(unix)]
+    struct BackupJsonFixture(std::path::PathBuf);
+    #[cfg(unix)]
+    impl BackupJsonFixture {
+        fn new() -> Self {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "rcli-backup-json-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+        fn path_bytes(&self) -> Vec<u8> {
+            use std::os::unix::ffi::OsStrExt;
+            [self.0.as_os_str().as_bytes(), b"/nodes-\xff.json"].concat()
+        }
+    }
+    #[cfg(unix)]
+    impl Drop for BackupJsonFixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    // Pinned redis-cli.c8752–8760: fopen("w+") failure is fatal to backup;
+    // after successful open, fputs/fclose errors are deliberately ignored.
+    #[cfg(unix)]
+    #[test]
+    fn backup_nodes_open_failure_keeps_raw_path_and_directory() {
+        let fixture = BackupJsonFixture::new();
+        let path = fixture.path_bytes();
+        std::fs::create_dir(crate::modes::path(&path)).unwrap();
+        assert!(backup_save_nodes(&path, b"[]").is_err());
+        assert!(crate::modes::path(&path).is_dir());
+        let body = backup_path_message(b"Could not save nodes to: ", b"dir-\xff/nodes.json", b"\n");
+        let mut output = raw_log_bytes(2, &body, true);
+        output.extend(raw_log_bytes(3, b"[ERR] Failed to back cluster!\n", true));
+        assert_eq!(output, b"\x1b[31;1mCould not save nodes to: dir-\xff/nodes.json\n\x1b[0m\x1b[32;1m[ERR] Failed to back cluster!\n\x1b[0m");
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn backup_nodes_write_failure_after_open_does_not_fail_backup() {
+        let fixture = BackupJsonFixture::new();
+        let path = fixture.path_bytes();
+        std::os::unix::fs::symlink("/dev/full", crate::modes::path(&path)).unwrap();
+        assert!(backup_save_nodes(&path, b"[]").is_ok());
+        assert_eq!(
+            std::fs::read_link(crate::modes::path(&path)).unwrap(),
+            std::path::Path::new("/dev/full")
+        );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn backup_nodes_creates_truncates_and_uses_fputs_c_string_bytes() {
+        let fixture = BackupJsonFixture::new();
+        let path = fixture.path_bytes();
+        backup_save_nodes(&path, b"long previous contents").unwrap();
+        backup_save_nodes(&path, b"[]\0not written by fputs").unwrap();
+        assert_eq!(std::fs::read(crate::modes::path(&path)).unwrap(), b"[]");
+    }
+
     // Pinned redis-cli.c clusterManagerCommandBackup8693–8775 formats raw %s.
     #[test]
     fn backup_path_formatting_preserves_raw_c_string_bytes() {

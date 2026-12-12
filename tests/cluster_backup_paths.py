@@ -116,7 +116,9 @@ def file_state(directory):
     state = {}
     for entry in os.scandir(directory):
         key = os.fsencode(entry.name).hex()
-        if entry.is_file():
+        if entry.is_symlink():
+            state[key] = {'symlink_target_hex': os.fsencode(os.readlink(entry.path)).hex()}
+        elif entry.is_file():
             with open(entry.path, 'rb') as stream:
                 data = stream.read()
             state[key] = {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest(), 'hex': data.hex()}
@@ -151,7 +153,7 @@ def main():
     fixture = Fixture()
     rows = []
     try:
-        for kind in ('missing', 'not-directory', 'valid'):
+        for kind in ('missing', 'not-directory', 'valid', 'nodes-json-directory', 'nodes-json-full'):
             if args.only and kind != args.only:
                 continue
             for term in ('dumb', 'xterm'):
@@ -162,13 +164,24 @@ def main():
                 if kind == 'not-directory':
                     with open(directory, 'wb') as stream:
                         stream.write(b'owned regular file')
-                elif kind == 'valid':
+                elif kind in ('valid', 'nodes-json-directory', 'nodes-json-full'):
                     os.mkdir(directory)
-                row = {'expected_status': 0 if kind == 'valid' else 1, 'case': name, 'directory_hex': directory.hex(), 'topology_hex': fixture.nodes.hex()}
+                row = {'expected_status': 0 if kind in ('valid', 'nodes-json-full') else 1, 'case': name, 'directory_hex': directory.hex(), 'topology_hex': fixture.nodes.hex()}
                 for role in ('reference', 'candidate'):
                     if kind == 'valid':
                         for entry in os.scandir(directory):
                             os.unlink(entry.path)
+                    if kind in ('nodes-json-directory', 'nodes-json-full'):
+                        for entry in os.scandir(directory):
+                            if entry.is_dir(follow_symlinks=False):
+                                os.rmdir(entry.path)
+                            else:
+                                os.unlink(entry.path)
+                        nodes = directory+b'/nodes.json'
+                        if kind == 'nodes-json-directory':
+                            os.mkdir(nodes)
+                        else:
+                            os.symlink(b'/dev/full', nodes)
                     fixture.start()
                     env = {k: v for k, v in os.environb.items() if not k.startswith(b'REDISCLI_')
                            and k not in (b'FAKETTY', b'FAKETTY_WITH_PROMPT', b'LD_PRELOAD')}
@@ -209,6 +222,12 @@ def main():
                     for r in (ref, cand):
                         r['file_assertions'] = r['files'] == {'existing_regular_file': {
                             'hex': b'owned regular file'.hex(), 'size': len(b'owned regular file')}}
+                if kind in ('nodes-json-directory', 'nodes-json-full'):
+                    for r in (ref, cand):
+                        values = r['files']
+                        marker = {'directory': True} if kind == 'nodes-json-directory' else {'symlink_target_hex': b'/dev/full'.hex()}
+                        r['file_assertions'] = (values.get(b'nodes.json'.hex()) == marker and
+                            sum(bytes.fromhex(k).endswith(b'.rdb') and v.get('hex') == PAYLOAD.hex() for k, v in values.items()) == 1)
                 row['expected_status_equal'] = all(r['status'] == row['expected_status'] for r in (ref, cand))
                 row['file_assertions_valid'] = all(r.get('file_assertions', True) for r in (ref, cand))
                 rows.append(row)
