@@ -32,6 +32,7 @@ class Fixture:
             self.base_nodes = self.nodes
         parts = self.base_nodes.split(b' ')
         expected = []
+        self.expected_warning_fragments = []
         if kind == 'serializer-epoch-negative':
             parts[6] = b'-1'
             expected = [b'"current_epoch": 18446744073709551615']
@@ -41,6 +42,16 @@ class Fixture:
         elif kind in ('serializer-uppercase-id', 'lookup-uppercase-id'):
             parts[0] = b'A'*40
             expected = [b'"name": "'+b'A'*40+b'"'] if kind == 'serializer-uppercase-id' else []
+        elif kind in ('serializer-migrating-ordered', 'serializer-importing-ordered'):
+            direction = b'migrating' if kind == 'serializer-migrating-ordered' else b'importing'
+            marker = b'->-' if direction == b'migrating' else b'-<-'
+            parts[-1] = (parts[-1].rstrip(b'\n')+b' [0002'+marker+b'B'*40+b'] [0002'+marker+b'C'*40+b']\n')
+            expected = [b'"'+direction+b'": {"0002": "'+b'B'*40+b'","0002": "'+b'C'*40+b'"}',
+                        b'"cluster_errors": 1']
+            self.expected_warning_fragments = [
+                b'[WARNING] Node 127.0.0.1:'+str(self.port).encode()+b' has slots in '+direction+b' state 0002,0002.\n',
+                b'[WARNING] The following slots are open: 0002.\n',
+            ]
         self.nodes = b' '.join(parts)
         return expected
 
@@ -149,6 +160,7 @@ def main():
     for flag in ('reference', 'candidate', 'artifacts'):
         parser.add_argument('--'+flag, type=Path, required=True)
     parser.add_argument('--only')
+    parser.add_argument('--ordered-metadata', action='store_true', help='add two one-raw-key ordered metadata fixtures per TERM; existing flags unchanged')
     parser.add_argument('--lookup-ascii', action='store_true', help='add one non-mutating source uppercase lookup case')
     parser.add_argument('--serializer-atomic', action='store_true', help='add defined epoch/uppercase serializer cases, preserving ten controls')
     parser.add_argument('--timeout', type=float, default=3)
@@ -177,6 +189,8 @@ def main():
             kinds += ['serializer-epoch-negative', 'serializer-epoch-prefix', 'serializer-uppercase-id']
         if args.lookup_ascii:
             kinds.append('lookup-uppercase-id')
+        if args.ordered_metadata:
+            kinds += ['serializer-migrating-ordered', 'serializer-importing-ordered']
         for kind in kinds:
             if args.only and kind != args.only:
                 continue
@@ -256,6 +270,9 @@ def main():
                         marker = {'directory': True} if kind == 'nodes-json-directory' else {'symlink_target_hex': b'/dev/full'.hex()}
                         r['file_assertions'] = (values.get(b'nodes.json'.hex()) == marker and
                             sum(bytes.fromhex(k).endswith(b'.rdb') and v.get('hex') == PAYLOAD.hex() for k, v in values.items()) == 1)
+                row['expected_source_warning_fragments_hex'] = [v.hex() for v in fixture.expected_warning_fragments]
+                source_stdout = bytes.fromhex(ref['stdout_hex'])
+                row['source_warning_shape_valid'] = all(v in source_stdout for v in fixture.expected_warning_fragments)
                 row['expected_source_json_fragments_hex'] = [v.hex() for v in expected_json_fragments]
                 if expected_json_fragments:
                     source_json = bytes.fromhex(ref['files'].get(b'nodes.json'.hex(), {}).get('hex', ''))
@@ -278,7 +295,7 @@ def main():
         fixture.close()
     (root/'summary.json').write_text(json.dumps({'manifest': manifest, 'results': rows}, indent=2))
     return int(any(not all(r[key] for key in ('stream_tuple_equal', 'fixture_valid', 'file_state_equal',
-                                              'wire_equal', 'expected_status_equal', 'file_assertions_valid', 'source_serializer_shape_valid')) for r in rows))
+                                              'wire_equal', 'expected_status_equal', 'file_assertions_valid', 'source_serializer_shape_valid', 'source_warning_shape_valid')) for r in rows))
 
 
 if __name__ == '__main__':
