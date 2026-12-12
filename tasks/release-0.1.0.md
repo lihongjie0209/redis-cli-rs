@@ -29,3 +29,11 @@ The connected GitHub account was read-only verified as lihongjie0209. No reposit
 After public source publication and successful GitHub CI/Release verification, stop project subagents and remove this project's associated child worktrees, local build caches and temporary build/test files. Keep the main source checkout for editing. Subsequent builds should use GitHub CI rather than accumulating local build output.
 
 Before cleanup, verify every required implementation, regression, provenance/license file and durable acceptance record is committed and pushed. Record the released commit, CI runs and release artifact checksums. Preserve any uncommitted work until integrated; do not remove unrelated projects' workspaces/caches. Inventory project-owned target directories, /tmp experiment roots and local reference/artifact caches before deleting them. Do not treat the user's future-publication wording as evidence that a remote or release already exists.
+
+## First linked executable smoke checks
+
+At 484ea96, default-feature full checks (library and binary) pass for Windows MSVC (6.79s), macOS ARM64 (3.37s) and Linux musl (3.38s). Offline debug builds linked successfully for Windows GNU (32.79s) and Linux musl (33.28s). These are distinct from TLS and optimized release builds.
+
+Both linked executables ran --version and --help with status 0 and empty stderr. Each also passed an owned-local PING fixture: Windows executable against a Windows loopback TcpListener via WSL interoperability, musl executable against Linux loopback. Exact request was `*1\r\n$4\r\nPING\r\n`; status 0, stdout `PONG\n`, stderr empty. The Windows supervisor and CLI processes both exited 0. Full records, binary hashes and scripts: artifacts/platform-484ea96-corrected/summary.json (original version/help records at artifacts/platform-484ea96).
+
+The first PowerShell supervisor failed to retain a process ExitCode (null); that record is excluded from status acceptance. The corrected runner obtains the CLI status directly from Python's subprocess result and keeps the Windows listener in a separate owned process. Earlier artifacts remain retained. These two smoke tests do not prove terminal, signal, error-path or TLS parity on either platform. macOS linking/runtime remains untested.
