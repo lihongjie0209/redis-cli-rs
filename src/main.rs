@@ -326,7 +326,7 @@ fn run_eval(mut config: Config) -> io::Result<u8> {
                     ]
                     .concat(),
                 )?;
-                return Ok(1);
+                std::process::exit(1);
             }
         };
         if config.ldb {

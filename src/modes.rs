@@ -4,9 +4,7 @@ use crate::input::c_string;
 use crate::output::{OutputMode, try_format_reply};
 use crate::resp::Reply;
 use crate::session::{Session, error_text};
-#[cfg(not(unix))]
-use std::io::Read;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -23,8 +21,23 @@ pub fn path(bytes: &[u8]) -> PathBuf {
 }
 
 pub fn script_command(filename: &[u8], arguments: &[Vec<u8>]) -> io::Result<Vec<Vec<u8>>> {
-    let script = std::fs::read(path(filename))?;
+    let mut file = std::fs::File::open(path(filename))?;
+    let script = script_bytes(&mut file);
     Ok(eval_arguments(script, arguments))
+}
+
+fn script_bytes(reader: &mut impl Read) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut chunk = [0; 1024];
+    // evalMode stops when fread returns zero, without checking ferror. Open
+    // failures are still reported by script_command before this read loop.
+    while let Ok(count) = reader.read(&mut chunk) {
+        if count == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&chunk[..count]);
+    }
+    bytes
 }
 
 fn eval_arguments(script: Vec<u8>, arguments: &[Vec<u8>]) -> Vec<Vec<u8>> {
@@ -670,6 +683,31 @@ pub fn replica(session: &mut Session, setup: bool, send_sync: bool) -> io::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn eval_file_read_error_preserves_bytes_already_read() {
+        struct ReadError {
+            remaining: &'static [u8],
+        }
+        impl Read for ReadError {
+            fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+                if self.remaining.is_empty() {
+                    return Err(io::Error::other("read failed"));
+                }
+                let count = output.len().min(self.remaining.len());
+                output[..count].copy_from_slice(&self.remaining[..count]);
+                self.remaining = &self.remaining[count..];
+                Ok(count)
+            }
+        }
+        // evalMode appends successful fread results and ignores ferror.
+        assert_eq!(
+            script_bytes(&mut ReadError {
+                remaining: b"return 1\0\xff"
+            }),
+            b"return 1\0\xff"
+        );
+        assert!(script_bytes(&mut ReadError { remaining: b"" }).is_empty());
+    }
     #[test]
     fn eval_key_separator_preserves_remaining_commas_and_binary_script() {
         assert_eq!(
