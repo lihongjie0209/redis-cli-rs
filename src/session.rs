@@ -543,10 +543,105 @@ fn unix_wait_ready(
     }
 }
 
-fn connect_tcp(config: &Config) -> io::Result<TcpStream> {
+/// Match hiredis net.c's char _port[6] and snprintf(...,6,"%d",port).
+#[cfg(unix)]
+fn tcp_service(port: i32) -> [u8; 6] {
+    let text = port.to_string();
+    let count = text.len().min(5);
+    let mut service = [0; 6];
+    service[..count].copy_from_slice(&text.as_bytes()[..count]);
+    service
+}
+
+#[cfg(unix)]
+fn tcp_addresses(host: &[u8], port: i32) -> io::Result<Vec<std::net::SocketAddr>> {
+    use std::ffi::{CStr, CString};
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
+    struct Addresses(*mut libc::addrinfo);
+    impl Drop for Addresses {
+        fn drop(&mut self) {
+            // SAFETY: this non-null chain was allocated by successful
+            // getaddrinfo, is freed exactly once, and no pointers escape.
+            unsafe { libc::freeaddrinfo(self.0) };
+        }
+    }
+    let host = CString::new(crate::input::c_string(host))
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let service = tcp_service(port);
+    // SAFETY: all-zero is a valid initialized addrinfo hints value.
+    let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
+    hints.ai_family = libc::AF_INET;
+    hints.ai_socktype = libc::SOCK_STREAM;
+    let mut result = std::ptr::null_mut();
+    // SAFETY: host/service are NUL terminated; hints/result are valid for call.
+    let mut error =
+        unsafe { libc::getaddrinfo(host.as_ptr(), service.as_ptr().cast(), &hints, &mut result) };
+    if error != 0 {
+        // Hiredis tries the other family only when resolution fails, not when
+        // connecting to a successfully resolved IPv4 address fails.
+        hints.ai_family = libc::AF_INET6;
+        result = std::ptr::null_mut();
+        // SAFETY: same live NUL-terminated strings and writable output as above.
+        error = unsafe {
+            libc::getaddrinfo(host.as_ptr(), service.as_ptr().cast(), &hints, &mut result)
+        };
+    }
+    if error != 0 {
+        // SAFETY: gai_strerror returns a static NUL-terminated error string.
+        let message = unsafe { CStr::from_ptr(libc::gai_strerror(error)) };
+        return Err(io::Error::other(message.to_string_lossy().into_owned()));
+    }
+    if result.is_null() {
+        return Ok(Vec::new());
+    }
+    let _owned = Addresses(result);
+    let mut addresses = Vec::new();
+    let mut current = result;
+    while !current.is_null() {
+        // SAFETY: nodes belong to the live getaddrinfo chain owned above.
+        let info = unsafe { &*current };
+        if !info.ai_addr.is_null() {
+            if info.ai_family == libc::AF_INET
+                && info.ai_addrlen as usize >= std::mem::size_of::<libc::sockaddr_in>()
+            {
+                // SAFETY: family and length identify a complete sockaddr_in;
+                // unaligned read avoids assuming sockaddr pointer alignment.
+                let addr = unsafe { info.ai_addr.cast::<libc::sockaddr_in>().read_unaligned() };
+                addresses.push(SocketAddr::V4(SocketAddrV4::new(
+                    Ipv4Addr::from(addr.sin_addr.s_addr.to_ne_bytes()),
+                    u16::from_be(addr.sin_port),
+                )));
+            } else if info.ai_family == libc::AF_INET6
+                && info.ai_addrlen as usize >= std::mem::size_of::<libc::sockaddr_in6>()
+            {
+                // SAFETY: checked family/length identify a full sockaddr_in6.
+                let addr = unsafe { info.ai_addr.cast::<libc::sockaddr_in6>().read_unaligned() };
+                addresses.push(SocketAddr::V6(SocketAddrV6::new(
+                    Ipv6Addr::from(addr.sin6_addr.s6_addr),
+                    u16::from_be(addr.sin6_port),
+                    u32::from_be(addr.sin6_flowinfo),
+                    addr.sin6_scope_id,
+                )));
+            }
+        }
+        current = info.ai_next;
+    }
+    Ok(addresses)
+}
+
+#[cfg(not(unix))]
+fn tcp_addresses(host: &[u8], port: i32) -> io::Result<Vec<std::net::SocketAddr>> {
+    // Explicitly unvalidated fallback: pinned raw getaddrinfo/service behavior
+    // is implemented and tested on Unix only.
     use std::net::ToSocketAddrs;
+    (String::from_utf8_lossy(host).as_ref(), port as u16)
+        .to_socket_addrs()
+        .map(Iterator::collect)
+}
+
+fn connect_tcp(config: &Config) -> io::Result<TcpStream> {
     let mut last = io::Error::from(io::ErrorKind::AddrNotAvailable);
-    for address in (config.host.as_str(), config.port).to_socket_addrs()? {
+    for address in tcp_addresses(&config.host_bytes, config.port)? {
         // -4/-6 affect cluster hostname discovery only in the pinned CLI.
         let result = if config.connect_timeout > 0.0 && config.connect_timeout.is_finite() {
             TcpStream::connect_timeout(
@@ -589,11 +684,46 @@ mod tests {
     use std::net::TcpListener;
     use std::thread;
 
+    #[cfg(unix)]
+    #[test]
+    fn native_service_and_sockaddr_preserve_hiredis_port_semantics() {
+        assert_eq!(&tcp_service(200017), b"20001\0");
+        assert_eq!(&tcp_service(-1), b"-1\0\0\0\0");
+        assert_eq!(&tcp_service(i32::MIN), b"-2147\0");
+        assert_eq!(&tcp_service(i32::MAX), b"21474\0");
+        for (host, port) in [(&b"127.0.0.1"[..], 85537), (b"::1", 200017)] {
+            let addresses = tcp_addresses(host, port).unwrap();
+            assert!(!addresses.is_empty());
+            assert!(addresses.iter().all(|address| address.port() == 20001));
+            assert!(addresses.iter().all(|address| address.ip().is_loopback()));
+        }
+        let error = tcp_addresses(b"127.0.0.1", -1).unwrap_err();
+        assert_eq!(error_text(&error), "Servname not supported for ai_socktype");
+    }
+
+    // Pinned hiredis net.c snprintf(_port,6,"%d",port): six decimal
+    // characters lose their last digit before getaddrinfo sees the service.
+    #[cfg(unix)]
+    #[test]
+    fn tcp_six_digit_service_reaches_owned_five_digit_port() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let config = Config {
+            port: i32::from(listener.local_addr().unwrap().port()) * 10 + 7,
+            connect_timeout: 0.02,
+            ..Config::default()
+        };
+        let session = Session::connect(&config).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        drop(server);
+        drop(session);
+    }
+
     fn push_peer(response: Vec<u8>) -> (Session, thread::JoinHandle<Reply>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let config = Config {
-            port: listener.local_addr().unwrap().port(),
+            port: i32::from(listener.local_addr().unwrap().port()),
             ..Config::default()
         };
         let worker = thread::spawn(move || {
@@ -829,7 +959,7 @@ mod tests {
     fn command_after_eof_keeps_context_error_without_writing_again() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let config = Config {
-            port: listener.local_addr().unwrap().port(),
+            port: i32::from(listener.local_addr().unwrap().port()),
             ..Config::default()
         };
         let worker = thread::spawn(move || {
@@ -861,7 +991,7 @@ mod tests {
     fn disconnect_closes_socket_and_discards_buffered_replies() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let config = Config {
-            port: listener.local_addr().unwrap().port(),
+            port: i32::from(listener.local_addr().unwrap().port()),
             ..Config::default()
         };
         let worker = thread::spawn(move || {
@@ -905,7 +1035,7 @@ mod tests {
     fn persistent_connection_preserves_binary_commands_and_buffered_replies() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let config = Config {
-            port: listener.local_addr().unwrap().port(),
+            port: i32::from(listener.local_addr().unwrap().port()),
             ..Config::default()
         };
         let worker = thread::spawn(move || {
@@ -941,7 +1071,7 @@ mod tests {
     fn failed_database_selection_remains_pending_after_authentication() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let config = Config {
-            port: listener.local_addr().unwrap().port(),
+            port: i32::from(listener.local_addr().unwrap().port()),
             ..Config::default()
         };
         let worker = thread::spawn(move || {
@@ -998,7 +1128,7 @@ mod tests {
     fn interrupted_partial_reply_is_retained_for_the_next_read() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let config = Config {
-            port: listener.local_addr().unwrap().port(),
+            port: i32::from(listener.local_addr().unwrap().port()),
             ..Config::default()
         };
         let (sent_tx, sent_rx) = std::sync::mpsc::channel();

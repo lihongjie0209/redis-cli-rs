@@ -214,6 +214,8 @@ def main():
     parser.add_argument('--candidate', type=Path, required=True)
     parser.add_argument('--artifacts', type=Path, required=True)
     parser.add_argument('--only')
+    parser.add_argument('--include-uri-ports', action='store_true',
+                        help='add separate URI decimal-prefix/int-overflow probes; default122 unchanged')
     parser.add_argument('--timeout', type=float, default=2)
     parser.add_argument('--isolated', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -241,18 +243,40 @@ def main():
     for name, build, target_pings, ub in cases():
         for repl in (False, True):
             for tty in (False, True):
-                plans.append((f'redirect/{name}/{"repl" if repl else "command"}/{"faketty" if tty else "notty"}', build, repl, tty, target_pings, ub, None))
+                plans.append((f'redirect/{name}/{"repl" if repl else "command"}/{"faketty" if tty else "notty"}', build, repl, tty, target_pings, ub, None, None))
     for value in (b'{port}', b'{highport}', b'{sixport}', b'{port}suffix', b'+{port}', b'000{port}', b'-1', b'65536', b'70000', b'junk', b'""'):
         for tty in (False, True):
             plans.append(('connect/'+value.decode()+'/'+('faketty' if tty else 'notty'), None, True, tty,
-                          1 if any(token in value for token in (b'{port}', b'{highport}', b'{sixport}')) else 0, False, value))
-    for name, build, repl, tty, target_pings, ub, connect_value in plans:
+                          1 if any(token in value for token in (b'{port}', b'{highport}', b'{sixport}')) else 0, False, value, None))
+    if args.include_uri_ports:
+        uri_cases = [
+            ('valid', b'{port}', 1, False), ('suffix-db', b'{port}suffix/2', 1, False),
+            ('plus', b'+{port}', 1, False), ('high', b'{highport}', 0, False),
+            ('six-digits', b'{sixport}', 0, False), ('negative', b'-1', 0, False),
+            ('65536', b'65536', 0, False), ('70000', b'70000', 0, False),
+            ('int-max', b'2147483647', 0, False), ('int-min', b'-2147483648', 0, False),
+            ('empty', b'', 0, False), ('junk', b'junk', 0, False),
+            ('int-overflow', b'2147483648', 0, True),
+            ('int-wrap', b'4294967297', 0, True), ('int-underflow', b'-2147483649', 0, True),
+            ('long-overflow', b'18446744073709551616', 0, True),
+            ('long-underflow', b'-18446744073709551617', 0, True),
+        ]
+        for name, value, count, numeric_ub in uri_cases:
+            for tty in (False, True):
+                plans.append(('uri/'+name+'/'+('faketty' if tty else 'notty'), None, False, tty,
+                              count, False, None, (value, numeric_ub, b'127.0.0.1')))
+        for name, host, count in [('ipv6', b'[::1]', 1), ('raw-ff-host', b'\xff', 0)]:
+            for tty in (False, True):
+                plans.append(('uri/'+name+'/'+('faketty' if tty else 'notty'), None, False, tty,
+                              count, False, None, (b'{port}', False, host)))
+    for name, build, repl, tty, target_pings, ub, connect_value, uri_value in plans:
         if args.only and not re.search(args.only, name):
             continue
         folder = args.artifacts/name.replace('/', '--')
         folder.mkdir()
         row = {'name': name, 'held_c_ub': ub, 'expected_reference_target_pings': target_pings,
-               'expected_reference_status': None if ub else (0 if repl or target_pings else 1)}
+               'expected_reference_status': None if ub else (0 if repl or target_pings else 1),
+               'held_c_atoi_overflow_ub': bool(uri_value and uri_value[1])}
         farm = None
         try:
             farm = Farm()
@@ -264,6 +288,11 @@ def main():
             stdin = b'PING\nquit\n' if repl else b''
             if connect_value is not None:
                 stdin = b'CONNECT 127.0.0.1 '+connect_value.replace(b'{port}', port).replace(b'{highport}', str(int(port)+65536).encode()).replace(b'{sixport}', port+b'7')+b'\nPING\nquit\n'
+            if uri_value is not None:
+                value, _, host = uri_value
+                value = value.replace(b'{port}', port).replace(b'{highport}', str(int(port)+65536).encode()).replace(b'{sixport}', port+b'7')
+                argv = [b'-u', b'redis://'+host+b':'+value, b'PING']
+                stdin = b''
             row.update(argv_hex=[v.hex() for v in argv], stdin_hex=stdin.hex(), faketty=tty,
                        redirect_hex=redirect.hex() if redirect else None)
             for role in ('reference', 'candidate'):
@@ -279,6 +308,8 @@ def main():
             row['raw_tuple_equal'] = all(reference[k] == candidate[k] for k in keys)
             if ub:
                 classification = 'held-c-null-pointer-ub'
+            elif row['held_c_atoi_overflow_ub']:
+                classification = 'held-c-atoi-overflow-ub'
             elif reference['timeout'] or reference['status'] < 0 or reference['fixture_errors']:
                 classification = 'held-reference-exception'
             elif reference['status'] != row['expected_reference_status'] or count_target_pings(reference['effects']) != target_pings:

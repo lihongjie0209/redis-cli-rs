@@ -503,10 +503,10 @@ fn info_version(info: &[u8]) -> Option<Vec<u8>> {
 }
 fn connected_server_version(reply: &Reply) -> Option<Vec<u8>> {
     redis_cli_rs::help::validate_server_info(reply);
-    Some(match reply {
-        Reply::Bulk(info) | Reply::Verbatim(_, info) => info_version(info).unwrap_or_default(),
-        _ => Vec::new(),
-    })
+    match reply {
+        Reply::Bulk(info) | Reply::Verbatim(_, info) => info_version(info),
+        _ => Some(Vec::new()),
+    }
 }
 
 fn legacy_help(session: &mut Session) -> Help {
@@ -741,16 +741,13 @@ fn execute(
             if let Reply::Error(error) = &reply
                 && config.cluster
                 && (error.starts_with(b"MOVED ") || error.starts_with(b"ASK "))
-                && let Some((slot, host, port, asking)) = redirect(error, &config.host)
+                && let Some((slot, host, port, asking)) = redirect(error, &config.host_bytes)
             {
-                config.host_bytes = host.as_bytes().to_vec();
-                config.host = host;
+                config.host = String::from_utf8_lossy(&host).into_owned();
+                config.host_bytes = host;
                 config.port = port;
                 if interactive {
-                    println!(
-                        "-> Redirected to slot [{slot}] located at {}:{}",
-                        config.host, config.port
-                    );
+                    io::stdout().write_all(&redirect_message(slot, &config.host_bytes, port))?;
                 }
                 let Some(new_session) = connect(config, false)? else {
                     return Ok(1);
@@ -1031,21 +1028,33 @@ fn wait_subscribed(session: &mut Session, config: &Config) -> io::Result<()> {
     Ok(())
 }
 
-fn redirect(error: &[u8], previous_host: &str) -> Option<(String, String, u16, bool)> {
-    let mut words = std::str::from_utf8(error).ok()?.split_whitespace();
-    let asking = words.next()? == "ASK";
-    let slot = words.next()?.to_owned();
-    let (host, port) = words.next()?.rsplit_once(':')?;
+// Pinned redis-cli.c cliReadReply mutates a C-string using literal spaces
+// and its last colon. Missing separators are upstream NULL-pointer UB; safely
+// declining those inputs remains an explicit held divergence.
+fn redirect(error: &[u8], previous_host: &[u8]) -> Option<(i32, Vec<u8>, i32, bool)> {
+    let error = c_string(error);
+    let first = error.iter().position(|&b| b == b' ')?;
+    let second = first + 1 + error[first + 1..].iter().position(|&b| b == b' ')?;
+    let endpoint = &error[second + 1..];
+    let colon = endpoint.iter().rposition(|&b| b == b':')?;
+    let host = if colon == 0 {
+        c_string(previous_host)
+    } else {
+        &endpoint[..colon]
+    };
     Some((
-        slot,
-        if host.is_empty() {
-            previous_host.to_owned()
-        } else {
-            host.trim_matches(['[', ']']).to_owned()
-        },
-        port.parse().ok()?,
-        asking,
+        args::atoi(&error[first + 1..second]),
+        host.to_vec(),
+        args::atoi(&endpoint[colon + 1..]),
+        error.starts_with(b"ASK "),
     ))
+}
+
+fn redirect_message(slot: i32, host: &[u8], port: i32) -> Vec<u8> {
+    let mut message = format!("-> Redirected to slot [{slot}] located at ").into_bytes();
+    message.extend_from_slice(host);
+    message.extend_from_slice(format!(":{port}\n").as_bytes());
+    message
 }
 
 fn dotfile(env: &str, name: &str) -> Option<std::path::PathBuf> {
@@ -1304,9 +1313,7 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
         if command.len() == 3 && equal(&command[0], b"CONNECT") {
             config.host = String::from_utf8_lossy(c_string(&command[1])).into_owned();
             config.host_bytes = c_string(&command[1]).to_vec();
-            config.port = String::from_utf8_lossy(c_string(&command[2]))
-                .parse()
-                .unwrap_or(0);
+            config.port = args::atoi(&command[2]);
             session = connect(&config, false)?;
             if let Some(active) = &mut session {
                 let _ = initialize(active, &config);
@@ -1396,15 +1403,19 @@ mod tests {
         assert_eq!(repeat_delay_micros(0.0000019), 1);
         assert_eq!(repeat_delay_micros(-4294.967296), 0);
     }
+    // Pinned redis-cli.c cliGetServerVersionFromContext: missing key returns
+    // NULL; command ERROR/EOF returns sdsempty. Original reference fixture JSON
+    // artifacts/help-info-before-review/info-missing-version/reference.json
+    // SHA256 dc98a0ad9fdd8e026ffedc5317ec06a52bc32d587023962194b14b823e449ed9.
     #[test]
-    fn connected_info_failure_caches_empty_version_instead_of_disconnected() {
+    fn connected_info_error_and_missing_key_have_distinct_versions() {
         assert_eq!(
             connected_server_version(&Reply::Error(b"NOPERM".to_vec())),
             Some(vec![])
         );
         assert_eq!(
             connected_server_version(&Reply::Bulk(b"missing key".to_vec())),
-            Some(vec![])
+            None
         );
     }
     #[test]
@@ -1492,10 +1503,60 @@ mod tests {
     #[test]
     fn moved_empty_endpoint_preserves_previous_host() {
         assert_eq!(
-            redirect(b"MOVED 42 :6380", "localhost"),
-            Some(("42".into(), "localhost".into(), 6380, false))
+            redirect(b"MOVED 42 :6380", b"localhost"),
+            Some((42, b"localhost".to_vec(), 6380, false))
         );
     }
+    // Pinned redis-cli.c cliReadReply first/second literal space and atoi.
+    #[test]
+    fn redirect_numeric_prefixes_are_not_strict_rust_numbers() {
+        assert_eq!(
+            redirect(b"MOVED 00042tail 127.0.0.1:6380suffix", b"localhost"),
+            Some((42, b"127.0.0.1".to_vec(), 6380, false))
+        );
+        assert_eq!(
+            redirect(b"MOVED 42 \xff:6380", b"localhost"),
+            Some((42, vec![0xff], 6380, false))
+        );
+    }
+
+    #[test]
+    fn redirect_uses_literal_spaces_last_colon_and_c_string_bytes() {
+        for (input, expected) in [
+            (
+                &b"MOVED  127.0.0.1:20001"[..],
+                (0, b"127.0.0.1".to_vec(), 20001, false),
+            ),
+            (
+                b"MOVED -0002tail :+20001suffix",
+                (-2, vec![0xff], 20001, false),
+            ),
+            (
+                b"MOVED 42 127.0.0.1:20001 ignored:1",
+                (42, b"127.0.0.1:20001 ignored".to_vec(), 1, false),
+            ),
+            (b"ASK +42tail [::1]:-1", (42, b"[::1]".to_vec(), -1, true)),
+            (
+                b"MOVED 42 \xff:20001tail\0 ignored:99",
+                (42, vec![0xff], 20001, false),
+            ),
+        ] {
+            assert_eq!(redirect(input, &[0xff]), Some(expected));
+        }
+        for input in [
+            &b"MOVED 42"[..],
+            b"MOVED 42 nowhere",
+            b"MOVED 42\t127.0.0.1:20001",
+        ] {
+            // Source NULL-pointer UB stays an explicitly held safe divergence.
+            assert_eq!(redirect(input, b"old"), None);
+        }
+        assert_eq!(
+            redirect_message(-2, &[0xff, b' ', b'x'], -1),
+            b"-> Redirected to slot [-2] located at \xff x:-1\n"
+        );
+    }
+
     #[test]
     fn handshake_server_errors_return_failed_connection_status() {
         use std::io::BufReader;
@@ -1503,7 +1564,7 @@ mod tests {
         for stage in 0..5 {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let mut config = Config {
-                port: listener.local_addr().unwrap().port(),
+                port: i32::from(listener.local_addr().unwrap().port()),
                 ..Config::default()
             };
             let expected = match stage {
@@ -1563,15 +1624,15 @@ mod tests {
         assert_eq!(errors, b"\nI/O error\n");
     }
     #[test]
-    fn asking_ipv6_endpoint_is_parsed() {
+    fn source_redirect_preserves_ipv6_brackets_as_hostname_bytes() {
         assert_eq!(
-            redirect(b"ASK 42 [::1]:6380", "localhost"),
-            Some(("42".into(), "::1".into(), 6380, true))
+            redirect(b"ASK 42 [::1]:6380", b"localhost"),
+            Some((42, b"[::1]".to_vec(), 6380, true))
         );
     }
     #[test]
     fn malformed_redirect_does_not_panic() {
-        assert_eq!(redirect(b"MOVED bad", "localhost"), None);
+        assert_eq!(redirect(b"MOVED bad", b"localhost"), None);
     }
     #[test]
     fn special_command_output_applies_only_to_matching_subcommands() {

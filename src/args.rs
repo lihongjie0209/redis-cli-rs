@@ -4,7 +4,7 @@ use std::ffi::OsString;
 #[derive(Debug, Clone)]
 pub struct Config {
     pub host: String,
-    pub port: u16,
+    pub port: i32,
     pub socket: Option<String>,
     pub user: Option<Vec<u8>>,
     pub auth: Option<Vec<u8>>,
@@ -455,7 +455,14 @@ fn parse_body(
                     b"-n" => c.db = i64::from(integer(v) as i32),
                     b"-a" | b"--pass" => c.auth = Some(v.clone()),
                     b"--user" => c.user = Some(v.clone()),
-                    b"-u" => uri(v, &mut c)?,
+                    b"-u" => {
+                        uri(v, &mut c)?;
+                        // parseRedisUri uses atoi, but parseOptions validates
+                        // immediately, before subsequent flags or --help.
+                        if !(0..=65535).contains(&c.port) {
+                            return Err(b"Invalid server port.\n".to_vec());
+                        }
+                    }
                     b"-X" => c.stdin_tag = Some(v.clone()),
                     b"-d" => c.delimiter = v.clone(),
                     b"-D" => c.bulk_delimiter = v.clone(),
@@ -553,8 +560,19 @@ fn integer(v: &[u8]) -> i64 {
     }
 }
 
-fn port(v: &[u8]) -> Result<u16, Vec<u8>> {
-    u16::try_from(integer(v) as i32).map_err(|_| b"Invalid server port.\n".to_vec())
+/// Pinned libc atoi: decimal prefix via signed-long conversion, then int cast.
+/// Values outside C int range model the pinned libc conversion, not portable C.
+pub fn atoi(v: &[u8]) -> i32 {
+    integer(crate::input::c_string(v)) as i32
+}
+
+fn port(v: &[u8]) -> Result<i32, Vec<u8>> {
+    let value = atoi(v);
+    if (0..=65535).contains(&value) {
+        Ok(value)
+    } else {
+        Err(b"Invalid server port.\n".to_vec())
+    }
 }
 
 fn c_double(v: &[u8]) -> (f64, usize) {
@@ -644,12 +662,12 @@ fn uri(v: &[u8], c: &mut Config) -> Result<(), Vec<u8>> {
             host = &host[1..];
             if let Some(close) = rest.iter().position(|&c| c == b']') {
                 if rest.get(close + 1) == Some(&b':') {
-                    c.port = port(&rest[close + 2..])?;
+                    c.port = atoi(&rest[close + 2..]);
                 }
                 host = &rest[1..close];
             }
         } else if let Some(colon) = rest.iter().position(|&c| c == b':') {
-            c.port = port(&rest[colon + 1..])?;
+            c.port = atoi(&rest[colon + 1..]);
             host = &rest[..colon];
         }
         c.host_bytes = host.to_vec();
@@ -674,6 +692,53 @@ mod tests {
             _ => panic!("expected Run"),
         }
     }
+    #[test]
+    fn shared_atoi_uses_c_prefix_and_int_width() {
+        for (input, expected) in [
+            (&b" \t\r\n\x0b\x0c-42tail"[..], -42),
+            (b"+20001suffix", 20001),
+            (b"2147483647", i32::MAX),
+            (b"-2147483648", i32::MIN),
+            (b"17\0ignored", 17),
+            (b"junk", 0),
+            (b"", 0),
+        ] {
+            assert_eq!(atoi(input), expected);
+        }
+        assert_eq!(
+            parse(vec!["-p".into(), "65536".into()]).err().unwrap(),
+            b"Invalid server port.\n"
+        );
+    }
+
+    // Pinned cli_common.c522/528 uses atoi; its caller redis-cli.c2805–2811
+    // immediately validates range, before any later option can override it.
+    #[test]
+    fn uri_parser_uses_atoi_but_u_caller_range_checks_immediately() {
+        for (value, expected) in [
+            ("redis://127.0.0.1:65536", 65536_i32),
+            ("redis://127.0.0.1:-1", -1),
+            ("redis://127.0.0.1:20001suffix", 20001),
+        ] {
+            let mut config = Config::default();
+            uri(value.as_bytes(), &mut config).unwrap();
+            assert_eq!(config.port, expected);
+        }
+        assert_eq!(run(&["-u", "redis://127.0.0.1:20001suffix"]).port, 20001);
+        for value in [
+            "redis://127.0.0.1:65536",
+            "redis://127.0.0.1:-1",
+            "redis://127.0.0.1:200017",
+        ] {
+            assert_eq!(
+                parse(vec!["-u".into(), value.into(), "--help".into()])
+                    .err()
+                    .unwrap(),
+                b"Invalid server port.\n"
+            );
+        }
+    }
+
     #[test]
     fn command_stops_option_parsing() {
         let c = run(&["-p", "6380tail", "SET", "--raw", "-x"]);

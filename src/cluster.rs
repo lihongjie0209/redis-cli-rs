@@ -453,7 +453,7 @@ fn connect_node_mode(config: &Config, info: NodeInfo, source: bool) -> io::Resul
         );
         return Err(io::Error::from(io::ErrorKind::AddrNotAvailable));
     }
-    config.port = info.port as u16;
+    config.port = info.port;
     config.socket = None;
     config.socket_bytes = None;
     let mut session = match Session::connect(&config) {
@@ -3313,7 +3313,7 @@ mod tests {
         let first = serve(source_listener, false);
         let second = serve(global_listener, true);
         let source_config = Config {
-            port: source_port,
+            port: i32::from(source_port),
             ..Config::default()
         };
         let mut source = connect_node(
@@ -3330,7 +3330,7 @@ mod tests {
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
         let global_config = Config {
-            port: global_port,
+            port: i32::from(global_port),
             auth: Some(b"ignored-after-reconnect".to_vec()),
             db: 3,
             connect_timeout: 1.0,
