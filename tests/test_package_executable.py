@@ -76,7 +76,8 @@ class ExecutablePackageTests(unittest.TestCase):
         self.smoke_summary = {'all_passed': True, 'passed': 5, 'total': 5, 'manifest': '/private/path/manifest.json',
                               'results': [self.row(name) for name in MODULE.DEFAULT_CASES]}
         self.linkage = {'schema_version': 1, 'binary_sha256': digest(self.binary.read_bytes()),
-                        'target': 'x86_64-unknown-linux-gnu', 'inspection': 'readelf', 'components': []}
+                        'target': 'x86_64-unknown-linux-gnu', 'inspection': 'readelf', 'components': [],
+                        'evidence': {'dynamic_libraries': [], 'openssl': None}}
         self.record = {'schema_version': 1, 'compatibility_status': 'not-accepted',
                        'artifact': {'name': 'redis-cli-rs', 'version': '0.1.0', 'target': self.linkage['target'], 'features': [],
                                     'binary_sha256': self.linkage['binary_sha256'], 'binary_size': self.binary.stat().st_size,
@@ -292,6 +293,11 @@ class ExecutablePackageTests(unittest.TestCase):
             self.package()
 
     def add_openssl(self):
+        if not self.record['artifact']['features']:
+            self.record['artifact']['features'] = ['tls']
+            self.smoke_manifest['tls_feature'] = True
+            self.smoke_summary.update(total=7, passed=7)
+            self.smoke_summary['results'] += [self.row('tls-ping'), self.row('tls-binary-echo')]
         notice = self.root / 'openssl-notice.txt'
         notice.write_bytes(b'Full synthetic OpenSSL text\xff\x00\n')
         component = {'id': 'openssl', 'name': 'OpenSSL', 'version': '3.0.0', 'distribution': 'bundled',
@@ -299,6 +305,10 @@ class ExecutablePackageTests(unittest.TestCase):
                      'notice_kind': 'full-text', 'notice_sha256': digest(notice.read_bytes())}
         self.record['native_components'] = [component]
         self.linkage['components'] = [component]
+        self.linkage['evidence']['openssl'] = {'version_text': 'OpenSSL 3.0.0 7 Sep 2021',
+                                                'header_sha256': '1' * 64,
+                                                'libraries': [{'name': 'libssl.a', 'sha256': '2' * 64, 'size': 12},
+                                                              {'name': 'libcrypto.a', 'sha256': '3' * 64, 'size': 24}]}
         self.native = {'openssl': notice}
 
     def test_tls_requires_seven_cases_openssl_and_exact_notices(self):
@@ -346,6 +356,91 @@ class ExecutablePackageTests(unittest.TestCase):
         self.save()
         with self.assertRaisesRegex(ValueError, 'key/cert'):
             self.package()
+
+    def test_linkage_requires_closed_evidence(self):
+        del self.linkage['evidence']
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'fields'):
+            self.package()
+
+    def test_static_openssl_evidence_integrity_and_dynamic_contradictions(self):
+        self.record['artifact']['features'] = ['tls']
+        self.smoke_manifest['tls_feature'] = True
+        self.smoke_summary.update(total=7, passed=7)
+        self.smoke_summary['results'] += [self.row('tls-ping'), self.row('tls-binary-echo')]
+        self.add_openssl()
+        original = copy.deepcopy(self.linkage['evidence'])
+        mutations = [lambda e: e.update(openssl=None),
+                     lambda e: e['openssl'].update(header_sha256='bad'),
+                     lambda e: e['openssl'].update(version_text='OpenSSL 9.0.0'),
+                     lambda e: e['openssl'].update(version_text='Python ssl OpenSSL 3.0.0'),
+                     lambda e: e['openssl']['libraries'].pop(),
+                     lambda e: e['openssl']['libraries'][0].update(size=0),
+                     lambda e: e['openssl']['libraries'][0].update(size=True),
+                     lambda e: e['openssl']['libraries'][0].update(sha256='bad'),
+                     lambda e: e['openssl']['libraries'][0].update(name='../libssl.a'),
+                     lambda e: e['openssl']['libraries'][0].update(name='libssl.so'),
+                     lambda e: e['openssl']['libraries'][1].update(name='libssl.a'),
+                     lambda e: e['openssl'].update(unreviewed='extra')]
+        for mutate in mutations:
+            self.linkage['evidence'] = copy.deepcopy(original)
+            mutate(self.linkage['evidence'])
+            self.save()
+            with self.assertRaisesRegex(ValueError, 'evidence|OpenSSL|archive|hash|digest|fields|library'):
+                self.package()
+        for imported in ('libssl.so.3', '/usr/lib/libcrypto.3.dylib', 'SSLEAY32.dll', 'libeay32.dll'):
+            self.linkage['evidence'] = copy.deepcopy(original)
+            self.linkage['evidence']['dynamic_libraries'] = [imported]
+            self.save()
+            with self.assertRaisesRegex(ValueError, 'static.*dynamic|dynamic.*static'):
+                self.package()
+        self.linkage['evidence'] = original
+        self.linkage['evidence']['dynamic_libraries'] = ['/usr/lib/libSystem.B.dylib', 'libc.so.6']
+        self.save()
+        self.package('valid-evidence.tar.gz')
+        self.linkage['evidence']['openssl']['libraries'][0]['name'] = 'ssl.lib'
+        self.linkage['evidence']['openssl']['libraries'][1]['name'] = 'crypto.lib'
+        self.save()
+        self.package('valid-lib-evidence.zip', 'zip')
+        self.record['artifact']['features'] = []
+        with self.assertRaisesRegex(ValueError, 'static.*dynamic'):
+            MODULE.linkage_evidence({'dynamic_libraries': ['libssl.so.3'], 'openssl': None}, self.record)
+
+    def test_os_provided_dynamic_openssl_control(self):
+        self.add_openssl()
+        self.record['native_components'][0].update(distribution='os-provided', linkage='dynamic')
+        self.linkage['components'] = copy.deepcopy(self.record['native_components'])
+        self.linkage['evidence']['openssl']['libraries'] = []
+        self.linkage['evidence']['dynamic_libraries'] = ['libssl.so.3', 'libcrypto.so.3']
+        self.save()
+        self.package('dynamic-os-openssl.zip', 'zip')
+        self.linkage['evidence']['openssl']['libraries'] = [{'name': 'libssl.a', 'sha256': 'a' * 64, 'size': 12}]
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'dynamic.*static archives'):
+            self.package()
+
+    def test_default_and_loader_evidence_guards(self):
+        original = copy.deepcopy(self.linkage['evidence'])
+        mutations = [lambda e: e.update(dynamic_libraries='libc.so'),
+                     lambda e: e.update(dynamic_libraries=['libc.so', 'LIBC.SO']),
+                     lambda e: e.update(dynamic_libraries=['/home/builder/private.so']),
+                     lambda e: e.update(dynamic_libraries=['/tmp/library.so']),
+                     lambda e: e.update(dynamic_libraries=['/var/tmp/library.so']),
+                     lambda e: e.update(dynamic_libraries=['/']),
+                     lambda e: e.update(dynamic_libraries=['C:/Users/builder/library.dll']),
+                     lambda e: e.update(dynamic_libraries=['../libc.so']),
+                     lambda e: e.update(dynamic_libraries=[12]),
+                     lambda e: e.update(extra='unknown'),
+                     lambda e: e.update(openssl={'version_text': 'unexpected'})]
+        for mutate in mutations:
+            self.linkage['evidence'] = copy.deepcopy(original)
+            mutate(self.linkage['evidence'])
+            self.save()
+            with self.assertRaises(ValueError):
+                self.package()
+        self.linkage['evidence'] = {'dynamic_libraries': ['/usr/lib/libSystem.B.dylib'], 'openssl': None}
+        self.save()
+        self.package('public-loader.tar.gz')
 
     def test_os_provided_not_redistributed_and_linkage_mismatch(self):
         component = {'id': 'libc', 'name': 'libc', 'version': 'system', 'distribution': 'os-provided',

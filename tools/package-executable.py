@@ -249,7 +249,7 @@ def public_metadata(value):
         for item in value:
             public_metadata(item)
     elif isinstance(value, str):
-        if re.search(r'(?:^|[\s"=])(?:/(?:root|home|Users|tmp|private|mnt)/|[A-Za-z]:[\\/])', value):
+        if re.search(r'(?:^|[\s"=])(?:/(?:root|home|Users|tmp|private|mnt|temp|var/(?:tmp|folders)|run/user|dev/shm)/|[A-Za-z]:[\\/])', value):
             raise ValueError('physical machine path in public metadata')
 
 
@@ -374,14 +374,75 @@ def smoke_projection(manifest, summary, record, upstream):
             'results': sorted(rows, key=lambda row: row['case'])}
 
 
+def linkage_evidence(value, record):
+    fields(value, ('dynamic_libraries', 'openssl'), 'linkage evidence')
+    imported = value['dynamic_libraries']
+    if not isinstance(imported, list):
+        raise ValueError('linkage evidence dynamic_libraries must be a list')
+    seen = set()
+    for name in imported:
+        if (not isinstance(name, str) or not name or "\\" in name or ':' in name
+                or any(ord(c) < 33 for c in name)
+                or any(p in ('', '.', '..') for p in name.lstrip('/').split('/'))
+                or name.startswith('//')
+                or name.casefold() in seen):
+            raise ValueError('unsafe or duplicate dynamic library evidence name')
+        # Public loader paths such as /usr/lib/libSystem.B.dylib and @rpath
+        # names are provenance, not files selected for reading or redistribution.
+        public_metadata(name)
+        seen.add(name.casefold())
+    if any(c['name'].casefold() == 'openssl' and c['linkage'] == 'static'
+           for c in record['native_components']):
+        for name in imported:
+            if re.match(r'(?:libssl|libcrypto|ssleay|libeay)', PurePosixPath(name).name, re.I):
+                raise ValueError('static OpenSSL claim contradicts dynamic OpenSSL library import')
+    openssl = value['openssl']
+    if record['artifact']['features'] != ['tls']:
+        if openssl is not None:
+            raise ValueError('default linkage evidence requires openssl=null')
+        return
+    fields(openssl, ('version_text', 'header_sha256', 'libraries'), 'OpenSSL evidence')
+    component = next(c for c in record['native_components'] if c['name'].casefold() == 'openssl')
+    version = openssl['version_text']
+    match = re.fullmatch(r'OpenSSL ([A-Za-z0-9.+_-]+)(?: [A-Za-z0-9 .()+_-]+)?', version) if isinstance(version, str) else None
+    if match is None or match.group(1) != component['version']:
+        raise ValueError('OpenSSL evidence header version must equal native component version; no Python SSL substitution')
+    hex_digest(openssl['header_sha256'])
+    libraries = openssl['libraries']
+    if not isinstance(libraries, list):
+        raise ValueError('OpenSSL archive evidence must be a list')
+    if component['linkage'] == 'static':
+        if len(libraries) != 2:
+            raise ValueError('static OpenSSL evidence needs exactly ssl and crypto archives')
+        roles = set()
+        names = set()
+        for library in libraries:
+            fields(library, ('name', 'sha256', 'size'), 'OpenSSL archive evidence')
+            name = library['name']
+            if not isinstance(name, str):
+                raise ValueError('OpenSSL archive logical basename required')
+            match = re.fullmatch(r'(?:lib)?(ssl|crypto)\.(?:a|lib)', name, re.I)
+            if match is None or name.casefold() in names or match.group(1).casefold() in roles:
+                raise ValueError('OpenSSL archive names must be unique ssl/crypto .a/.lib logical basenames')
+            names.add(name.casefold())
+            roles.add(match.group(1).casefold())
+            hex_digest(library['sha256'])
+            if type(library['size']) is not int or library['size'] <= 0:
+                raise ValueError('OpenSSL archive evidence needs positive byte size')
+    elif libraries:
+        raise ValueError('dynamic OpenSSL evidence must not claim linked static archives')
+    public_metadata(openssl)
+
+
 def native_payloads(record, report, inputs):
-    fields(report, ('schema_version', 'binary_sha256', 'target', 'inspection', 'components'), 'linkage report')
+    fields(report, ('schema_version', 'binary_sha256', 'target', 'inspection', 'components', 'evidence'), 'linkage report')
     if (type(report['schema_version']) is not int or report['schema_version'] != 1
             or report['binary_sha256'] != record['artifact']['binary_sha256']
             or report['target'] != record['artifact']['target']
             or report['components'] != record['native_components']
             or report['inspection'] not in ('readelf', 'otool', 'dumpbin', 'objdump', 'llvm-readobj', 'manual-reviewed')):
         raise ValueError('linkage report differs from explicitly bound binary/target/components')
+    linkage_evidence(report['evidence'], record)
     expected = {c['id']: c['notice_sha256'] for c in record['native_components'] if c['notice_sha256'] is not None}
     if set(inputs) != set(expected):
         raise ValueError('native notice inputs must exactly match required notice components')
