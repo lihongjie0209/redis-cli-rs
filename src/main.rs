@@ -414,7 +414,32 @@ fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<bool> 
         io::stderr().write_all(b"\n")?;
         return Ok(false);
     }
+    configure_push_handler(session, config);
     Ok(true)
+}
+
+fn configure_push_handler(session: &mut Session, config: &Config) {
+    if !config
+        .show_pushes
+        .unwrap_or_else(|| io::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some())
+    {
+        return;
+    }
+    let output = mode(config);
+    let command_delimiter = config.bulk_delimiter.clone();
+    let element_delimiter = config.delimiter.clone();
+    session.set_push_handler(move |reply| {
+        match format_push_reply(reply, output, &command_delimiter, &element_delimiter) {
+            Ok(bytes) => {
+                let _ = io::stdout().write_all(&bytes);
+            }
+            Err(message) => {
+                let _ = writeln!(io::stderr(), "{message}");
+                // The C callback exits immediately on unsupported reply types.
+                std::process::exit(1);
+            }
+        }
+    });
 }
 
 fn select_database(session: &mut Session, config: &Config) -> io::Result<bool> {
@@ -746,9 +771,7 @@ fn execute(
             if matches!(reply, Reply::Push(_)) {
                 if session.subscribed {
                     emit(&reply, config, command)?;
-                } else if config.show_pushes.unwrap_or_else(|| {
-                    io::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some()
-                }) {
+                } else if session.has_push_handler() {
                     let bytes = format_push_reply(
                         &reply,
                         mode(config),

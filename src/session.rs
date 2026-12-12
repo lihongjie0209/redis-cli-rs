@@ -293,6 +293,10 @@ impl Session {
     /// Handle out-of-band PUSH replies consumed by `command`. The default
     /// discards them, matching hiredis redisPushAutoFree. Raw `read` does not
     /// invoke this handler; its caller owns PUSH/pubsub dispatch.
+    pub fn has_push_handler(&self) -> bool {
+        self.push_handler.is_some()
+    }
+
     pub fn set_push_handler(&mut self, handler: impl FnMut(&Reply) + Send + 'static) {
         self.push_handler = Some(Box::new(handler));
     }
