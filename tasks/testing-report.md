@@ -659,3 +659,18 @@ sockaddr/nonblocking behavior; no Unix acceptance claimed. Owner protocol's live
 TLS reconnect alert6 and ignored-SIGPIPE abrupt6 pass separately, while default
 abrupt TLS SIGPIPE remains open. LDB restart/default-SIGPIPE and cluster import
 reconnect status gaps remain open. Full compatibility is not established.
+
+
+### TLS reconnect BIO snapshot follow-up
+
+Protocol owner reports all15 exact stdout/stderr/status/decrypted-RESP comparisons
+passing on immutable candidate SHA256
+cbfb6b321752d31a3570ed6aba7f40d8f269480b7cdf460320acf8952b09acbd.
+Tester inspected /tmp/rcli-tls-bio-ready/{abrupt,alert,ignore}/summary.json:
+all3 abrupt-default,6 fatal-alert/retry and6 inherited-SIGPIPE-ignore cases record
+exact_output_status_wire_equal=true with expected connection counts. Abrupt
+cases observe SIGPIPE(-13) and two connections. Timing is separately classified.
+Owner's GDB evidence locates native OpenSSL alert send EPIPE/SIGPIPE during the
+replacement SSL_connect. The previously open abrupt EOF gap is resolved for
+this snapshot; parent TLS commit/integration remains pending. This updates the
+historical open-gap statements above without claiming broader SSL parity.
