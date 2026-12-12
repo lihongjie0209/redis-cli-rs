@@ -7190,5 +7190,114 @@
         "outcome": "ok"
       }
     ]
+  },
+  {
+    "label": "host-root-c5b3aef-default-release-cluster20",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/host-root-release-original-cluster20/run-g9f43umw/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "unit/cluster/cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/artifacts/host-root-c5b3aef-pins/default-release.binary",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/host-root-release-original-cluster20/run-g9f43umw/binaries/redis-cli",
+        "sha256": "17d2a88337d6534420b51b3d7363d43f4b691bde9dcd5850c381890ca1fc60f4"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/host-root-release-original-cluster20/run-g9f43umw/binaries/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [],
+    "partial_selection": false,
+    "tls": false,
+    "tcl_tls_version": null,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 40.40349025998148,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Create 3 node cluster",
+        "outcome": "ok"
+      },
+      {
+        "name": "Run blocking command on cluster node3",
+        "outcome": "ok"
+      },
+      {
+        "name": "Perform a Resharding",
+        "outcome": "ok"
+      },
+      {
+        "name": "Verify command got unblocked after resharding",
+        "outcome": "ok"
+      },
+      {
+        "name": "Wait for cluster to be stable",
+        "outcome": "ok"
+      },
+      {
+        "name": "use previous hostip in \"cluster-preferred-endpoint-type unknown-endpoint\" mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Sanity test push cmd after resharding",
+        "outcome": "ok"
+      },
+      {
+        "name": "Run blocking command again on cluster node1",
+        "outcome": "ok"
+      },
+      {
+        "name": "Kill a cluster node and wait for fail state",
+        "outcome": "ok"
+      },
+      {
+        "name": "Verify command got unblocked after cluster failure",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli --cluster check accepts bracketed IPv6 address",
+        "outcome": "ok"
+      },
+      {
+        "name": "Functions are added to new node on redis-cli cluster add-node",
+        "outcome": "ok"
+      },
+      {
+        "name": "Migrate the last slot away from a node using redis-cli",
+        "outcome": "ok"
+      },
+      {
+        "name": "Rebalance without --user and without -a should succeed",
+        "outcome": "ok"
+      },
+      {
+        "name": "Rebalance with --user but no -a should not CROSSSLOT",
+        "outcome": "ok"
+      },
+      {
+        "name": "Rebalance with --user and -a should succeed",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -4 --cluster create using 127.0.0.1 with cluster-port",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -4 --cluster add-node using 127.0.0.1 with cluster-port",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -4 --cluster create using localhost with cluster-port",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -4 --cluster add-node using localhost with cluster-port",
+        "outcome": "ok"
+      }
+    ]
   }
 ]
