@@ -8,5 +8,7 @@
     "BUILD_TLS": "no",
     "OPT": "-O2"
   },
-  "status": "build pending"
+  "status": "built",
+  "manifest": "artifacts/reference/build-manifest.json",
+  "cli_sha256": "3649977f961b98ca529afabaa50ae3349e3287bb0baa97f4b10dfa5fda787165"
 }

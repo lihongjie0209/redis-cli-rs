@@ -11,3 +11,7 @@ Timestamps, random sampling, ephemeral addresses, timing and server identifiers 
 A passing milestone is only acceptance of its enumerated cases. Full compatibility requires the entire ledger to be implemented and verified, no unreviewed skips or expected failures, plus upstream CLI/cluster regression suites, adversarial fixtures and release-platform checks. Finite tests are evidence, not a proof of equivalence for all possible inputs.
 
 Parent reviews code, runs checks and differential tests, records gaps, then accepts commits. Testing agent must not change expected results to conceal candidate defects.
+
+## Upstream test migration
+
+Track redis-cli.tcl, cluster/cli.tcl, CLI support helpers, hint suite, and relevant hiredis SDS/parser tests. Preserve test-name-to-Rust-case mapping and exact source commit. Reuse upstream Tcl suites by parameterizing executable paths where practical; migrate deterministic logic into Rust unit tests. Keep expensive tests for effects only observable externally. A failure fix includes its smallest unit regression whenever possible, then a differential case.

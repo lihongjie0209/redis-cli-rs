@@ -1,1 +1,296 @@
-fn main() {}
+use redis_cli_rs::args::{self, Action, Config};
+use redis_cli_rs::input::split_args;
+use redis_cli_rs::output::{OutputMode, format_reply};
+use redis_cli_rs::resp::Reply;
+use redis_cli_rs::session::{Session, error_text};
+use std::io::{self, BufRead, IsTerminal, Read, Write};
+use std::process::ExitCode;
+use std::time::Duration;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => ExitCode::from(code),
+        Err(error) => {
+            let _ = writeln!(io::stderr(), "Error: {}", error_text(&error));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> io::Result<u8> {
+    let action = match args::parse(std::env::args_os().skip(1).collect()) {
+        Ok(action) => action,
+        Err(message) => {
+            io::stderr().write_all(&message)?;
+            return Ok(1);
+        }
+    };
+    let mut config = match action {
+        Action::Run(config) => config,
+        Action::Help => {
+            io::stdout().write_all(include_bytes!("../data/help.txt"))?;
+            return Ok(0);
+        }
+        Action::Version => {
+            io::stdout().write_all(include_bytes!("../data/version.txt"))?;
+            return Ok(0);
+        }
+    };
+    io::stderr().write_all(&config.warnings)?;
+    if config.command.is_empty() {
+        return repl(config);
+    }
+    // Upstream probes the connection before validating quoted arguments or reading stdin.
+    let mut session = connect(&config)?;
+    if let Some(active) = &mut session { initialize(active, &config)?; }
+    let mut command = std::mem::take(&mut config.command);
+    if config.quoted_input {
+        for arg in &mut command {
+            match split_args(arg) {
+                Ok(mut words) if words.len() == 1 => *arg = words.remove(0),
+                _ => {
+                    io::stdout().write_all(b"Invalid quoted string\n")?;
+                    return Ok(1);
+                }
+            }
+        }
+    }
+    if config.stdin_last {
+        let mut input = Vec::new();
+        io::stdin().read_to_end(&mut input)?;
+        command.push(input);
+    } else if let Some(tag) = &config.stdin_tag {
+        let Some(arg) = command.iter_mut().find(|arg| *arg == tag) else {
+            io::stderr().write_all(b"Using -X option but stdin tag not match.\n")?;
+            return Ok(1);
+        };
+        arg.clear();
+        io::stdin().read_to_end(arg)?;
+    }
+    let Some(mut session) = session else { return Ok(1) };
+    execute(&mut session, &mut config, &command, false)
+}
+
+fn connect(config: &Config) -> io::Result<Option<Session>> {
+    match Session::connect(config) {
+        Ok(session) => Ok(Some(session)),
+        Err(error) => {
+            let target = config.socket.clone().unwrap_or_else(|| format!("{}:{}", config.host, config.port));
+            writeln!(io::stderr(), "Could not connect to Redis at {target}: {}", error_text(&error))?;
+            Ok(None)
+        }
+    }
+}
+
+fn initialize(session: &mut Session, config: &Config) -> io::Result<()> {
+    if let Some(auth) = &config.auth {
+        let mut command = vec![b"AUTH".to_vec()];
+        if let Some(user) = &config.user { command.push(user.clone()); }
+        command.push(auth.clone());
+        if let Reply::Error(error) = session.command(&command)? {
+            io::stderr().write_all(b"AUTH failed: ")?;
+            io::stderr().write_all(&error)?;
+            io::stderr().write_all(b"\n")?;
+            return Ok(());
+        }
+    }
+    if config.db != 0 {
+        if let Reply::Error(error) = session.command(&[b"SELECT".to_vec(), config.db.to_string().into_bytes()])? {
+            write!(io::stderr(), "SELECT {} failed: ", config.db)?;
+            io::stderr().write_all(&error)?;
+            io::stderr().write_all(b"\n")?;
+            return Ok(());
+        }
+    }
+    if config.resp3 && !config.resp2 {
+        if let Reply::Error(error) = session.command(&[b"HELLO".to_vec(), b"3".to_vec()])? {
+            io::stderr().write_all(b"HELLO 3 failed: ")?;
+            io::stderr().write_all(&error)?;
+            io::stderr().write_all(b"\n")?;
+        }
+    }
+    Ok(())
+}
+
+fn mode(config: &Config) -> OutputMode {
+    match config.output.as_deref() {
+        Some("raw") => OutputMode::Raw,
+        Some("csv") => OutputMode::Csv,
+        Some("json") => OutputMode::Json,
+        Some("quoted-json") => OutputMode::QuotedJson,
+        Some("standard") | Some("no-raw") => OutputMode::Standard,
+        _ if io::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some() => OutputMode::Standard,
+        _ => OutputMode::Raw,
+    }
+}
+
+fn equal(arg: &[u8], expected: &[u8]) -> bool { arg.eq_ignore_ascii_case(expected) }
+
+fn verbatim(command: &[Vec<u8>]) -> bool {
+    let Some(name) = command.first() else { return false };
+    if equal(name, b"INFO") || equal(name, b"LOLWUT") { return true; }
+    let Some(sub) = command.get(1) else { return false };
+    (equal(name, b"DEBUG") && [b"htstats".as_slice(), b"htstats-key", b"client-eviction"].iter().any(|v| equal(sub, v)))
+        || (equal(name, b"MEMORY") && [b"malloc-stats".as_slice(), b"doctor"].iter().any(|v| equal(sub, v)))
+        || (equal(name, b"CLUSTER") && command.len() == 2 && [b"nodes".as_slice(), b"info"].iter().any(|v| equal(sub, v)))
+        || (equal(name, b"CLIENT") && [b"list".as_slice(), b"info"].iter().any(|v| equal(sub, v)))
+        || (equal(name, b"LATENCY") && ((command.len() == 3 && equal(sub,b"graph")) || (command.len() == 2 && equal(sub,b"doctor"))))
+        || (equal(name, b"PROXY") && equal(sub,b"info"))
+}
+
+fn emit(reply: &Reply, config: &Config, command: &[Vec<u8>]) -> io::Result<()> {
+    let bytes = if verbatim(command) {
+        format_reply(reply, OutputMode::Raw, b"", &config.bulk_delimiter)
+    } else {
+        format_reply(reply, mode(config), &config.delimiter, &config.bulk_delimiter)
+    };
+    let mut out = io::stdout().lock();
+    out.write_all(&bytes)?;
+    out.flush()
+}
+
+fn execute(session: &mut Session, config: &mut Config, command: &[Vec<u8>], interactive: bool) -> io::Result<u8> {
+    let Some(name) = command.first() else { return Ok(0) };
+    let mut count = 0i64;
+    while config.repeat < 0 || count < config.repeat {
+        session.send(command)?;
+        let mut redirects = 0;
+        let reply = loop {
+            let reply = match session.read() {
+                Ok(reply) => reply,
+                Err(_) if equal(name, b"SHUTDOWN") => return Ok(0),
+                Err(error) => return Err(error),
+            };
+            if let Reply::Error(error) = &reply {
+                if config.cluster && (error.starts_with(b"MOVED ") || error.starts_with(b"ASK ")) && redirects < 100 {
+                    if let Some((slot, host, port, asking)) = redirect(error, &config.host) {
+                        config.host_bytes = host.as_bytes().to_vec();
+                        config.host = host;
+                        config.port = port;
+                        if interactive { println!("-> Redirected to slot [{slot}] located at {}:{}", config.host, config.port); }
+                        let Some(new_session) = connect(config)? else { return Ok(1) };
+                        *session = new_session;
+                        initialize(session, config)?;
+                        if asking { let _ = session.command(&[b"ASKING".to_vec()])?; }
+                        session.send(command)?;
+                        redirects += 1;
+                        continue;
+                    }
+                }
+            }
+            if matches!(reply, Reply::Push(_)) && !is_subscribe(name) {
+                if io::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some() { emit(&reply, config, command)?; }
+                continue;
+            }
+            break reply;
+        };
+        if config.exit_on_error && !interactive {
+            if let Reply::Error(error) = &reply {
+                io::stderr().write_all(error)?;
+                io::stderr().write_all(b"\n")?;
+                return Ok(1);
+            }
+        }
+        emit(&reply, config, command)?;
+        if !matches!(reply, Reply::Error(_)) {
+            if equal(name,b"SELECT") && command.len() == 2 {
+                if let Ok(db) = String::from_utf8_lossy(&command[1]).parse() { config.db = db; }
+            }
+            if equal(name,b"RESET") { config.db = 0; }
+            if equal(name,b"MONITOR") || is_subscribe(name) {
+                loop { emit(&session.read()?, config, command)?; }
+            }
+        }
+        count += 1;
+        if config.interval > 0.0 && config.interval.is_finite() {
+            std::thread::sleep(Duration::from_secs_f64(config.interval));
+        }
+    }
+    Ok(0)
+}
+
+fn is_subscribe(name: &[u8]) -> bool {
+    [b"SUBSCRIBE".as_slice(), b"PSUBSCRIBE", b"SSUBSCRIBE"].iter().any(|v| equal(name, v))
+}
+
+fn redirect(error: &[u8], previous_host: &str) -> Option<(String, String, u16, bool)> {
+    let mut words = std::str::from_utf8(error).ok()?.split_whitespace();
+    let asking = words.next()? == "ASK";
+    let slot = words.next()?.to_owned();
+    let (host, port) = words.next()?.rsplit_once(':')?;
+    Some((slot, if host.is_empty() { previous_host.to_owned() } else { host.trim_matches(['[',']']).to_owned() }, port.parse().ok()?, asking))
+}
+
+fn repl(mut config: Config) -> io::Result<u8> {
+    let mut session = connect(&config)?;
+    if let Some(session) = &mut session { initialize(session, &config)?; }
+    let prompt = io::stdin().is_terminal() || std::env::var_os("FAKETTY_WITH_PROMPT").is_some();
+    let stdin = io::stdin();
+    let mut input = stdin.lock();
+    loop {
+        if prompt {
+            match &session {
+                None => print!("not connected> "),
+                Some(_) => {
+                    if let Some(socket) = &config.socket { print!("redis {socket}"); }
+                    else { print!("{}:{}", config.host, config.port); }
+                    if config.db != 0 { print!("[{}]",config.db); }
+                    print!("> ");
+                }
+            }
+            io::stdout().flush()?;
+        }
+        let mut line = Vec::new();
+        if input.read_until(b'\n', &mut line)? == 0 { break; }
+        while matches!(line.last(), Some(b'\n' | b'\r')) { line.pop(); }
+        let mut command = match split_args(&line) {
+            Ok(command) => command,
+            Err(_) => { println!("Invalid argument(s)"); continue; }
+        };
+        if command.is_empty() { continue; }
+        if equal(&command[0],b"QUIT") || equal(&command[0],b"EXIT") { break; }
+        if command.len() == 1 && equal(&command[0],b"CLEAR") { print!("\x1b[H\x1b[2J"); continue; }
+        if equal(&command[0],b"RESTART") { println!("Use 'restart' only in Lua debugging mode."); continue; }
+        config.repeat = 1;
+        if command.len() > 1 {
+            if let Ok(repeat) = String::from_utf8_lossy(&command[0]).parse::<i64>() {
+                if repeat <= 0 { println!("Invalid redis-cli repeat command option value."); continue; }
+                config.repeat = repeat;
+                command.remove(0);
+            }
+        }
+        if session.is_none() {
+            session = connect(&config)?;
+            if let Some(session) = &mut session { initialize(session,&config)?; }
+        }
+        if let Some(active) = &mut session {
+            if let Err(error) = execute(active, &mut config, &command, true) {
+                eprintln!("Error: {}", error_text(&error));
+                session = None;
+            }
+        }
+    }
+    Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn moved_empty_endpoint_preserves_previous_host() {
+        assert_eq!(redirect(b"MOVED 42 :6380", "localhost"), Some(("42".into(),"localhost".into(),6380,false)));
+    }
+    #[test]
+    fn asking_ipv6_endpoint_is_parsed() {
+        assert_eq!(redirect(b"ASK 42 [::1]:6380", "localhost"), Some(("42".into(),"::1".into(),6380,true)));
+    }
+    #[test]
+    fn malformed_redirect_does_not_panic() {
+        assert_eq!(redirect(b"MOVED bad", "localhost"),None);
+    }
+    #[test]
+    fn special_command_output_applies_only_to_matching_subcommands() {
+        assert!(verbatim(&[b"CLUSTER".to_vec(),b"NODES".to_vec()]));
+        assert!(!verbatim(&[b"CLUSTER".to_vec(),b"SLOTS".to_vec()]));
+    }
+}
