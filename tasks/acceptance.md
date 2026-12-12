@@ -2,14 +2,14 @@
 
 Full compatibility remains NOT ACCEPTED; the original first-integration record below is historical and superseded only where newer evidence exists.
 
-Latest integrated implementation checkpoint (09d99aa; subsequent test receipts are scoped to their recorded snapshots):
+Latest integrated implementation checkpoint (ec69bb9; subsequent test receipts are scoped to their recorded snapshots):
 
-- Locked Rust checks pass: 226 library + 19 executable tests without TLS; 229 library + 19 executable tests with TLS. Formatting and all-target/all-feature Clippy with warnings denied pass.
+- Locked Rust checks pass: 229 library + 22 executable tests without TLS; 233 library + 22 executable tests with TLS. Formatting and all-target/all-feature Clippy with warnings denied pass.
 - All 105 option paths are implemented. Latest unchanged 1047-case audit per build records 2038 healthy exact matches, zero mismatches and 56 explicitly held observations. Held observations remain outside healthy parity.
 - Latest unchanged original suites passed default 91/91 and TLS 82/82 after the REPL diagnostic flush fix. Cluster 20/20 and TLS-specific 13/13 passed on the preceding native-stdio snapshot. These results are not automatically transferred to subsequent changes.
 - Unified native stdio passed 30/30 cases per build, including 26 exact process cases and four separately classified visibility checks. Earlier 14/30 and 21/30 failures remain retained.
 - Encrypted RDB/functions stream audit passed unchanged 60/60 after matching fatal tool exit cleanup. Three optional encrypted pipe cases also passed, with randomized ECHO sentinel bytes retained and validated semantically rather than claimed byte-equal.
-- The EVAL fread fix has unit coverage for empty/partial reads after an I/O error; independent unchanged five-case process validation passes on both builds (artifacts/eval-file-reader-fixed-default and -tls). Backup nodes.json save failures and ordinary TLS command error cleanup remain under independent review.
+- The EVAL fread fix has unit coverage for empty/partial reads after an I/O error; independent unchanged five-case process validation passes on both builds (artifacts/eval-file-reader-fixed-default and -tls). Backup nodes.json save handling passes ten exact process/wire/file-state cases per build. Ordinary TLS command errors pass 20/20 including peer-close behavior; the shared SSL read change is undergoing the unchanged encrypted stream regression. Hint-file open/read ordering passes four exact cases per build. Python harness unit tests pass 34/34.
 
 Open discrepancies include upstream allocator-dependent Lua-debugger restart/import reconnect faults, missing redirect delimiter NULL faults, undefined numeric conversions and Unix pathname termination behavior. These are retained as explicit gaps, not healthy matches. Additional platform and error-path dimensions remain unvalidated. Finite passing suites do not establish complete parity.
 
