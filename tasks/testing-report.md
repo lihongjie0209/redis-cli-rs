@@ -995,3 +995,19 @@ Parent will handle partial-read-error retention in isolated unit; this bounded
 external stage does not simulate arbitrary filesystem partial failures.
 TLS fclose/exit peer behavior remains protocol-owned stream work; no duplicate.
 Awaiting correctedBUILDREADY for bounded5 rerun, no full91 repeat for this change.
+
+
+### EVAL reader registered fix bounded verification
+
+Parent09d99aa BOTHBUILDREADY; unchanged eval-file5/5 exact passes EACH build at
+artifacts/eval-file-reader-fixed-default and eval-file-reader-fixed-tls.
+Directory now sends EVAL empty0 and receives nilLF/exit0 as source; emptyfile,
+binaryNUL/rawFF script, missingrawFF openerror and commaargs remain exact.
+Snapshots:
+default SHA256 4a6a042c7abc7af9fb1a391ad93d71e8061efd5fe862380301356118b9e63fe0
+tls SHA256 24503626135c496c8c2d90abbb06550a69eb922d64dc7ef38455c6cfeb6eb586
+Earlier directory4/5 failure remains retained; no assertions or toolcases
+changed. Parent isolated-unit coverage handles partial-read-error retention;
+these external5 do not simulate arbitrary partial filesystem errors. TLS-enabled
+binary uses plainTCP here; encrypted openfailure close behavior remains separate
+protocol-owned tool. No full91 or originalmodegroup repeated for this smallfix.
