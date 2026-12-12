@@ -188,6 +188,17 @@ jobs:
               command.extend(['--registry-source-root', str(root)])
           subprocess.run(command, check=True)
           PY
+      - name: Inventory Windows CRT notice candidates
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          & ./tools/windows-crt-inventory.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'CRT inventory self-test failed' }
+          & ./tools/windows-crt-inventory.ps1 -OutputPath artifacts/windows-crt-inventory.json
+          if ($LASTEXITCODE -ne 0) { throw 'CRT inventory failed' }
+          # Candidate metadata is not selected-linker or redistribution acceptance.
       - name: Preserve native smoke reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -202,6 +213,7 @@ jobs:
             artifacts/native-smoke/*/first.stdout
             artifacts/native-smoke/*/first.stderr
             artifacts/native-linkage.txt
+            artifacts/windows-crt-inventory.json
       # Executable archives are added only with their complete license/linkage
       # bundles and native smoke receipts. A green cross-check is insufficient.
 

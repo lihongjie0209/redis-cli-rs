@@ -81,3 +81,9 @@ receipts and a verified publication workflow are still release work. The
 current workflow does not upload incomplete executable bundles or create a
 release/tag. The project version 0.1.0 remains separate from the emulated
 Redis `--version` output. See [release requirements](../tasks/release-0.1.0.md).
+
+Windows jobs also run the bounded CRT inventory self-test and retain logical
+notice/archive candidate metadata. The inventory never exports license contents
+or physical installation paths. Candidate metadata and a static import check
+do not prove the actual selected CRT archive set or redistribution terms;
+Windows executable packaging remains gated on that separate review.

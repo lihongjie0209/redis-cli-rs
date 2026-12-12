@@ -132,3 +132,11 @@ guards. It inventories candidate files only; no license grant, actual hosted
 linker selection or complete MSVC static-runtime redistribution acceptance is
 implied. Public development repository creation before final acceptance is a
 pending user timing choice. No remote, tag, upload, release or cleanup has occurred.
+
+The prepared Windows native CI lane now runs the bounded CRT metadata inventory
+and its12 self-checks, and preserves only its logical candidate JSON alongside
+native reports. This supplies future hosted evidence for review, not permission
+or actual linker provenance. Local native PowerShell5.1 self-checks and local
+actionlint1.7.12 pass; no hosted job has run. Root Linux all-feature291+22,
+formatting, locked all-target/all-feature Clippy and Python129 pass after the
+registered test-domain correction. Windows packaging remains fail-closed.
