@@ -107,6 +107,37 @@ class OverlayTests(unittest.TestCase):
             self.assertEqual(digest, hashlib.sha256(b'original').hexdigest())
             self.assertTrue(snapshot.stat().st_mode & 0o111)
 
+    def test_tls_asset_copy_isolated_from_cached_fixture(self):
+        import tempfile
+        spec = importlib.util.spec_from_file_location('upstream_runner', pathlib.Path(__file__).resolve().parents[1] / 'tools/run-upstream-tests.py')
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            source = root / 'cached'
+            source.mkdir()
+            (source / 'ca.crt').write_bytes(b'fixture')
+            runner.stage_tls_assets(source, root / 'overlay/tests/tls')
+            (root / 'overlay/tests/tls/ca.crt').write_bytes(b'changed')
+            self.assertEqual((source / 'ca.crt').read_bytes(), b'fixture')
+
+    def test_preparation_timeout_cleans_owned_children(self):
+        import tempfile
+        import subprocess
+        import sys
+        import time
+        spec = importlib.util.spec_from_file_location('upstream_runner', pathlib.Path(__file__).resolve().parents[1] / 'tools/run-upstream-tests.py')
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        child = 'import time; time.sleep(0.5); open("marker", "w").write("alive")'
+        code = 'import subprocess,sys,time; subprocess.Popen([sys.executable, "-c", ' + repr(child) + ']); time.sleep(30)'
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                runner.run_preparation([sys.executable, '-c', code], root, root / 'prep.log', 0.1)
+            time.sleep(0.7)
+            self.assertFalse((root / 'marker').exists())
+
     def test_only_arguments_preserve_selectors(self):
         spec = importlib.util.spec_from_file_location('upstream_runner', pathlib.Path(__file__).resolve().parents[1] / 'tools/run-upstream-tests.py')
         runner = importlib.util.module_from_spec(spec)

@@ -24,6 +24,7 @@ def main():
     parser.add_argument('--suite', choices=['cli', 'cluster'], default='cli')
     parser.add_argument('--single', help='original Tcl suite path; defaults to integration/redis-cli')
     parser.add_argument('--tls', action='store_true', help='run original --tls mode; requires existing Tcl tls and OpenSSL, generates overlay-only test certificates')
+    parser.add_argument('--tls-assets', type=pathlib.Path, help='copy previously generated upstream TLS fixture assets into disposable overlay')
     parser.add_argument('--only', action='append', default=[], help='unchanged upstream test name/regexp selector; repeatable, partial validation')
     parser.add_argument('--timeout', type=float, default=180)
     parser.add_argument('--baseport', type=int, default=22111)
@@ -54,8 +55,10 @@ def main():
         if probe.returncode:
             raise RuntimeError('Tcl TLS prerequisite unavailable: ' + probe.stderr.decode(errors='replace'))
         tls_version = probe.stdout.decode().strip()
-        with (directory / 'certificate-generation.log').open('wb') as log:
-            subprocess.run(['bash', 'utils/gen-test-certs.sh'], cwd=overlay, stdout=log, stderr=subprocess.STDOUT, timeout=60, check=True)
+        if args.tls_assets:
+            stage_tls_assets(args.tls_assets, overlay / 'tests/tls')
+        else:
+            run_preparation(['bash', 'utils/gen-test-certs.sh'], overlay, directory / 'certificate-generation.log', 60)
     identities = {}
     for name, binary in [('redis-cli', args.candidate), ('redis-server', args.server)]:
         binary = binary.resolve()
@@ -66,13 +69,13 @@ def main():
         target.symlink_to(snapshot)
         identities[name] = {'path': str(binary), 'snapshot': str(snapshot), 'sha256': digest}
     single = args.single or ('unit/cluster/cli' if args.suite == 'cluster' else 'integration/redis-cli')
-    cmd = [tcl, 'tests/test_helper.tcl', '--single', single, '--clients', '1', '--timeout', str(max(1, int(args.timeout))), '--baseport', str(args.baseport)]
+    cmd = [tcl, 'tests/test_helper.tcl', '--single', single, '--clients', '1', '--dont-clean', '--timeout', str(max(1, int(args.timeout))), '--baseport', str(args.baseport)]
     cmd.extend(only_arguments(args.only))
     if args.tls:
         cmd.append('--tls')
     env = {k: v for k, v in os.environ.items() if not k.startswith('REDISCLI_') and k not in ('FAKETTY', 'FAKETTY_WITH_PROMPT')}
     env.update(LC_ALL='C', TERM='dumb')
-    manifest = {'source_commit': pin['commit'], 'suite': single, 'command': cmd, 'cwd': str(overlay), 'binaries': identities, 'timeout_seconds': args.timeout, 'status': 'running', 'assertions_modified': False, 'only': args.only, 'partial_selection': bool(args.only), 'tls': args.tls, 'tcl_tls_version': tls_version}
+    manifest = {'source_commit': pin['commit'], 'suite': single, 'command': cmd, 'cwd': str(overlay), 'binaries': identities, 'timeout_seconds': args.timeout, 'status': 'running', 'assertions_modified': False, 'server_logs_retained': True, 'only': args.only, 'partial_selection': bool(args.only), 'tls': args.tls, 'tcl_tls_version': tls_version, 'tls_assets_source': str(args.tls_assets.resolve()) if args.tls_assets else None}
     report = directory / 'result.json'
     report.write_text(json.dumps(manifest, indent=2) + '\n')
     started = time.monotonic()
@@ -104,6 +107,25 @@ def main():
     report.write_text(json.dumps(manifest, indent=2) + '\n')
     print(report)
     return 124 if timed_out else status
+
+
+def stage_tls_assets(source, target):
+    shutil.copytree(source, target, dirs_exist_ok=True)
+
+
+def run_preparation(command, cwd, log_path, timeout):
+    with log_path.open('wb') as log:
+        proc = subprocess.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            status = proc.wait(timeout=timeout)
+            if status:
+                raise subprocess.CalledProcessError(status, command)
+        finally:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait(timeout=3)
 
 
 def snapshot_binary(source, directory, name):

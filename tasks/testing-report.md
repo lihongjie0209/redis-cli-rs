@@ -471,3 +471,34 @@ server errors; explicit deadlines and normal exit1 are required. Wire command
 sequences and stdout/stderr/status compared exactly; fixture errors abort harness.
 Candidate validation in progress; these modes remain gaps until results accepted.
 No claim of full latency spectrum/LRU/intrinsic timing behavior from these cases.
+
+### TLS/default pipeline matrix and shutdown regression
+
+Retained immutable matrix artifacts/matrix-1nj6ixcd: default byte modes7/7,
+argument57/57 (both warning-beforehelp regressions resolved), TLS byte11/11 pass.
+TLS-feature argument57/57 also passes separately at artifacts/argument-tls-candidate;
+TLS reference-self57/57 at /tmp/rcli-argument-tls-self. Default noTLS flags reject
+exactly; feature TLS flags/help parse matches TLS official. Binary hashes in matrix.json.
+
+Full original TLS integration82/82 ok/exit0 in26.416s:
+matrix-1nj6ixcd/tls82/run-jbmi88ws. Original TLS identity group initially12/13:
+missing clean close-notify server log (not a byte-output mismatch). Exact original
+tests/unit/tls.tcl92 assertion exposed observable server effect. Parent fixed
+SslStream.shutdown on Transport drop; unchanged group13/13 passes/exit0 at
+artifacts/upstream-tls-cli-close-fixed/run-1v125trc. Underlying server logs now
+retained and include Client closed connection; no assertion modified.
+
+Harness setup correction: initial TLSCLI candidate attempt
+artifacts/upstream-tls-cli-candidate/run-6osm8_a5 never ran assertions because
+upstream openssl DH parameter generation exceeded60s. This is fixture preparation
+failure, NOT candidate failure. --tls-assets now copies previously generated,
+reference-validated upstream certs/keys/DH into each disposable overlay. No shared
+asset modified. Unit-first regressions verify copied fixture isolation and
+preparation timeout kills only owned process group including descendants.
+Runner certificate preparation now has dedicated process-group cleanup.
+Original upstream --dont-clean retention option keeps server logs instead of
+Tcl deleting them on suite exit; source assertions remain untouched. Thirteen
+harness unittests pass. Runner stays package-install-free.
+
+Goal remains active: LDB, remaining diagnostic modes, flag interactions and broader
+cluster fidelity still unaccepted despite original default91/TLS82/cluster20.
