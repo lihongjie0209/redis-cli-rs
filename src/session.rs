@@ -747,7 +747,10 @@ pub fn error_text(error: &io::Error) -> String {
         return "Server closed the connection".to_owned();
     }
     if error.kind() == io::ErrorKind::TimedOut && error.raw_os_error().is_none() {
+        #[cfg(unix)]
         return error_text(&io::Error::from_raw_os_error(libc::ETIMEDOUT));
+        #[cfg(not(unix))]
+        return "Connection timed out".to_owned();
     }
     let text = error.to_string();
     let text = text
@@ -1166,6 +1169,31 @@ mod tests {
             "Connection timed out"
         );
     }
+    #[cfg(windows)]
+    #[test]
+    fn blocking_socket_timeout_stays_fatal_after_the_peer_resumes() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut session = Session::connect(&Config {
+            port: i32::from(listener.local_addr().unwrap().port()),
+            ..Config::default()
+        })
+        .unwrap();
+        let (mut peer, _) = listener.accept().unwrap();
+        session
+            .set_read_timeout(Some(std::time::Duration::from_millis(20)))
+            .unwrap();
+        let error = session.read().unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(
+            session.last_error().unwrap().raw_os_error(),
+            error.raw_os_error()
+        );
+        peer.write_all(b"+OK\r\n").unwrap();
+        assert_eq!(
+            session.read().unwrap_err().raw_os_error(),
+            error.raw_os_error()
+        );
+    }
     #[test]
     fn tcp_timeout_uses_source_microsecond_truncation_and_millisecond_rounding() {
         assert_eq!(tcp_timeout_duration(0.0000009).unwrap(), None);
@@ -1317,14 +1345,28 @@ mod tests {
         sent_rx
             .recv_timeout(std::time::Duration::from_secs(3))
             .unwrap();
+        #[cfg(windows)]
+        session.set_nonblocking(true).unwrap();
+        #[cfg(not(windows))]
         session
             .set_read_timeout(Some(std::time::Duration::from_millis(20)))
             .unwrap();
-        assert!(matches!(
-            session.read().unwrap_err().kind(),
-            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-        ));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            assert!(matches!(
+                session.read().unwrap_err().kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+            ));
+            if !session.pending.is_empty() {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!(session.pending, b"$5\r\nhe");
         resume_tx.send(()).unwrap();
+        #[cfg(windows)]
+        session.set_nonblocking(false).unwrap();
         session
             .set_read_timeout(Some(std::time::Duration::from_secs(3)))
             .unwrap();

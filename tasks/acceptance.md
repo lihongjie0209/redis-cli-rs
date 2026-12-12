@@ -52,3 +52,11 @@ Open final acceptance work remains all unimplemented switches/modes (105-option 
 Next priority: exact line editing and reverse-search behavior using the original suite, while keeping its assertions unchanged. Expand small Rust unit regressions for deterministic logic before exercising expensive process/PTY tests. All release work remains blocked on full ledger validation and license policy; no remote was created or publication performed.
 
 First-round agents have all reported completion and are waiting for parent direction. New Git repository and first integration round are complete; full-equivalence implementation remains open. Parent working tree and original Redis checkout are clean.
+
+## Native Windows unit audit after console integration
+
+The registered GNU Windows test targets first failed to compile: test-only fs imports were unavailable and a Unix-native service test referenced its Unix-only helper. aa2e7df fixes those test compilation scopes without removing Unix assertions. Actual native execution then found library240 pass/4 fail; binary22 pass. Full records: artifacts/windows-adapter-root-checks/windows-library-tests.stdout and windows-binary-tests.stdout.
+
+The session/source-reconnect fixes retain blocking timeout poisoning. Pinned hiredis net.c explicitly treats Windows blocking recv timeout as fatal. The partial-frame test now uses actual Windows nonblocking polling, waits until the partial bytes are buffered, then restores blocking mode; a new native timeout test verifies the original fatal error remains even after the peer sends a reply. No production polling-timeout exemption was retained. The reconnect fixture explicitly resets accepted sockets to blocking because Winsock inherits the nonblocking listener mode. Abstract TimedOut diagnostics no longer reinterpret CRT ETIMEDOUT as a Windows system error number; Unix diagnostics are unchanged.
+
+Actual Windows filtered session14/14 and reconnect1/1 pass; the two matching Unix regressions pass, formatting and all-feature Clippy pass. Records: windows-session-source-semantics.json and matching logs in artifacts/windows-adapter-root-checks. RESP hex-double failure is separately assigned to the standard MinGW C99 runtime binding; full-library acceptance remains pending its integration. This is not general Windows networking or non-Unix pipe acceptance.
