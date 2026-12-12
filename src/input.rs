@@ -337,3 +337,28 @@ mod raw_stdin_regressions {
         assert_eq!(retained, b"payload");
     }
 }
+
+/// Convert seconds to the pinned x86 CLI's signed-long microseconds.
+pub fn interval_micros(seconds: f64) -> i64 {
+    let micros = seconds * 1_000_000.0;
+    if (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&micros) {
+        micros as i64
+    } else {
+        // Pinned x86 cvttsd2si returns the integer-indefinite value here.
+        i64::MIN
+    }
+}
+#[cfg(test)]
+mod interval_regressions {
+    use super::interval_micros;
+    #[test]
+    fn source_x86_out_of_range_float_conversion_returns_long_min() {
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e100, -1e100] {
+            assert_eq!(interval_micros(value), i64::MIN);
+        }
+        assert_eq!(interval_micros(0.0000009), 0);
+        assert_eq!(interval_micros(0.0000019), 1);
+        assert_eq!(interval_micros(-0.0000019), -1);
+        assert_eq!(interval_micros(4294.967296), 4294967296);
+    }
+}

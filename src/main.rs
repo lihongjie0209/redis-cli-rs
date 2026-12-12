@@ -1329,7 +1329,7 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
 
 fn repeat_delay_micros(seconds: f64) -> u32 {
     // redis-cli stores a truncated signed long before conversion to useconds_t.
-    (seconds * 1_000_000.0) as i64 as u32
+    redis_cli_rs::input::interval_micros(seconds) as u32
 }
 
 #[cfg(test)]
