@@ -105,7 +105,7 @@ fn run() -> io::Result<u8> {
         let Some(mut session) = connect(&config, false)? else {
             return Ok(1);
         };
-        if initialize(&mut session, &config).is_err() {
+        if !matches!(initialize(&mut session, &config), Ok(true)) {
             return Ok(1);
         }
         return match tool {
@@ -223,10 +223,15 @@ fn run() -> io::Result<u8> {
     }
     if session.is_none() {
         session = connect(&config, false)?;
-        if let Some(active) = &mut session
-            && initialize(active, &config).is_err()
-        {
-            return Ok(1);
+        if let Some(active) = &mut session {
+            match initialize(active, &config) {
+                Ok(true) => {}
+                Ok(false) => {
+                    io::stderr().write_all(b"Error: \n")?;
+                    return Ok(1);
+                }
+                Err(error) => return Err(error),
+            }
         }
     }
     let Some(mut session) = session else {
@@ -274,7 +279,7 @@ fn run_eval(mut config: Config) -> io::Result<u8> {
         let Some(mut session) = connect(&config, false)? else {
             return Ok(1);
         };
-        if initialize(&mut session, &config).is_err() {
+        if !matches!(initialize(&mut session, &config), Ok(true)) {
             return Ok(1);
         }
         if config.ldb {
@@ -354,7 +359,7 @@ fn connect(config: &Config, quiet: bool) -> io::Result<Option<Session>> {
     }
 }
 
-fn initialize(session: &mut Session, config: &Config) -> io::Result<()> {
+fn initialize(session: &mut Session, config: &Config) -> io::Result<bool> {
     let result = initialize_inner(session, config);
     if result.is_err() {
         io::stderr().write_all(b"\nI/O error\n")?;
@@ -362,7 +367,7 @@ fn initialize(session: &mut Session, config: &Config) -> io::Result<()> {
     result
 }
 
-fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<()> {
+fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<bool> {
     if let Some(auth) = &config.auth {
         let mut command = vec![b"AUTH".to_vec()];
         if let Some(user) = &config.user {
@@ -371,22 +376,22 @@ fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<()> {
         command.push(c_string(auth).to_vec());
         if let Reply::Error(error) = session.command(&command)? {
             io::stderr().write_all(b"AUTH failed: ")?;
-            io::stderr().write_all(&error)?;
+            io::stderr().write_all(c_string(&error))?;
             io::stderr().write_all(b"\n")?;
-            return Ok(());
+            return Ok(false);
         }
     }
     if select_database(session, config)? {
-        return Ok(());
+        return Ok(false);
     }
     if config.resp3 && !config.resp2 {
         let reply = session.command(&[b"HELLO".to_vec(), b"3".to_vec()])?;
+        let rejected = matches!(reply, Reply::Error(_)) && config.resp3_explicit;
         if let Reply::Error(error) = &reply {
             io::stderr().write_all(b"HELLO 3 failed: ")?;
-            io::stderr().write_all(error)?;
+            io::stderr().write_all(c_string(error))?;
             io::stderr().write_all(b"\n")?;
         } else {
-            session.current_resp3 = true;
             let pairs = match &reply {
                 Reply::Map(pairs) => pairs
                     .iter()
@@ -406,6 +411,11 @@ fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<()> {
                 }
             }
         }
+        // cliSwitchProto sets this flag even when the server rejects HELLO.
+        session.current_resp3 = true;
+        if rejected {
+            return Ok(false);
+        }
     }
     if let Some(name) = &config.client_name
         && let Reply::Error(error) = session.command(&[
@@ -417,14 +427,15 @@ fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<()> {
         io::stderr().write_all(b"CLIENT SETNAME failed: ")?;
         io::stderr().write_all(c_string(&error))?;
         io::stderr().write_all(b"\n")?;
+        return Ok(false);
     }
-    Ok(())
+    Ok(true)
 }
 
 fn select_database(session: &mut Session, config: &Config) -> io::Result<bool> {
     if let Some(Reply::Error(error)) = session.select_database(config.db)? {
         write!(io::stderr(), "SELECT {} failed: ", config.db)?;
-        io::stderr().write_all(&error)?;
+        io::stderr().write_all(c_string(&error))?;
         io::stderr().write_all(b"\n")?;
         return Ok(true);
     }
@@ -723,7 +734,10 @@ fn execute(
                     return Ok(1);
                 };
                 *session = new_session;
-                initialize(session, config)?;
+                if !initialize(session, config)? {
+                    io::stderr().write_all(b"Error: \n")?;
+                    return Ok(1);
+                }
                 if asking
                     && !asking_reply(session.command(&[b"ASKING".to_vec()]), &mut io::stderr())?
                 {
@@ -1441,6 +1455,63 @@ mod tests {
             redirect(b"MOVED 42 :6380", "localhost"),
             Some(("42".into(), "localhost".into(), 6380, false))
         );
+    }
+    #[test]
+    fn handshake_server_errors_return_failed_connection_status() {
+        use std::io::BufReader;
+        use std::net::TcpListener;
+        for stage in 0..5 {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut config = Config {
+                port: listener.local_addr().unwrap().port(),
+                ..Config::default()
+            };
+            let expected = match stage {
+                0 => {
+                    config.auth = Some(b"pw".to_vec());
+                    vec![b"AUTH".to_vec(), b"pw".to_vec()]
+                }
+                1 => {
+                    config.db = 2;
+                    vec![b"SELECT".to_vec(), b"2".to_vec()]
+                }
+                2 => {
+                    config.resp3 = true;
+                    config.resp3_explicit = true;
+                    vec![b"HELLO".to_vec(), b"3".to_vec()]
+                }
+                3 => {
+                    config.client_name = Some(b"x".to_vec());
+                    vec![b"CLIENT".to_vec(), b"SETNAME".to_vec(), b"x".to_vec()]
+                }
+                _ => {
+                    config.resp3 = true;
+                    vec![b"HELLO".to_vec(), b"3".to_vec()]
+                }
+            };
+            let worker = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                    .unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                assert_eq!(
+                    redis_cli_rs::resp::read_reply(&mut reader).unwrap(),
+                    Reply::Array(expected.into_iter().map(Reply::Bulk).collect())
+                );
+                stream.write_all(b"-ERR fail\r\n").unwrap();
+            });
+            let mut session = Session::connect(&config).unwrap();
+            assert_eq!(
+                initialize_inner(&mut session, &config).unwrap(),
+                stage == 4,
+                "stage {stage}"
+            );
+            if stage == 2 || stage == 4 {
+                assert!(session.current_resp3);
+            }
+            worker.join().unwrap();
+        }
     }
     #[test]
     fn rejected_asking_does_not_authorize_the_redirected_command() {
