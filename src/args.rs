@@ -23,6 +23,26 @@ pub struct Config {
     pub exit_on_error: bool,
     pub no_auth_warning: bool,
     pub command: Vec<Vec<u8>>,
+    pub connect_timeout: f64,
+    pub ipv4: bool,
+    pub ipv6: bool,
+    pub client_name: Option<Vec<u8>>,
+    pub show_pushes: Option<bool>,
+    pub verbose: bool,
+    pub askpass: bool,
+    pub eval: Option<Vec<u8>>,
+    pub ldb: bool,
+    pub ldb_sync: bool,
+    pub scan: bool,
+    pub pattern: Option<Vec<u8>>,
+    pub count: i32,
+    pub pipe: bool,
+    pub pipe_timeout: i32,
+    pub rdb: Option<Vec<u8>>,
+    pub functions_rdb: bool,
+    pub replica: bool,
+    pub test_hint: Option<Vec<u8>>,
+    pub test_hint_file: Option<Vec<u8>>,
     /// Authoritative connection bytes; String fields are display conveniences.
     pub host_bytes: Vec<u8>,
     pub socket_bytes: Option<Vec<u8>>,
@@ -64,6 +84,26 @@ impl Default for Config {
             exit_on_error: false,
             no_auth_warning: false,
             command: Vec::new(),
+            connect_timeout: 0.0,
+            ipv4: false,
+            ipv6: false,
+            client_name: None,
+            show_pushes: None,
+            verbose: false,
+            askpass: false,
+            eval: None,
+            ldb: false,
+            ldb_sync: false,
+            scan: false,
+            pattern: None,
+            count: 10,
+            pipe: false,
+            pipe_timeout: 30,
+            rdb: None,
+            functions_rdb: false,
+            replica: false,
+            test_hint: None,
+            test_hint_file: None,
             resp2: false,
             resp3_explicit: false,
             warnings: Vec::new(),
@@ -94,6 +134,7 @@ fn parse_with_auth(args: Vec<OsString>, env_auth: Option<Vec<u8>>) -> Result<Act
     let args: Vec<Vec<u8>> = args.into_iter().map(bytes).collect();
     let mut c = Config::default();
     let mut i = 0;
+    let mut ordinary_rdb = false;
     while i < args.len() {
         let arg = args[i].as_slice();
         let value = args.get(i + 1);
@@ -102,6 +143,76 @@ fn parse_with_auth(args: Vec<OsString>, env_auth: Option<Vec<u8>>) -> Result<Act
             b"-h" if value.is_none() => return Ok(Action::Help),
             b"-v" | b"--version" => return Ok(Action::Version),
             b"-x" => c.stdin_last = true,
+            b"--scan" => c.scan = true,
+            b"--pipe" => c.pipe = true,
+            b"--slave" | b"--replica" => c.replica = true,
+            b"--askpass" => c.askpass = true,
+            b"--verbose" => c.verbose = true,
+            b"-4" => c.ipv4 = true,
+            b"-6" => c.ipv6 = true,
+            b"--ldb" | b"--ldb-sync-mode" => {
+                c.ldb = true;
+                c.ldb_sync = arg == b"--ldb-sync-mode";
+                c.output = Some("raw".into());
+            }
+            b"-t" | b"--name" | b"--show-pushes" | b"--eval" | b"--pattern"
+            | b"--quoted-pattern" | b"--count" | b"--pipe-timeout" | b"--rdb"
+            | b"--functions-rdb" | b"--test_hint" | b"--test_hint_file"
+                if value.is_some() =>
+            {
+                i += 1;
+                let v = &args[i];
+                match arg {
+                    b"-t" => {
+                        let (seconds, consumed) = c_double(v);
+                        if consumed != crate::input::c_string(v).len()
+                            || seconds.is_nan()
+                            || seconds < 0.0
+                        {
+                            return Err(b"Invalid connection timeout for -t.\n".to_vec());
+                        }
+                        c.connect_timeout = seconds;
+                    }
+                    b"--name" => c.client_name = Some(v.clone()),
+                    b"--show-pushes" => match v.first().map(u8::to_ascii_lowercase) {
+                        Some(b'n') => c.show_pushes = Some(false),
+                        Some(b'y') => c.show_pushes = Some(true),
+                        _ => {
+                            c.warnings
+                                .extend_from_slice(b"Unknown --show-pushes value '");
+                            c.warnings.extend_from_slice(v);
+                            c.warnings
+                                .extend_from_slice(b"' (valid: '[y]es', '[n]o')\n");
+                        }
+                    },
+                    b"--eval" => c.eval = Some(v.clone()),
+                    b"--pattern" => c.pattern = Some(v.clone()),
+                    b"--quoted-pattern" => {
+                        let mut parsed = crate::input::split_args(v).map_err(|_| {
+                            b"Invalid quoted string specified for --quoted-pattern.\n".to_vec()
+                        })?;
+                        if parsed.len() != 1 {
+                            return Err(
+                                b"Invalid quoted string specified for --quoted-pattern.\n".to_vec()
+                            );
+                        }
+                        c.pattern = Some(parsed.remove(0));
+                    }
+                    b"--count" => c.count = integer(v) as i32,
+                    b"--pipe-timeout" => c.pipe_timeout = integer(v) as i32,
+                    b"--rdb" => {
+                        ordinary_rdb = true;
+                        c.rdb = Some(v.clone());
+                    }
+                    b"--functions-rdb" => {
+                        c.functions_rdb = true;
+                        c.rdb = Some(v.clone());
+                    }
+                    b"--test_hint" => c.test_hint = Some(v.clone()),
+                    b"--test_hint_file" => c.test_hint_file = Some(v.clone()),
+                    _ => unreachable!(),
+                }
+            }
             b"--raw" => c.output = Some("raw".into()),
             b"--no-raw" => c.output = Some("standard".into()),
             b"--csv" => c.output = Some("csv".into()),
@@ -165,12 +276,26 @@ fn parse_with_auth(args: Vec<OsString>, env_auth: Option<Vec<u8>>) -> Result<Act
     if c.resp2 && c.resp3_explicit {
         return Err(b"Options -2 and -3 are mutually exclusive.\n".to_vec());
     }
+    if c.ldb && c.eval.is_none() {
+        // The executable spelling is substituted by main for this diagnostic.
+        return Err(b"Options --ldb and --ldb-sync-mode require --eval.\nTry redis-cli --help for more information.\n".to_vec());
+    }
     if !c.no_auth_warning && c.auth.is_some() {
         c.warnings.extend_from_slice(AUTH_WARNING);
+    }
+    if ordinary_rdb && c.functions_rdb {
+        c.warnings
+            .extend_from_slice(b"Option --functions-rdb and --rdb are mutually exclusive.\n");
+        return Err(c.warnings);
     }
     if c.stdin_last && c.stdin_tag.is_some() {
         c.warnings
             .extend_from_slice(b"Options -x and -X are mutually exclusive.\n");
+        return Err(c.warnings);
+    }
+    if c.ipv4 && c.ipv6 {
+        c.warnings
+            .extend_from_slice(b"Options -4 and -6 are mutually exclusive.\n");
         return Err(c.warnings);
     }
     if c.auth.is_none() {
@@ -212,18 +337,21 @@ fn port(v: &[u8]) -> Result<u16, Vec<u8>> {
     u16::try_from(integer(v) as i32).map_err(|_| b"Invalid server port.\n".to_vec())
 }
 
+fn c_double(v: &[u8]) -> (f64, usize) {
+    let value = crate::input::c_string(v);
+    let mut terminated = value.to_vec();
+    terminated.push(0);
+    let mut end = std::ptr::null_mut();
+    // SAFETY: terminated is NUL terminated, and end is a writable pointer variable.
+    let number = unsafe { libc::strtod(terminated.as_ptr().cast(), &mut end) };
+    (
+        number,
+        (end as usize).saturating_sub(terminated.as_ptr() as usize),
+    )
+}
+
 fn float_prefix(v: &[u8]) -> f64 {
-    let s = String::from_utf8_lossy(v);
-    let s = s.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '\x0b');
-    // Trying successively shorter prefixes also handles an incomplete exponent.
-    for end in (1..=s.len()).rev() {
-        if s.is_char_boundary(end)
-            && let Ok(n) = s[..end].parse::<f64>()
-        {
-            return n;
-        }
-    }
-    0.0
+    c_double(v).0
 }
 
 fn percent(v: &[u8]) -> Result<Vec<u8>, Vec<u8>> {

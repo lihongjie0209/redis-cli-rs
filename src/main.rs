@@ -1,5 +1,6 @@
 use redis_cli_rs::args::{self, Action, Config};
 use redis_cli_rs::input::{c_string, repeat_prefix, split_args};
+use redis_cli_rs::modes;
 use redis_cli_rs::output::{OutputMode, format_push_reply, try_format_reply};
 use redis_cli_rs::resp::Reply;
 use redis_cli_rs::session::{Session, error_text};
@@ -41,6 +42,51 @@ fn run() -> io::Result<u8> {
         }
     };
     io::stderr().write_all(&config.warnings)?;
+    if config.askpass {
+        let mut password = Vec::new();
+        io::stdin().lock().read_until(b'\n', &mut password)?;
+        while matches!(password.last(), Some(b'\r' | b'\n')) {
+            password.pop();
+        }
+        config.auth = Some(password);
+    }
+    if config.rdb.is_some() || config.pipe || config.scan {
+        let Some(mut session) = connect(&config, false)? else {
+            return Ok(1);
+        };
+        if initialize(&mut session, &config).is_err() {
+            return Ok(1);
+        }
+        if config.rdb.is_some() {
+            return modes::download_rdb(&mut session, &config);
+        }
+        if config.pipe {
+            return modes::pipe(&mut session, &config);
+        }
+        return modes::scan(
+            &mut session,
+            &config,
+            matches!(mode(&config), OutputMode::Standard),
+        );
+    }
+    if let Some(filename) = config.eval.clone() {
+        let Some(mut session) = connect(&config, false)? else {
+            return Ok(1);
+        };
+        if initialize(&mut session, &config).is_err() {
+            return Ok(1);
+        }
+        let command = match modes::script_command(&filename, &config.command) {
+            Ok(command) => command,
+            Err(error) => {
+                write!(io::stderr(), "Can't open file '")?;
+                io::stderr().write_all(c_string(&filename))?;
+                writeln!(io::stderr(), "': {}", error_text(&error))?;
+                return Ok(1);
+            }
+        };
+        return execute(&mut session, &mut config, &command, false);
+    }
     if config.command.is_empty() {
         return repl(config);
     }
@@ -168,6 +214,16 @@ fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<()> {
         io::stderr().write_all(&error)?;
         io::stderr().write_all(b"\n")?;
     }
+    if let Some(name) = &config.client_name
+        && let Reply::Error(error) = session.command(&[
+            b"CLIENT".to_vec(),
+            b"SETNAME".to_vec(),
+            c_string(name).to_vec(),
+        ])? {
+            io::stderr().write_all(b"CLIENT SETNAME failed: ")?;
+            io::stderr().write_all(c_string(&error))?;
+            io::stderr().write_all(b"\n")?;
+        }
     Ok(())
 }
 
@@ -303,7 +359,9 @@ fn execute(
                 continue;
             }
             if matches!(reply, Reply::Push(_)) && !is_subscribe(name) {
-                if io::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some() {
+                if config.show_pushes.unwrap_or_else(|| {
+                    io::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some()
+                }) {
                     let bytes = format_push_reply(
                         &reply,
                         mode(config),

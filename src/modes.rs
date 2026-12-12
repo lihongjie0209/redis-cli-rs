@@ -1,0 +1,407 @@
+//! Standalone CLI tools operating over a normal authenticated session.
+use crate::args::Config;
+use crate::input::c_string;
+use crate::output::{OutputMode, try_format_reply};
+use crate::resp::Reply;
+use crate::session::{Session, error_text};
+use std::io::{self, Read, Write};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+pub fn path(bytes: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        PathBuf::from(std::ffi::OsStr::from_bytes(c_string(bytes)))
+    }
+    #[cfg(not(unix))]
+    {
+        PathBuf::from(String::from_utf8_lossy(c_string(bytes)).into_owned())
+    }
+}
+
+pub fn script_command(filename: &[u8], arguments: &[Vec<u8>]) -> io::Result<Vec<Vec<u8>>> {
+    let script = std::fs::read(path(filename))?;
+    Ok(eval_arguments(script, arguments))
+}
+
+fn eval_arguments(script: Vec<u8>, arguments: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    let comma = arguments
+        .iter()
+        .position(|argument| c_string(argument) == b",");
+    let keys = comma.unwrap_or(arguments.len());
+    let mut command = vec![b"EVAL".to_vec(), script, keys.to_string().into_bytes()];
+    for (index, argument) in arguments.iter().enumerate() {
+        if Some(index) != comma {
+            command.push(argument.clone());
+        }
+    }
+    command
+}
+
+pub fn scan(session: &mut Session, config: &Config, standard: bool) -> io::Result<u8> {
+    let mut cursor = 0u64;
+    loop {
+        let mut command = vec![b"SCAN".to_vec(), cursor.to_string().into_bytes()];
+        if let Some(pattern) = &config.pattern {
+            command.extend([b"MATCH".to_vec(), pattern.clone()]);
+        }
+        command.extend([b"COUNT".to_vec(), config.count.to_string().into_bytes()]);
+        let reply = match session.command(&command) {
+            Ok(reply) => reply,
+            Err(_) => {
+                eprintln!("\nI/O error");
+                return Ok(1);
+            }
+        };
+        let keys = match scan_page(reply) {
+            Ok((next, keys)) => {
+                cursor = next;
+                keys
+            }
+            Err(message) => {
+                io::stderr().write_all(&message)?;
+                return Ok(1);
+            }
+        };
+        for key in keys {
+            if standard {
+                let formatted =
+                    try_format_reply(&Reply::Bulk(key), OutputMode::Standard, b"\n", b"\n")
+                        .map_err(io::Error::other)?;
+                io::stdout().write_all(&formatted)?;
+            } else {
+                io::stdout().write_all(c_string(&key))?;
+                io::stdout().write_all(b"\n")?;
+            }
+        }
+        sleep_interval(config.interval);
+        if cursor == 0 {
+            return Ok(0);
+        }
+    }
+}
+
+fn scan_page(reply: Reply) -> Result<(u64, Vec<Vec<u8>>), Vec<u8>> {
+    let Reply::Array(mut entries) = reply else {
+        return Err(match reply {
+            Reply::Error(error) => [b"SCAN error: ".as_slice(), c_string(&error), b"\n"].concat(),
+            _ => b"Non ARRAY response from SCAN!\n".to_vec(),
+        });
+    };
+    if entries.len() != 2 {
+        return Err(b"Invalid element count from SCAN!\n".to_vec());
+    }
+    let keys = entries.pop();
+    let cursor = entries.pop();
+    let (Some(Reply::Bulk(cursor)), Some(Reply::Array(keys))) = (cursor, keys) else {
+        return Err(b"Invalid SCAN response types\n".to_vec());
+    };
+    let next = String::from_utf8_lossy(c_string(&cursor))
+        .parse()
+        .unwrap_or(0);
+    let keys = keys
+        .into_iter()
+        .map(|key| match key {
+            Reply::Bulk(bytes) => Ok(bytes),
+            _ => Err(b"Invalid SCAN key type\n".to_vec()),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((next, keys))
+}
+
+pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
+    let mut writer = session.writer_clone()?;
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    // Match the reference's C PRNG byte generation; payload is deliberately opaque.
+    let mut magic = vec![0; 20];
+    // SAFETY: these C functions require no pointers; the CLI process generates one pipe marker.
+    unsafe {
+        libc::srand(libc::time(std::ptr::null_mut()) as u32);
+        for byte in &mut magic {
+            *byte = libc::rand() as u8;
+        }
+    }
+    let marker = magic.clone();
+    std::thread::spawn(move || {
+        let result = (|| -> io::Result<()> {
+            let mut input = io::stdin().lock();
+            let mut chunk = [0; 16384];
+            loop {
+                let size = input.read(&mut chunk).map_err(|e| {
+                    io::Error::other(format!("Error reading from stdin: {}", error_text(&e)))
+                })?;
+                if size == 0 {
+                    break;
+                }
+                writer.write_all(&chunk[..size]).map_err(|e| {
+                    io::Error::other(format!("Error writing to the server: {}", error_text(&e)))
+                })?;
+            }
+            println!("All data transferred. Waiting for the last reply...");
+            io::stdout().flush()?;
+            done_tx
+                .send(Ok(()))
+                .map_err(|_| io::Error::other("pipe reader closed"))?;
+            writer.write_all(b"\r\n")?;
+            crate::resp::write_command(&mut writer, &[b"ECHO".to_vec(), marker])?;
+            writer.flush()
+        })();
+        if let Err(error) = result {
+            let _ = done_tx.send(Err(error.to_string()));
+        }
+    });
+    session.set_read_timeout(Some(Duration::from_secs(1)))?;
+    let mut eof = false;
+    let mut last_read = Instant::now();
+    let mut replies = 0u64;
+    let mut errors = 0u64;
+    loop {
+        while let Ok(result) = done_rx.try_recv() {
+            match result {
+                Ok(()) => eof = true,
+                Err(message) => {
+                    eprintln!("{message}");
+                    return Ok(1);
+                }
+            }
+        }
+        match session.read() {
+            Ok(Reply::Bulk(value)) if value == magic => {
+                println!("Last reply received from server.");
+                break;
+            }
+            Ok(reply) => {
+                last_read = Instant::now();
+                if let Reply::Error(error) = reply {
+                    io::stderr().write_all(c_string(&error))?;
+                    eprintln!();
+                    errors += 1;
+                }
+                replies += 1;
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock
+                        | io::ErrorKind::TimedOut
+                        | io::ErrorKind::Interrupted
+                ) => {}
+            Err(_) => {
+                eprintln!("Error reading replies from server");
+                return Ok(1);
+            }
+        }
+        if eof
+            && config.pipe_timeout > 0
+            && last_read.elapsed().as_secs() > config.pipe_timeout as u64
+        {
+            eprintln!("No replies for {} seconds: exiting.", config.pipe_timeout);
+            errors += 1;
+            break;
+        }
+    }
+    println!("errors: {errors}, replies: {replies}");
+    Ok(u8::from(errors != 0))
+}
+
+fn sleep_interval(seconds: f64) {
+    if seconds > 0.0 && seconds.is_finite() {
+        std::thread::sleep(Duration::from_micros((seconds * 1_000_000.0) as u64));
+    }
+}
+
+pub fn replconf(session: &mut Session, key: &[u8], value: &[u8]) -> io::Result<bool> {
+    io::stderr().write_all(&[b"sending REPLCONF ".as_slice(), key, b" ", value, b"\n"].concat())?;
+    match session.command(&[b"REPLCONF".to_vec(), key.to_vec(), value.to_vec()])? {
+        Reply::Error(error) => {
+            io::stderr().write_all(
+                &[
+                    b"REPLCONF ".as_slice(),
+                    key,
+                    b" error: ",
+                    c_string(&error),
+                    b"\n",
+                ]
+                .concat(),
+            )?;
+            Ok(false)
+        }
+        _ => Ok(true),
+    }
+}
+
+pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
+    replconf(session, b"capa", b"eof")?;
+    replconf(session, b"rdb-only", b"1")?;
+    if config.functions_rdb && !replconf(session, b"rdb-filter-only", b"functions")? {
+        eprintln!("Failed requesting functions only RDB from server, aborting");
+        return Ok(1);
+    }
+    let filename = config.rdb.as_deref().unwrap_or(b"-");
+    session.write_raw(b"SYNC\r\n")?;
+    let mut header = session.read_line_raw()?;
+    while header == b"\n" || header == b"\r\n" {
+        header = session.read_line_raw()?;
+    }
+    if header.starts_with(b"-") {
+        eprintln!(
+            "SYNC with master failed: {}",
+            String::from_utf8_lossy(c_string(&header)).trim_end()
+        );
+        return Ok(1);
+    }
+    if header.starts_with(b"+FULLRESYNC") {
+        header = session.read_line_raw()?;
+    }
+    let (length, marker) = rdb_header(&header)?;
+    let name = String::from_utf8_lossy(filename);
+    let mut file = if filename == b"-" {
+        None
+    } else {
+        match std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(path(filename))
+        {
+            Ok(file) => Some(file),
+            Err(error) => {
+                eprintln!("Error opening '{name}': {}", error_text(&error));
+                return Ok(1);
+            }
+        }
+    };
+    if marker.is_some() {
+        eprintln!(
+            "SYNC sent to master, writing bytes of bulk transfer until EOF marker to '{name}'"
+        );
+    } else {
+        eprintln!(
+            "SYNC sent to master, writing {} bytes to '{name}'",
+            length.unwrap_or(0)
+        );
+    }
+    let mut count = 0u64;
+    let mut tail = Vec::new();
+    let mut buffer = [0; 4096];
+    loop {
+        let needed = length
+            .map(|n| (n - count).min(buffer.len() as u64) as usize)
+            .unwrap_or(buffer.len());
+        if needed == 0 {
+            break;
+        }
+        let size = session.read_raw(&mut buffer[..needed])?;
+        if size == 0 {
+            eprintln!("I/O Error reading RDB payload from socket");
+            return Ok(1);
+        }
+        count += size as u64;
+        if let Some(marker) = &marker {
+            tail.extend_from_slice(&buffer[..size]);
+            if tail.len() >= marker.len() && tail.ends_with(marker) {
+                let end = tail.len() - marker.len();
+                let final_len = if file.is_none() { tail.len() } else { end };
+                write_rdb(&mut file, &tail[..final_len])?;
+                count -= marker.len() as u64;
+                break;
+            }
+            if tail.len() > marker.len() {
+                let write = tail.len() - marker.len();
+                write_rdb(&mut file, &tail[..write])?;
+                tail.drain(..write);
+            }
+        } else {
+            write_rdb(&mut file, &buffer[..size])?;
+        }
+    }
+    if let Some(file) = &file {
+        if marker.is_some() {
+            file.set_len(count)?;
+        }
+        file.sync_all()?;
+    }
+    eprintln!("Transfer finished with success after {count} bytes");
+    Ok(0)
+}
+
+fn write_rdb(file: &mut Option<std::fs::File>, bytes: &[u8]) -> io::Result<()> {
+    if let Some(file) = file {
+        file.write_all(bytes)
+    } else {
+        io::stdout().write_all(bytes)
+    }
+}
+fn rdb_header(header: &[u8]) -> io::Result<(Option<u64>, Option<Vec<u8>>)> {
+    let trimmed = header.strip_suffix(b"\r\n").unwrap_or(header);
+    if let Some(marker) = trimmed.strip_prefix(b"$EOF:") {
+        if marker.len() < 40 {
+            return Err(io::Error::other("Invalid RDB EOF marker"));
+        }
+        Ok((None, Some(marker[..40].to_vec())))
+    } else if let Some(size) = trimmed.strip_prefix(b"$") {
+        let size = String::from_utf8_lossy(size)
+            .parse()
+            .map_err(|_| io::Error::other("Invalid RDB payload length"))?;
+        Ok((Some(size), None))
+    } else {
+        Err(io::Error::other("Invalid RDB transfer header"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn eval_key_separator_preserves_remaining_commas_and_binary_script() {
+        assert_eq!(
+            eval_arguments(
+                b"return '\0'".to_vec(),
+                &[
+                    b"key".to_vec(),
+                    b",".to_vec(),
+                    b"arg".to_vec(),
+                    b",".to_vec()
+                ]
+            ),
+            vec![
+                b"EVAL".to_vec(),
+                b"return '\0'".to_vec(),
+                b"1".to_vec(),
+                b"key".to_vec(),
+                b"arg".to_vec(),
+                b",".to_vec()
+            ]
+        );
+    }
+    #[test]
+    fn scan_page_preserves_binary_keys_and_next_cursor() {
+        assert_eq!(
+            scan_page(Reply::Array(vec![
+                Reply::Bulk(b"12".to_vec()),
+                Reply::Array(vec![Reply::Bulk(b"a\0b".to_vec())])
+            ]))
+            .unwrap(),
+            (12, vec![b"a\0b".to_vec()])
+        );
+    }
+    #[test]
+    fn scan_server_diagnostic_is_not_normal_reply_output() {
+        assert_eq!(
+            scan_page(Reply::Error(b"NOPERM denied".to_vec())).unwrap_err(),
+            b"SCAN error: NOPERM denied\n"
+        );
+    }
+    #[test]
+    fn replication_header_distinguishes_length_and_eof_delimiter() {
+        assert_eq!(rdb_header(b"$42\r\n").unwrap(), (Some(42), None));
+        assert_eq!(
+            rdb_header(b"$EOF:0123456789012345678901234567890123456789\r\n").unwrap(),
+            (
+                None,
+                Some(b"0123456789012345678901234567890123456789".to_vec())
+            )
+        );
+    }
+}

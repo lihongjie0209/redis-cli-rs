@@ -1,35 +1,109 @@
 //! A persistent CLI connection; commands share authentication and database state.
 use crate::args::Config;
 use crate::resp::{self, Reply};
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::net::TcpStream;
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 
-trait Stream: Read + Write {}
-impl<T: Read + Write> Stream for T {}
+enum Transport {
+    Tcp(TcpStream),
+    #[cfg(unix)]
+    Unix(UnixStream),
+}
+impl Read for Transport {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Tcp(s) => s.read(buf),
+            #[cfg(unix)]
+            Self::Unix(s) => s.read(buf),
+        }
+    }
+}
+impl Write for Transport {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Tcp(s) => s.write(buf),
+            #[cfg(unix)]
+            Self::Unix(s) => s.write(buf),
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Tcp(s) => s.flush(),
+            #[cfg(unix)]
+            Self::Unix(s) => s.flush(),
+        }
+    }
+}
 
 pub struct Session {
-    stream: BufReader<Box<dyn Stream>>,
+    stream: Transport,
+    pending: Vec<u8>,
     pub selected_db: i64,
 }
 
 impl Session {
     pub fn connect(config: &Config) -> io::Result<Self> {
         #[cfg(unix)]
-        let stream: Box<dyn Stream> = if let Some(path) = &config.socket_bytes {
+        let stream = if let Some(path) = &config.socket_bytes {
             use std::os::unix::ffi::OsStrExt;
-            Box::new(UnixStream::connect(std::ffi::OsStr::from_bytes(path))?)
+            Transport::Unix(UnixStream::connect(std::ffi::OsStr::from_bytes(path))?)
         } else {
-            Box::new(TcpStream::connect((config.host.as_str(), config.port))?)
+            Transport::Tcp(connect_tcp(config)?)
         };
         #[cfg(not(unix))]
-        let stream: Box<dyn Stream> =
-            Box::new(TcpStream::connect((config.host.as_str(), config.port))?);
+        let stream = Transport::Tcp(connect_tcp(config)?);
         Ok(Self {
-            stream: BufReader::new(stream),
+            stream,
+            pending: Vec::new(),
             selected_db: 0,
         })
+    }
+
+    pub fn writer_clone(&self) -> io::Result<Box<dyn Write + Send>> {
+        match &self.stream {
+            Transport::Tcp(s) => Ok(Box::new(s.try_clone()?)),
+            #[cfg(unix)]
+            Transport::Unix(s) => Ok(Box::new(s.try_clone()?)),
+        }
+    }
+
+    pub fn set_read_timeout(&self, timeout: Option<std::time::Duration>) -> io::Result<()> {
+        match &self.stream {
+            Transport::Tcp(s) => s.set_read_timeout(timeout),
+            #[cfg(unix)]
+            Transport::Unix(s) => s.set_read_timeout(timeout),
+        }
+    }
+
+    pub fn write_raw(&mut self, data: &[u8]) -> io::Result<()> {
+        self.stream.write_all(data)?;
+        self.stream.flush()
+    }
+
+    pub fn read_raw(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if !self.pending.is_empty() {
+            let count = buf.len().min(self.pending.len());
+            buf[..count].copy_from_slice(&self.pending[..count]);
+            self.pending.drain(..count);
+            return Ok(count);
+        }
+        self.stream.read(buf)
+    }
+
+    pub fn read_line_raw(&mut self) -> io::Result<Vec<u8>> {
+        let mut line = Vec::new();
+        loop {
+            let mut byte = [0];
+            if self.read_raw(&mut byte)? == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            line.push(byte[0]);
+            if byte[0] == b'\n' {
+                return Ok(line);
+            }
+        }
     }
 
     /// Cache only successful selections; AUTH may make a previously rejected selection possible.
@@ -45,18 +119,60 @@ impl Session {
     }
 
     pub fn send(&mut self, args: &[Vec<u8>]) -> io::Result<()> {
-        resp::write_command(self.stream.get_mut(), args)?;
-        self.stream.get_mut().flush()
+        resp::write_command(&mut self.stream, args)?;
+        self.stream.flush()
     }
 
     pub fn read(&mut self) -> io::Result<Reply> {
-        resp::read_reply(&mut self.stream)
+        loop {
+            let mut cursor = io::Cursor::new(self.pending.as_slice());
+            match resp::read_reply(&mut cursor) {
+                Ok(reply) => {
+                    let consumed = cursor.position() as usize;
+                    self.pending.drain(..consumed);
+                    return Ok(reply);
+                }
+                Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {}
+                Err(error) => return Err(error),
+            }
+            let mut bytes = [0; 16384];
+            match self.stream.read(&mut bytes) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(count) => self.pending.extend_from_slice(&bytes[..count]),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
     }
 
     pub fn command(&mut self, args: &[Vec<u8>]) -> io::Result<Reply> {
         self.send(args)?;
         self.read()
     }
+}
+
+fn connect_tcp(config: &Config) -> io::Result<TcpStream> {
+    use std::net::ToSocketAddrs;
+    let mut last = io::Error::from(io::ErrorKind::AddrNotAvailable);
+    for address in (config.host.as_str(), config.port).to_socket_addrs()? {
+        // -4/-6 affect cluster hostname discovery only in the pinned CLI.
+        let result = if config.connect_timeout > 0.0 && config.connect_timeout.is_finite() {
+            TcpStream::connect_timeout(
+                &address,
+                std::time::Duration::from_secs_f64(config.connect_timeout.max(0.000001)),
+            )
+        } else {
+            TcpStream::connect(address)
+        };
+        match result {
+            Ok(stream) => {
+                stream.set_nodelay(true)?;
+                return Ok(stream);
+            }
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
 }
 
 /// Convert OS errors into the corresponding libc message style used by hiredis.
@@ -71,6 +187,7 @@ pub fn error_text(error: &io::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::BufReader;
     use std::net::TcpListener;
     use std::thread;
 
