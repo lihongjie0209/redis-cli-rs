@@ -865,3 +865,23 @@ production edits. Parent's original pre-fix repro/unit evidence retained by
 parent; this tester run is after fix. TLS nil4 remains unrun until rebuildready;
 malformed metadata assertions/INFO guard remain separate owner work. No full
 original rerun while that known work is pending.
+
+
+### INFO fallback edges: reference correction and retained missing-version failure
+
+Extended help-metadata-regressions.py4→7 with INFO Error, validBulk missing
+version and graceful half-close EOF. EOF peer shuts its write side after a
+completeINFO request and retains any further client command: source sends no
+COMMAND afterEOF. Error and missing-version request COMMAND normally.
+Reference-self7/7 passes /tmp/rcli-help-info-self-corrected. Current default6/7
+at artifacts/help-info-before-review: nil4/INFOError/INFOEOF pass, but validBulk
+missing-version source emits builtinGEThelp137B vs candidateCRLF (same3wire,
+status0). Parent informed immediately; not accepted as parity.
+
+The requested missing-key→Someempty premise was disproved by reference and
+source921-950: NULLreply/Error returns sdsempty; validBulk without version key
+returnsNULL. Added RED/GREEN harness unit for this distinction; exact builtin
+help hash assertion avoids copying generated docs, raw output still compared
+byte-for-byte. Python25 checks pass. No production edits. HealthyLDB36 rerun
+awaits correctedBUILDREADY so stickyEOF guard and missing-version fixes can be
+validated on one frozen candidate; no other broad repeat.

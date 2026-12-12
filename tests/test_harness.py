@@ -279,3 +279,12 @@ class FailureArtifactTests(unittest.TestCase):
             record = json.loads((root / 'candidate.json').read_text())
             self.assertEqual(record['status'], -6)
             self.assertEqual(record['fixture_errors'], ['connection reset'])
+
+class InfoFallbackTests(unittest.TestCase):
+    def test_missing_version_differs_from_info_error(self):
+        path = pathlib.Path(__file__).resolve().parents[1] / 'tools/help-metadata-regressions.py'
+        module_spec = importlib.util.spec_from_file_location('metadata_edge', path)
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        self.assertNotEqual(module.expected_output_digest('info-missing-version'), module.expected_output_digest('info-error'))
+        self.assertEqual(module.expected_output_digest('info-eof'), module.expected_output_digest('info-error'))
