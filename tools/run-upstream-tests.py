@@ -53,8 +53,9 @@ def main():
         target = overlay / 'src' / name
         if target.exists():
             raise RuntimeError('archive unexpectedly contains binary ' + str(target))
-        target.symlink_to(binary)
-        identities[name] = {'path': str(binary), 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest()}
+        snapshot, digest = snapshot_binary(binary, directory / 'binaries', name)
+        target.symlink_to(snapshot)
+        identities[name] = {'path': str(binary), 'snapshot': str(snapshot), 'sha256': digest}
     single = args.single or ('unit/cluster/cli' if args.suite == 'cluster' else 'integration/redis-cli')
     cmd = [tcl, 'tests/test_helper.tcl', '--single', single, '--clients', '1', '--timeout', str(max(1, int(args.timeout))), '--baseport', str(args.baseport)]
     cmd.extend(only_arguments(args.only))
@@ -92,6 +93,19 @@ def main():
     report.write_text(json.dumps(manifest, indent=2) + '\n')
     print(report)
     return 124 if timed_out else status
+
+
+def snapshot_binary(source, directory, name):
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / name
+    # Read one opened inode; cargo replaces its output path during rebuild.
+    # Snapshot bytes and manifest hash therefore always describe the same file.
+    with source.open('rb') as stream:
+        data = stream.read()
+        mode = os.fstat(stream.fileno()).st_mode & 0o777
+    target.write_bytes(data)
+    target.chmod(mode)
+    return target.resolve(), hashlib.sha256(data).hexdigest()
 
 
 def log_counts(text):

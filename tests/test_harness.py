@@ -66,6 +66,23 @@ class OverlayTests(unittest.TestCase):
         spec.loader.exec_module(runner)
         self.assertEqual(runner.log_counts('[ok]: a\n[err]: b\n*** [err]: b (summary repeat)\n[exception]: Executing test client: bad\n[skip]: c\n'), {'original_ok_count': 1, 'original_error_count': 1, 'original_exception_count': 1, 'original_skip_count': 1})
 
+    def test_binary_snapshot_survives_parent_rebuild(self):
+        import tempfile
+        spec = importlib.util.spec_from_file_location('upstream_runner', pathlib.Path(__file__).resolve().parents[1] / 'tools/run-upstream-tests.py')
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            source = root / 'parent-cli'
+            source.write_bytes(b'original')
+            source.chmod(0o755)
+            snapshot, digest = runner.snapshot_binary(source, root / 'binaries', 'redis-cli')
+            source.write_bytes(b'rebuild')
+            self.assertEqual(snapshot.read_bytes(), b'original')
+            import hashlib
+            self.assertEqual(digest, hashlib.sha256(b'original').hexdigest())
+            self.assertTrue(snapshot.stat().st_mode & 0o111)
+
     def test_only_arguments_preserve_selectors(self):
         spec = importlib.util.spec_from_file_location('upstream_runner', pathlib.Path(__file__).resolve().parents[1] / 'tools/run-upstream-tests.py')
         runner = importlib.util.module_from_spec(spec)

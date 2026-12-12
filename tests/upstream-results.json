@@ -1057,5 +1057,154 @@
         "outcome": "ok"
       }
     ]
+  },
+  {
+    "label": "terminal-candidate",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-terminal-candidate/run-bcfgn4dj/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/target/debug/redis-cli",
+        "sha256": "5495d5ba4b3a1aebf402604a4feec9ddded5827275fcd9153526e914e4f277fa"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/^Interactive CLI"
+    ],
+    "partial_selection": true,
+    "status": 1,
+    "timed_out": false,
+    "elapsed_seconds": 10.401555477001239,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Interactive CLI: should find first search result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find and use the first search result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should be ok if there is no result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: upon submitting search, (reverse-i-search) prompt should go away",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find second search result if user presses ctrl+r again",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find second search result if user presses ctrl+s",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses ctrl+g",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses up arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses right arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses down arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses left arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist line if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist search result if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist line and move the cursor if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: INFO response should be printed raw",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Parsing quotes",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Subscribed mode",
+        "outcome": "err"
+      },
+      {
+        "name": "Interactive CLI: db_num showed in redis-cli after reconnected",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: RESP3 upgrade persists across a forced reconnect",
+        "outcome": "err"
+      },
+      {
+        "name": "Interactive CLI: explicit HELLO 2 downgrade is not silently reverted by a later reconnect",
+        "outcome": "ok"
+      }
+    ]
+  },
+  {
+    "label": "nontty-pubsub-candidate",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-nontty-pubsub-candidate/run-nenm46gt/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/target/debug/redis-cli",
+        "sha256": "5495d5ba4b3a1aebf402604a4feec9ddded5827275fcd9153526e914e4f277fa"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/^Interactive non-TTY CLI"
+    ],
+    "partial_selection": true,
+    "status": -15,
+    "timed_out": true,
+    "elapsed_seconds": 45.00347408300149,
+    "exceptions": [],
+    "scenarios": []
   }
 ]

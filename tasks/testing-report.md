@@ -271,3 +271,24 @@ Latest help-build baseline149/149 passes (artifacts/differential-help-build,
 artifacts/session-help-build. Full terminal integration and latency await parent
 ready notification. Full original candidate integration and cluster remain
 unaccepted; no skipped stage is claimed accepted.
+
+### Integrated terminal original evidence
+
+Original /^Interactive CLI selection:22 ok/2err, exit1 in10.402s at
+artifacts/upstream-terminal-candidate/run-bcfgn4dj. All14 search/history cases
+pass (initial stage failures resolved), as do scalar/array/quotes and DB reconnect.
+Remaining exact failures delivered to parent and protocol agent:
+- Subscribed mode lacks `Reading messages... (press Ctrl-C to quit or any key to type command)\n` after subscribe acknowledgements.
+- RESP3 upgrade forced reconnect returns CLIENT INFO resp=2 instead of3.
+Separate /^Interactive non-TTY CLI selection hits45s deadline with zero completed
+scenarios at artifacts/upstream-nontty-pubsub-candidate/run-gux5t11s; underlying
+source retained /tmp/rcli-up-sixgmt_q. No skip or timeout accepted as pass.
+
+Runner hardening: disposable overlay CLI/server symlinks now target immutable
+binary snapshots under artifact/binaries, not changing parent build paths.
+Manifest hashes exactly the snapshotted bytes and records original plus snapshot
+paths. Added failing-then-passing rebuild-isolation unit test; nine harness tests
+pass. This avoids mixing builds during a Tcl suite spawning multiple CLI children.
+Earlier evidence retains original paths/start hashes; future full reruns use
+snapshots. Parent terminal/latency updated;16-case nonTTY selection rerunning now
+against immutable snapshot. Timing values use original semantic assertions only.
