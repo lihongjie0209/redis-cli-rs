@@ -30,6 +30,8 @@ def main():
     parser.add_argument('--baseport', type=int, default=22111)
     parser.add_argument('--artifacts', type=pathlib.Path, default=root / 'artifacts/upstream')
     args = parser.parse_args()
+    if not valid_baseport(args.baseport):
+        parser.error('--baseport must be1024..55535 so Redis +10000 bus probes fit TCP ports')
     if args.timeout <= 0:
         parser.error('--timeout must be positive')
     for binary in (args.candidate, args.server):
@@ -107,6 +109,12 @@ def main():
     report.write_text(json.dumps(manifest, indent=2) + '\n')
     print(report)
     return 124 if timed_out else status
+
+
+def valid_baseport(port):
+    # Pinned find_available_port always probes both port and port+10000,
+    # including the Tcl controller's32-port range before any Redis starts.
+    return 1024 <= port <= 65535 - 10000
 
 
 def stage_tls_assets(source, target):

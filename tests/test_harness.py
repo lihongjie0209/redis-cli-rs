@@ -178,6 +178,15 @@ class OverlayTests(unittest.TestCase):
             time.sleep(0.7)
             self.assertFalse((root / 'marker').exists())
 
+    def test_controller_port_reserves_cluster_bus_offset(self):
+        spec = importlib.util.spec_from_file_location('upstream_runner', pathlib.Path(__file__).resolve().parents[1] / 'tools/run-upstream-tests.py')
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        self.assertTrue(runner.valid_baseport(55111))
+        self.assertTrue(runner.valid_baseport(55535))
+        self.assertFalse(runner.valid_baseport(56111))
+        self.assertFalse(runner.valid_baseport(0))
+
     def test_only_arguments_preserve_selectors(self):
         spec = importlib.util.spec_from_file_location('upstream_runner', pathlib.Path(__file__).resolve().parents[1] / 'tools/run-upstream-tests.py')
         runner = importlib.util.module_from_spec(spec)

@@ -584,3 +584,38 @@ option audit reports972cases per default/TLS,105/105names,1862healthy/34mismatch
 48separate exception cases, artifact /tmp/option-fuzz-complete. Inventory now marks
 all105 registered paths separately from byte/semantic/known-failure evidence.
 No stale unsupported-mode claim; all untested interactions remain open.
+
+### Redirected buffering and refreshed terminal/stdin targets
+
+New tools/buffering-regressions.py reference-self9/9 and candidate9/9 exact pass
+at /tmp/rcli-buffering-self and artifacts/buffering-candidate. Four statSIGINT
+cases prove first row was processed via nextINFO before signal: redirected short
+stdoutempty,70row run exactly4096rawbytes, withFAKETTYoff/on unchanged Cstdio
+buffering. Four stderrSTDOUTmerged error/config-denied cases verify complete raw
+ordering (stderr before pending header/rows). Closedstdout intrinsic explicitly
+expectsSIGPIPE and empty stderr, separately named intentional FD failure.
+Ordinary LRU semantic smoke earlier used ACTUAL stdoutPTY; no redirected buffer
+parity was inferred from it. Dedicated9byte cases now cover that distinction.
+
+Refreshed rawfd/libcgetchar build original terminal24/24 pass at
+artifacts/upstream-terminal-rawstdin; stable TTY/stdin/URI18/18 pass at
+artifacts/upstream-stable-rawstdin-retry. First stable attempt atbase56111 was
+SETUP BLOCKED beforecandidate: pinned Tcl find_available_port also probes port+
+10000, exceeding65535. Retained upstream-stable-rawstdin/run-g7iy8_k1. Added
+unit-first baseport guard1024..55535; valid41111 retry passes unchanged assertions.
+Python18harness tests pass (previous17 retained plus this guard).
+
+After sync main through8aee747, fmt and allfeature/alltarget Clippy pass; cargo
+unit run157/175 passed,18 warning regressions intentionally RED awaiting parent's
+args fix. Parent subsequently reported those regressionsGREEN177lib+11main and
+provided fresh builds; tester did not remove/skip failing source tests. Later
+source synchronization will verify updated core checks in this worktree.
+
+Option-fuzz.py remains input-owned. Latest owner audit reports2038healthy exact,
+0mismatches,56held (numeric UB/random sentinel exceptions), boundary120/120 and
+wrap/submicrosecond4/4; /tmp/option-fuzz-all-current and
+/tmp/option-fuzz-prefetch-boundaries. No parsing result claims runtime exhaustiveness.
+Ordinary latency reconnect8target fixture reference-self8/8; current pre-port root
+CLI0/8 (immediateI/O error, no reconnect). Protocol owner now reports local port8/8;
+root integration validation pending. Scan6cursor/SIGINT/wrap reference-self6/6
+prepared; bounded RDB/DNS fixtures next. No broad repeat of passed91 requested.
