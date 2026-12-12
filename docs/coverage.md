@@ -211,22 +211,22 @@ Every upstream declaration below remains unmigrated unless explicitly mapped abo
 | `tests/integration/redis-cli.tcl:1166` | test "DUMP RESTORE with -X option" { | reference ok (reference-original-cli) |
 | `tests/integration/redis-cli.tcl:1180` | test "Send eval command by using --eval option" { | reference ok (modes-reference); candidate ok (modes-candidate) |
 | `tests/integration/redis-cli.tcl:1188` | test_interactive_cli_with_prompt "db_num showed in redis-cli after reconnected" { | reference ok (reference-original-cli); candidate ok (terminal-candidate) |
-| `tests/integration/redis-cli.tcl:1210` | test "key size analysis does not alter key LRU metadata" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:1224` | test "key analysis modes do not alter key LFU metadata" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:1246` | test "key size analysis continues when CLIENT NO-TOUCH is unavailable" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1210` | test "key size analysis does not alter key LRU metadata" { | reference ok (key-analysis-reference) |
+| `tests/integration/redis-cli.tcl:1224` | test "key analysis modes do not alter key LFU metadata" { | reference ok (key-analysis-reference) |
+| `tests/integration/redis-cli.tcl:1246` | test "key size analysis continues when CLIENT NO-TOUCH is unavailable" { | reference ok (key-analysis-reference) |
 | `tests/integration/redis-cli.tcl:1261` | test_interactive_cli_with_prompt "RESP3 upgrade persists across a forced reconnect" { | reference ok (reference-original-cli); candidate err (terminal-candidate) |
 | `tests/integration/redis-cli.tcl:1280` | test_interactive_cli_with_prompt "explicit HELLO 2 downgrade is not silently reverted by a later reconnect" { | reference ok (reference-original-cli); candidate ok (terminal-candidate) |
-| `tests/integration/redis-cli.tcl:1345` | test "keystats exits before scanning an empty database" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:1354` | test "keystats reports when no keys match the pattern" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:1367` | test "keystats reports when no keys match the pattern after a cursor" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:1378` | test "keystats still reports statistics when a pattern matches" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:1391` | test "keystats clears live no-match statistics (interrupted: $interrupt, resumed: $resumed)" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:1430` | test "keystats reports interrupted no-match scans without terminal escapes" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:1443` | test "keystats interruption with sampled keys still reports statistics (options: $options)" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:1460` | test "bigkeys reports native bitmap cardinality" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:1478` | test "keystats reports native bitmap cardinality" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:1495` | test "bigkeys and keystats report a zero-cardinality native bitmap" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:1515` | test "bigkeys reports a zero-size key as the biggest key of its type" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1345` | test "keystats exits before scanning an empty database" { | reference ok (key-analysis-reference) |
+| `tests/integration/redis-cli.tcl:1354` | test "keystats reports when no keys match the pattern" { | reference ok (key-analysis-reference) |
+| `tests/integration/redis-cli.tcl:1367` | test "keystats reports when no keys match the pattern after a cursor" { | reference ok (key-analysis-reference) |
+| `tests/integration/redis-cli.tcl:1378` | test "keystats still reports statistics when a pattern matches" { | reference ok (key-analysis-reference) |
+| `tests/integration/redis-cli.tcl:1391` | test "keystats clears live no-match statistics (interrupted: $interrupt, resumed: $resumed)" { | reference ok (key-analysis-reference) |
+| `tests/integration/redis-cli.tcl:1430` | test "keystats reports interrupted no-match scans without terminal escapes" { | reference ok (key-analysis-reference) |
+| `tests/integration/redis-cli.tcl:1443` | test "keystats interruption with sampled keys still reports statistics (options: $options)" { | reference ok (key-analysis-reference) |
+| `tests/integration/redis-cli.tcl:1460` | test "bigkeys reports native bitmap cardinality" { | reference ok (key-analysis-reference) |
+| `tests/integration/redis-cli.tcl:1478` | test "keystats reports native bitmap cardinality" { | reference ok (key-analysis-reference) |
+| `tests/integration/redis-cli.tcl:1495` | test "bigkeys and keystats report a zero-cardinality native bitmap" { | reference ok (key-analysis-reference) |
+| `tests/integration/redis-cli.tcl:1515` | test "bigkeys reports a zero-size key as the biggest key of its type" { | reference ok (key-analysis-reference) |
 | `tests/integration/redis-cli.tcl:1539` | test "redis-cli -u with empty username falls back to legacy AUTH" { | reference ok (reference-original-cli) |
 | `tests/integration/redis-cli.tcl:1545` | test "redis-cli -u with explicit username uses ACL AUTH" { | reference ok (reference-original-cli) |
 | `tests/integration/redis-cli.tcl:1551` | test "redis-cli -u after -a overrides auth without leaking" { | reference ok (reference-original-cli) |

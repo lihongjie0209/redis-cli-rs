@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Persist input-agent review's four session integration regressions.
+"""Session integration regressions, preferences and nonTTY password behavior.
 
 Provenance: pinned redis-cli.c AUTH/cliSelect and initialization ordering;
 readArgFromStdin perror and linenoiseNoTTY EOF handling. Report tuples are exact.
@@ -57,6 +57,11 @@ def main():
         'auth-eof-before-invalid-quoted': (b'Invalid quoted string\n', b'\nI/O error\n', 1, False),
         'directory-stdin-x': (b'', b'Reading from standard input: Is a directory\n', 1, False),
         'directory-stdin-repl': (b'', b'', 0, False),
+        'askpass-nontty-line': (b'PONG\n', b'', 0, False),
+        'askpass-nontty-eof': (b'PONG\n', b'', 0, False),
+        'askpass-overrides-auth': (b'PONG\n', b'', 0, False),
+        'preferences': (b"unknown redis-cli preference 'bogus'\nunknown redis-cli internal command ':other'\nPONG\n", b'', 0, False),
+        'client-name': (b'cli-name\n', b'', 0, False),
     }
     results = []
     for name, expected in cases.items():
@@ -78,6 +83,16 @@ def main():
                     if name == 'manual-auth-db-restoration':
                         setup_database(path)
                         result = diff.run(binary, ['-s', path, '-n', '1'], b'AUTH pw\nGET marker\n', args.timeout)
+                    elif name.startswith('askpass-'):
+                        setup_database(path)
+                        argv = ['-s', path, '--askpass']
+                        if name == 'askpass-overrides-auth':
+                            argv.extend(['--no-auth-warning', '-a', 'wrong'])
+                        result = diff.run(binary, [*argv, 'PING'], b'pw' if name.endswith('-eof') else b'pw\n', args.timeout)
+                    elif name == 'preferences':
+                        result = diff.run(binary, ['-s', path], b':set nohints\n:set hints\n:set bogus\n:other\nPING\nquit\n', args.timeout)
+                    elif name == 'client-name':
+                        result = diff.run(binary, ['-s', path, '--name', 'cli-name', 'CLIENT', 'GETNAME'], b'', args.timeout)
                     else:
                         result = directory_stdin(binary, ['-s', path, *(['-x', 'ECHO'] if name.endswith('-x') else [])], args.timeout)
             outputs.append(result)

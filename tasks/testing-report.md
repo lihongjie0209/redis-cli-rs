@@ -308,3 +308,23 @@ Key-analysis reference partial selection started with unchanged selectors
 Sent exact invocation to input/key-analysis agent; candidate validation awaits
 integrated key build. Goal remains active; remaining pubsub/reconnect and full
 cluster manager gaps remain unaccepted.
+
+### Key reference and extra session probes
+
+Key-analysis partial original reference selection18/18 ok/exit0 in7.563s:
+artifacts/upstream-key-analysis-reference/run-2g9j481c/result.json. Exact selectors
+/^key.*analysis, /^keystats, /^bigkeys. Includes three NO-TOUCH LRU/LFU/ACL fallback
+scenarios, empty/no-match/resume/interruption cases and bitmap zero/nonzero
+cardinality. Input/key agent has log paths. Candidate awaits integration.
+
+Session-regressions now9/9 exact assertions pass after reference-self9/9:
+manual AUTH DB, AUTH EOF-before-quote, directory stdin cases, --askpass nonTTY
+line/EOF/override prior auth (all no prompt), valid/unknown :set preferences and
+unknown internal command diagnostics, --name observable CLIENT GETNAME.
+Reference-self artifacts /tmp/rcli-session-expanded-self; candidate artifacts
+artifacts/session-preferences-askpass. Real-PTY askpass bytes/termios remains
+protocol agent's independent coverage; no duplicate work here.
+
+Post-main sync checks: cargo fmt --check, cargo test --locked (87lib+7main=94),
+cargo clippy all-targets/all-features/locked/-D warnings pass; Python9 harness
+unit tests pass. Reported evidence remains partial, full parity unaccepted.

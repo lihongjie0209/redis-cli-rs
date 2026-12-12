@@ -1299,5 +1299,108 @@
         "outcome": "ok"
       }
     ]
+  },
+  {
+    "label": "key-analysis-reference",
+    "role": "reference",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-key-analysis-reference/run-2g9j481c/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-cli",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-key-analysis-reference/run-2g9j481c/binaries/redis-cli",
+        "sha256": "295ffaf0bcb64dccdd61023f8b9bf7ccbc1efea269e1db61bb12c5d5f62336cb"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-key-analysis-reference/run-2g9j481c/binaries/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/^key.*analysis",
+      "/^keystats",
+      "/^bigkeys"
+    ],
+    "partial_selection": true,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 7.562805966997985,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "key size analysis does not alter key LRU metadata",
+        "outcome": "ok"
+      },
+      {
+        "name": "key analysis modes do not alter key LFU metadata",
+        "outcome": "ok"
+      },
+      {
+        "name": "key size analysis continues when CLIENT NO-TOUCH is unavailable",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats exits before scanning an empty database",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports when no keys match the pattern",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports when no keys match the pattern after a cursor",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats still reports statistics when a pattern matches",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 0, resumed: 0)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 0, resumed: 1)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 1, resumed: 0)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 1, resumed: 1)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports interrupted no-match scans without terminal escapes",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats interruption with sampled keys still reports statistics (options: )",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats interruption with sampled keys still reports statistics (options: --pattern *)",
+        "outcome": "ok"
+      },
+      {
+        "name": "bigkeys reports native bitmap cardinality",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports native bitmap cardinality",
+        "outcome": "ok"
+      },
+      {
+        "name": "bigkeys and keystats report a zero-cardinality native bitmap",
+        "outcome": "ok"
+      },
+      {
+        "name": "bigkeys reports a zero-size key as the biggest key of its type",
+        "outcome": "ok"
+      }
+    ]
   }
 ]
