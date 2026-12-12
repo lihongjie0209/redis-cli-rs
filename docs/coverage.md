@@ -132,7 +132,7 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | Scan | Original reference and candidate scenario passed; controlled byte fixture validation ongoing |
 | Bigkeys, memkeys, keystats, hotkeys | Selected original reference and integrated candidate key-analysis18 passed; additional byte and signal cases tracked by protocol agent |
 | Latency | Integrated original nonTTY16 passed including percentile numeric/monotonic and invalid-list assertions; timing outputs are semantic only |
-| RDB/functions-RDB, pipe, eval | Five selected original reference and candidate scenarios passed; RDB restore semantics checked, not literal dump bytes |
+| RDB/functions-RDB, pipe, eval | Five original scenarios passed; controlled RDB body14 and default full-CLI prelude/header37 pass exact; real dump restore semantic, not literal dump-byte equality |
 | Replica | Original disk/diskless scenario passes; PSYNC partial resync edges unresolved |
 | Stat and extra diagnostics | Registered extra paths pass controlled byte/wire7 and real intrinsic/LRU/vector semantic4; buffering and hostile-reply combinations remain open |
 | LDB | Explicit SIGPIPE-ignore fixture36 strict byte/state cases pass; restart4 known reference-crash semantic mismatches and default-signal race remain GAP |

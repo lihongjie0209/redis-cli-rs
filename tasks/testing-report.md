@@ -703,3 +703,48 @@ No broad scan/frame repeat was run. Full-CLI malformed replication-header stage
 remains next: helper unit/oracle evidence does not substitute for CLI integration.
 Existing LDB restart/import reconnect/reference-UB gaps remain separately open;
 these suites do not establish all-state-space parity.
+
+
+### Native Unix integrated audit and separately held timeout casts
+
+Input owner confirms actual parent-integrated default/TLS matrices18/18 exact
+per build, no held cases/timeouts/signals, at
+/tmp/connection-audit-parent-integrated-notls and -tls. This supersedes the
+historical five Unix mismatches for those tested snapshots.
+Tests-only follow-up34e7d4be08d866e2439df8f2647f57ef4d9dfb4a adds optional
+bounded inf/1e100 Unix timeout probes without changing the baseline18. Across
+both builds four observations are held-undefined-float-cast with raw mismatch:
+reference exit0/PONG/PING wire; candidate exit1/Invalid timeout/no connection.
+Raw mismatches remain unnormalized in /tmp/connection-audit-undefined-notls
+and -tls. Parent owns pinned x86 cast/overflow policy; no tester production
+change. Owner reports9 harness tests green. Allocator-dependent final sun_path
+byte behavior remains separately open; baseline passes do not resolve it.
+
+
+### Full CLI replication prelude/header bounded stage
+
+New tools/replication-stage-regressions.py maps pinned redis-cli.c
+sendReplconf9339/sendSync/slaveMode/getRDB, not server replication engine tests.
+Reference-self37/37 exact passes /tmp/rcli-replication-stage-self-final, followed
+by refreshed default candidate37/37 exact at artifacts/replication-stage-final.
+Candidate snapshot SHA256
+5de7030f29f4ae6e7b90e12d18adf1a8ae519aa3473d1aadf0229c44b2fa959b.
+Fourteen first/second/functions-third prelude EOF/malformed cases, two replica
+ACK EOF/malformed cases, and21 header cases retain stdout/stderr/status/full
+RESP requests. Prelude failures require exact no-further-command wire and final
+newline I/O error diagnostic. ACK cases consume valid EOF transfer then wait for
+complete ACK. Header cases include numeric signs/overflow/NUL/prefix, error rawFF
+and NUL, missing/partial lines, PSYNC missing second line/FULLRESYNC variants,
+and4095-byte stopping behavior. All finite intentional errors require exit1;
+no crash or timeout is accepted as reference-self health.
+
+Two harness assumptions were caught before final acceptance and received RED
+then GREEN unit regressions: numeric zero enters EOF marker mode (closing is
+exit1), and bytes beyond header4095 remain raw RDB stdout (LF/rest distinctions).
+Earlier self/candidate artifacts with those wrong harness expectations remain
+retained but are superseded; candidate bytes already matched there. Python21
+checks pass; diff-check and py_compile pass. Existing RDB14 unchanged; no broad
+original suite rerun for prelude-only fix. TLS new prelude helper binary is not
+rebuilt yet, so this37 acceptance is default only. Write-side abrupt failures,
+PSYNC partial command-stream variants and remaining replication combinations
+are not exhausted by this bounded stage.

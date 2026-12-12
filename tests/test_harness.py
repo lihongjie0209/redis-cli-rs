@@ -227,3 +227,19 @@ class OverlayTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class ReplicationStageTests(unittest.TestCase):
+    def test_zero_header_enters_marker_mode_not_success(self):
+        stage_spec = importlib.util.spec_from_file_location('replication_stage', pathlib.Path(__file__).resolve().parents[1] / 'tools/replication-stage-regressions.py')
+        stage = importlib.util.module_from_spec(stage_spec)
+        stage_spec.loader.exec_module(stage)
+        for case in stage.cases():
+            if case['name'] in ('header-zero', 'header-empty-numeric', 'header-eof-short'):
+                self.assertEqual(stage.expected_status(case), 1)
+
+    def test_header_limit_preserves_unconsumed_body(self):
+        stage_spec = importlib.util.spec_from_file_location('replication_stage', pathlib.Path(__file__).resolve().parents[1] / 'tools/replication-stage-regressions.py')
+        stage = importlib.util.module_from_spec(stage_spec)
+        stage_spec.loader.exec_module(stage)
+        self.assertEqual(stage.expected_stdout({'name': 'header-limit'}), b'\nrest')
+        self.assertEqual(stage.expected_stdout({'name': 'header-limit-before-lf'}), b'rest')
