@@ -1146,3 +1146,33 @@ manifest artifacts/ascii-id-original-cluster20/run-2t5197i2/result.json, origina
 assertions unchanged, logs retained and namedprovenance added upstream-results.
 No default91/TLS82/CLI13 repeats or claim these outcomes transfer to later
 Unix-pipe changes. All-state cluster/allocator/UB dimensions remain open.
+
+
+### Independent registered Unix pipe acceptance: bounded7 and original Pipe
+
+Parent55fcbf7 BOTHBUILDREADY. Frozen input manifest
+artifacts/unix-pipe-root-ready/inputs.json includes both references and targets:
+default886c07b14bf09b5ce09a691547f489d1478e370c8658b15d6eaad45b0597792e;
+TLS8086a3d7a536dd30cdb7feb461d0307a9986129a67e1998cf743581cbd1def54.
+Unchanged tools/mode-fixtures.py7/7 EACH passes at unix-pipe-modes7-default/-tls:
+four scan controls plus three pipe empty/success/error controls. Raw application
+stdout/stderr/status and known requests exact; upstream random20byteECHOpayload
+is retained/validated separately, not claimed universally byte-equal. PlainTCP
+for these7 even with TLS-enabled binary. Per-case3s deadlines, no failures.
+
+Inspected pinned source testname and selected only unchanged "Piping raw protocol"
+(originalline1112), ownbase15111/38111,deadline60s. Default1[ok]/exit0/2.527s:
+artifacts/unix-pipe-original-default/run-3cjf3sp1/result.json. Actual--tls1[ok]/
+exit0/3.892s: unix-pipe-original-tls/run-4fofojhd/result.json, validated original
+TLSassets and pinnedTLSserver. No errors/timeouts/exceptions/blockers. Original
+semantic assertions check counter1000 and All data transferred/errors0/expected
+reply-count pattern after mixed large commands; this is not fullbyte equality.
+Same frozen default/TLS hashes above; named provenance in upstream-results.json.
+
+Protocol owner separately ran SAME TLS8086a3d7 snapshot encrypted63/63 and
+notify3/3, receipt7e9ad459138ef2aa179432af80d63f4e8b4785cc, rawroots
+/tmp/rcli-unix-pipe-root-ready/streams/run-yr20noj_ and notify/run-4d0096hv.
+Owner reports allsource expectations/orderpredicates/knownwire/peerclose green;
+60exact application/wire/file +3 randomized-sentinel semantic remain separated.
+Tester did not duplicate or claim owner runs as own execution. PriorRED receipts
+retained. No whole91/82, cluster20, CLI13 or frame repeats; no source/tool edits.

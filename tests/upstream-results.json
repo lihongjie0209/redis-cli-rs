@@ -6124,5 +6124,75 @@
         "outcome": "ok"
       }
     ]
+  },
+  {
+    "label": "unix-pipe-original-default",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/unix-pipe-original-default/run-3cjf3sp1/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/artifacts/unix-pipe-root-ready/default.binary",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/unix-pipe-original-default/run-3cjf3sp1/binaries/redis-cli",
+        "sha256": "886c07b14bf09b5ce09a691547f489d1478e370c8658b15d6eaad45b0597792e"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/unix-pipe-original-default/run-3cjf3sp1/binaries/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "Piping raw protocol"
+    ],
+    "partial_selection": true,
+    "tls": false,
+    "tcl_tls_version": null,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 2.527342104993295,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Piping raw protocol",
+        "outcome": "ok"
+      }
+    ]
+  },
+  {
+    "label": "unix-pipe-original-tls",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/unix-pipe-original-tls/run-4fofojhd/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/artifacts/unix-pipe-root-ready/tls.binary",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/unix-pipe-original-tls/run-4fofojhd/binaries/redis-cli",
+        "sha256": "8086a3d7a536dd30cdb7feb461d0307a9986129a67e1998cf743581cbd1def54"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference-tls/redis-server",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/unix-pipe-original-tls/run-4fofojhd/binaries/redis-server",
+        "sha256": "676c40ea93f3e0bbe82b4fb220e01560d6e76b47cf150ac474a0bfd577772020"
+      }
+    },
+    "only": [
+      "Piping raw protocol"
+    ],
+    "partial_selection": true,
+    "tls": true,
+    "tcl_tls_version": "1.7.22",
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 3.892481367016444,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Piping raw protocol",
+        "outcome": "ok"
+      }
+    ]
   }
 ]
