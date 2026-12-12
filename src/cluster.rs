@@ -12,8 +12,11 @@ fn color_term() -> bool {
     std::env::var_os("TERM").is_some_and(|v| v.to_string_lossy().contains("xterm"))
 }
 fn log_bytes(level: u8, body: &str, color: bool) -> Vec<u8> {
+    raw_log_bytes(level, body.as_bytes(), color)
+}
+fn raw_log_bytes(level: u8, body: &[u8], color: bool) -> Vec<u8> {
     if !color {
-        return body.as_bytes().to_vec();
+        return body.to_vec();
     }
     let code = match level {
         0 => "29;1m",
@@ -22,8 +25,25 @@ fn log_bytes(level: u8, body: &str, color: bool) -> Vec<u8> {
         3 => "32;1m",
         _ => "0m",
     };
-    format!("\x1b[{code}{body}\x1b[0m").into_bytes()
+    [b"\x1b[".as_slice(), code.as_bytes(), body, b"\x1b[0m"].concat()
 }
+// Pinned clusterManagerCommandBackup uses raw %s, with C NUL termination.
+fn backup_path_message(prefix: &[u8], path: &[u8], suffix: &[u8]) -> Vec<u8> {
+    [prefix, c_string(path), suffix].concat()
+}
+fn backup_nodes_path(directory: &[u8]) -> Vec<u8> {
+    let mut path = c_string(directory).to_vec();
+    if !path.ends_with(b"/") {
+        path.push(b'/');
+    }
+    path.extend_from_slice(b"nodes.json");
+    path
+}
+fn backup_log_path(level: u8, prefix: &[u8], path: &[u8], suffix: &[u8]) {
+    let message = backup_path_message(prefix, path, suffix);
+    let _ = crate::stdio::stdout().write_all(&raw_log_bytes(level, &message, color_term()));
+}
+
 fn cluster_log(level: u8, body: &str) {
     let bytes = log_bytes(level, body, color_term());
     let _ = crate::stdio::stdout().write_all(&bytes);
@@ -2580,30 +2600,36 @@ impl Manager<'_> {
     }
     fn backup(&mut self) -> io::Result<bool> {
         let healthy = self.check(false, false)?;
-        let dir = crate::modes::path(c_string(&self.options.args[1]));
-        let display = text(&self.options.args[1]);
+        let directory = c_string(&self.options.args[1]);
+        let dir = crate::modes::path(directory);
         match std::fs::metadata(&dir) {
             Err(e) => {
                 if e.kind() == io::ErrorKind::NotFound {
-                    logln!(
+                    backup_log_path(
                         2,
-                        "[ERR] The specified backup directory '{display}' does not exist."
+                        b"[ERR] The specified backup directory '",
+                        directory,
+                        b"' does not exist.\n",
                     );
                 } else {
-                    logln!(
+                    backup_log_path(
                         2,
-                        "[ERR] Cannot stat backup directory {display}: {}",
-                        error_text(&e)
+                        b"[ERR] Cannot stat backup directory ",
+                        directory,
+                        format!(": {}\n", error_text(&e)).as_bytes(),
                     );
                 }
-                logln!(2, "[ERR] Failed to back cluster!");
+                logln!(3, "[ERR] Failed to back cluster!");
                 return Ok(false);
             }
             Ok(meta) if !meta.is_dir() => {
-                logln!(
+                backup_log_path(
                     2,
-                    "[ERR] The specified backup path '{display}' exists but is not a directory.\n[ERR] Failed to back cluster!"
+                    b"[ERR] The specified backup path '",
+                    directory,
+                    b"' exists but is not a directory.\n",
                 );
+                logln!(3, "[ERR] Failed to back cluster!");
                 return Ok(false);
             }
             _ => {}
@@ -2638,21 +2664,21 @@ impl Manager<'_> {
                 config.rdb = Some(filename.to_string_lossy().as_bytes().to_vec());
             }
             config.functions_rdb = false;
-            if crate::modes::download_rdb(&mut self.nodes[i].session, &config)? != 0 {
+            if crate::modes::backup_rdb(&mut self.nodes[i].session, &config)? != 0 {
                 return Ok(false);
             }
         }
         json.push_str("\n]");
-        let path = dir.join("nodes.json");
-        logln!(0, "Saving cluster configuration to: {}", path.display());
-        std::fs::write(path, json)?;
+        let path = backup_nodes_path(directory);
+        backup_log_path(0, b"Saving cluster configuration to: ", &path, b"\n");
+        std::fs::write(crate::modes::path(&path), json)?;
         if !healthy {
             logln!(
                 1,
                 "*** Cluster seems to have some problems, please be aware of it if you're going to restore this backup."
             );
         }
-        logln!(3, "[OK] Backup created into: {display}");
+        backup_log_path(3, b"[OK] Backup created into: ", directory, b"\n");
         Ok(true)
     }
 }
@@ -3159,6 +3185,42 @@ mod tests {
         assert_eq!(affinity_score(&[master, other, sibling]).0, 2);
         assert_eq!(most_keys(&[(0, 5), (1, 5)]), Some(0));
     }
+    // Pinned redis-cli.c clusterManagerCommandBackup8693–8775 formats raw %s.
+    #[test]
+    fn backup_path_formatting_preserves_raw_c_string_bytes() {
+        assert_eq!(
+            backup_path_message(
+                b"Saving cluster configuration to: ",
+                b"backup-\xff\0ignored",
+                b"/nodes.json\n"
+            ),
+            b"Saving cluster configuration to: backup-\xff/nodes.json\n"
+        );
+        assert_eq!(
+            backup_path_message(
+                b"[ERR] The specified backup directory '",
+                b"backup-\xff",
+                b"' does not exist.\n"
+            ),
+            b"[ERR] The specified backup directory 'backup-\xff' does not exist.\n"
+        );
+    }
+
+    #[test]
+    fn backup_raw_ansi_messages_keep_separate_failure_cleanup_color() {
+        let body = backup_path_message(
+            b"[ERR] The specified backup path '",
+            b"dir-\xff",
+            b"' exists but is not a directory.\n",
+        );
+        let mut output = raw_log_bytes(2, &body, true);
+        output.extend(raw_log_bytes(3, b"[ERR] Failed to back cluster!\n", true));
+        assert_eq!(output, b"\x1b[31;1m[ERR] The specified backup path 'dir-\xff' exists but is not a directory.\n\x1b[0m\x1b[32;1m[ERR] Failed to back cluster!\n\x1b[0m");
+        assert_eq!(backup_nodes_path(b"dir-\xff"), b"dir-\xff/nodes.json");
+        assert_eq!(backup_nodes_path(b"dir-\xff/"), b"dir-\xff/nodes.json");
+        assert_eq!(backup_nodes_path(b"dir-\xff//"), b"dir-\xff//nodes.json");
+    }
+
     #[test]
     fn manager_ansi_logs_color_each_call_even_when_redirected() {
         assert_eq!(
