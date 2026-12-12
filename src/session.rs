@@ -362,10 +362,10 @@ fn unix_timeout_millis(seconds: f64) -> io::Result<i32> {
     // parseOptions first truncates into timeval seconds/microseconds; wrapper
     // treats an all-zero timeval as no timeout. Hiredis rounds microseconds UP
     // to milliseconds, checks long overflow, then clamps to poll's INT_MAX.
-    // Rust's saturating casts avoid C float-to-integer UB for out-of-range input;
-    // those cases are held separately in differential evidence.
-    let whole = seconds as libc::c_long;
-    let micros = (seconds * 1_000_000.0) as i64 % 1_000_000;
+    // Explicitly model the pinned x86 MIN result for out-of-range C casts.
+    // These observations remain held as C UB even when raw tuples match.
+    let whole = crate::input::signed_long(seconds) as libc::c_long;
+    let micros = crate::input::interval_micros(seconds) % 1_000_000;
     if whole == 0 && micros == 0 {
         return Ok(-1);
     }
@@ -560,6 +560,16 @@ mod tests {
             unix_timeout_millis(1e16).unwrap_err().to_string(),
             "Invalid timeout specified"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_pinned_x86_out_of_range_timeout_uses_int_max() {
+        // C casts are undefined by the language; this regression records the
+        // pinned x86 binary's observed MIN conversion, not portable C behavior.
+        for seconds in [f64::INFINITY, 1e100] {
+            assert_eq!(unix_timeout_millis(seconds).unwrap(), i32::MAX);
+        }
     }
 
     // Pinned hiredis net.c redisContextConnectUnix: full sockaddr size and

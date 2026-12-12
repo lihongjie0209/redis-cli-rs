@@ -417,3 +417,25 @@ Reproduce against immutable captured parent binaries:
 python3 tools/connection-audit.py --reference /tmp/connection-audit-parent-integrated-notls/reference --candidate /tmp/connection-audit-parent-integrated-notls/candidate --only '^undefined-timeout/' --include-undefined-timeouts --artifacts /tmp/connection-undefined-new
 ```
 Use TLS snapshot folder for second build. Temporary path remains unnormalized in outputs; optional fixtures are retained in tools/tests and reproducible, reference healthy success is an observed baseline witness rather than a guarantee for UB inputs. Source exception classification and raw result are separate JSON fields. Parent/tester notified with current commit, wait for explicit next production scope. Python-only changes do not require repeating unchanged Rust suites.
+
+## Authorized narrow pinned-x86 timeout conversion correction
+
+Parent explicitly authorized **src/input.rs shared public signed_long + src/session.rs Unix timeout conversion/unit regression**, with optional audit metadata and this report. No other production code edited.
+
+Unit-first **/tmp/unix-x86-timeout-red.log** records `unix_pinned_x86_out_of_range_timeout_uses_int_max` failing before production fix (inf previously returns Invalid timeout specified, expected INT_MAX). Refactored existing interval conversion into **pub fn signed_long(value: f64) -> i64**, with unchanged signed64 half-open range and MIN fallback for NaN/out-of-range, modeling pinned x86 cvttsd2si. `interval_micros(seconds)` now delegates to `signed_long(seconds*1e6)`, preserving interval behavior. Unix timeout now uses `signed_long(seconds) as libc::c_long` for whole seconds and `interval_micros(seconds)%1e6` for micros. No change to Unix socket/address/readiness code, TCP, parser or TLS.
+
+Added helper boundary/truncation regression plus Unix inf/1e100 regression. MIN result is explicitly pinned-x86 observed behavior for language-undefined C casts; universal C/allocator parity remains NOT claimed. Existing source sun_path final-byte allocator gap remains open and its evidence untouched. No UB introduced into Rust.
+
+Validation GREEN:
+- cargo fmt -- --check
+- cargo test --locked: **200 lib +12 main**, doc0
+- cargo test --all-features --locked: **201 lib +12 main**, doc0
+- cargo clippy --all-targets --all-features --locked -- -D warnings
+- Python audit harness **9/9** and py_compile
+Logs /tmp/unix-x86-timeout-{red,green,tls-green,clippy}.log. Local both-feature candidate binaries captured as /tmp/redis-cli-unix-x86-fixed-notls and -tls.
+
+Defined audit kept independent: **/tmp/connection-audit-x86-defined-notls/summary.json** and **/tmp/connection-audit-x86-defined-tls/summary.json** EACH **18/18 healthy-equal**, zero held/process timeout/signal. No normalization. These are new narrow-fix local binaries; previous actual parent integration18/18 evidence remains independently preserved.
+
+Bounded out-of-range audit: **/tmp/connection-audit-x86-rawtuple-notls/summary.json** and **/tmp/connection-audit-x86-rawtuple-tls/summary.json** EACH2 records, ALL **held-undefined-float-cast**, ALL **raw_tuple_equal:true**. Reference AND candidate for inf/1e100: exact (status0, stdout b'PONG\n', stderr b'', RESP PING wire). No process deadlines/signals or peer fixture failures. Original prefixed Invalid-timeout failures retained unchanged under /tmp/connection-audit-undefined-{notls,tls}. Tool adds explicit raw_tuple_equal to avoid conflating raw equality with healthy promotion; raw_classification describes tuple-check result only, overall classification remains HELD even equal. Thus bounded4 cast-UB observations are NOT added to36 healthy cases. Tool exits1 on those held records deliberately. Source cast and possible signed arithmetic overflow are not portable-language guarantees.
+
+Public API addition for parent: `input::signed_long(f64)->i64`; existing `interval_micros(f64)->i64` signature unchanged. Parent receives current commit SHA and evidence, then integration rerun remains parent/tester responsibility. No claim of full CLI compatibility.

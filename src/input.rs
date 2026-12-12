@@ -338,19 +338,46 @@ mod raw_stdin_regressions {
     }
 }
 
-/// Convert seconds to the pinned x86 CLI's signed-long microseconds.
-pub fn interval_micros(seconds: f64) -> i64 {
-    let micros = seconds * 1_000_000.0;
-    if (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&micros) {
-        micros as i64
+/// Truncate a double as the pinned x86 CLI's signed-long conversion does.
+/// Out-of-range values and NaN yield the cvttsd2si integer-indefinite value.
+/// This models the pinned binary, not portable behavior for undefined C casts.
+pub fn signed_long(value: f64) -> i64 {
+    if (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&value) {
+        value as i64
     } else {
         // Pinned x86 cvttsd2si returns the integer-indefinite value here.
         i64::MIN
     }
 }
+/// Convert seconds to the pinned x86 CLI's signed-long microseconds.
+pub fn interval_micros(seconds: f64) -> i64 {
+    signed_long(seconds * 1_000_000.0)
+}
 #[cfg(test)]
 mod interval_regressions {
-    use super::interval_micros;
+    use super::{interval_micros, signed_long};
+    #[test]
+    fn signed_long_truncates_and_models_pinned_x86_range_edges() {
+        for value in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            1e100,
+            -1e100,
+            9_223_372_036_854_775_808.0,
+            -9_223_372_036_854_777_856.0,
+        ] {
+            assert_eq!(signed_long(value), i64::MIN);
+        }
+        assert_eq!(signed_long(-9_223_372_036_854_775_808.0), i64::MIN);
+        assert_eq!(
+            signed_long(9_223_372_036_854_774_784.0),
+            9_223_372_036_854_774_784
+        );
+        assert_eq!(signed_long(1.9), 1);
+        assert_eq!(signed_long(-1.9), -1);
+        assert_eq!(signed_long(-0.0), 0);
+    }
     #[test]
     fn source_x86_out_of_range_float_conversion_returns_long_min() {
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e100, -1e100] {

@@ -258,6 +258,9 @@ def main():
             row.update(classification='held-fixture-exception', error=repr(error))
         if name.startswith('undefined-timeout/'):
             row['raw_classification'] = row['classification']
+            if 'reference' in row and 'candidate' in row:
+                row['raw_tuple_equal'] = all(row['reference'][key] == row['candidate'][key]
+                                             for key in ('status', 'stdout_hex', 'stderr_hex', 'wire_hex', 'commands_hex'))
             row['classification'] = 'held-undefined-float-cast'
             row['source_caveat'] = ('parseOptions casts out-of-range double seconds and microseconds '
                                     'to signed long long: C UB, pinned x86 observed separately; '
