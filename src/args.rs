@@ -787,3 +787,162 @@ mod tests {
         assert_eq!(float_prefix(b"\x0b0.5tail"), 0.5);
     }
 }
+
+// Differential provenance: pinned redis-cli.c parseOptions emits the invalid
+// --show-pushes warning immediately, before every later parsing/validation error.
+// Regression-only ownership: production parsing remains parent's responsibility.
+#[cfg(all(test, unix))]
+mod push_warning_regressions {
+    use super::*;
+    use std::os::unix::ffi::OsStringExt;
+
+    const WARNING: &[u8] = b"Unknown --show-pushes value '\xffbad' (valid: '[y]es', '[n]o')\n";
+
+    fn assert_warning_before_fatal(tail: &[&[u8]], fatal: &[u8]) {
+        // The API excludes argv[0]. Model the full invocation explicitly, with
+        // the SAME controlled spelling used by tools/option-fuzz.py for BOTH
+        // binaries. Never replace an absolute executable path in diagnostics.
+        let mut full_argv = vec![
+            b"redis-cli".to_vec(),
+            b"--show-pushes".to_vec(),
+            b"\xffbad".to_vec(),
+        ];
+        full_argv.extend(tail.iter().map(|value| value.to_vec()));
+        let actual = parse_with_auth(
+            full_argv
+                .into_iter()
+                .skip(1)
+                .map(OsString::from_vec)
+                .collect(),
+            None,
+        )
+        .unwrap_err();
+        let mut expected = WARNING.to_vec();
+        expected.extend_from_slice(fatal);
+        assert_eq!(actual, expected);
+    }
+
+    macro_rules! regression {
+        ($name:ident, $tail:expr, $fatal:expr) => {
+            #[test]
+            fn $name() {
+                assert_warning_before_fatal($tail, $fatal);
+            }
+        };
+    }
+
+    regression!(
+        warning_before_unknown_option,
+        &[b"--bad-option"],
+        b"Unrecognized option or bad number of args for: '--bad-option'\n"
+    );
+    regression!(
+        warning_before_missing_value,
+        &[b"--user"],
+        b"Unrecognized option or bad number of args for: '--user'\n"
+    );
+    regression!(
+        warning_before_invalid_port,
+        &[b"-p", b"65536"],
+        b"Invalid server port.\n"
+    );
+    regression!(
+        warning_before_invalid_connection_timeout,
+        &[b"-t", b"nan"],
+        b"Invalid connection timeout for -t.\n"
+    );
+    regression!(
+        warning_before_invalid_uri_scheme,
+        &[b"-u", b"bad://"],
+        b"Invalid URI scheme\n"
+    );
+    regression!(
+        warning_before_invalid_uri_percent_encoding,
+        &[b"-u", b"redis://p%zz@"],
+        b"Illegal character in URI encoding\n"
+    );
+    regression!(
+        warning_before_invalid_quoted_pattern,
+        &[b"--quoted-pattern", b"\"unterminated"],
+        b"Invalid quoted string specified for --quoted-pattern.\n"
+    );
+    regression!(warning_before_invalid_percentile,
+        &[b"--latency-percentiles", b"101"], b"Invalid percentile '101' in --latency-percentiles (must be a number between 0 and 100).\n");
+    regression!(
+        warning_before_key_analysis_conversion_error,
+        &[b"--memkeys-samples", b"bad"],
+        b"--memkeys-samples conversion error.\n"
+    );
+    regression!(
+        warning_before_key_analysis_negative_samples,
+        &[b"--keystats-samples", b"-1"],
+        b"--keystats-samples value should be positive.\n"
+    );
+    regression!(
+        warning_before_invalid_unsigned_cursor,
+        &[b"--cursor", b"-1"],
+        b"--cursor should be followed by a positive integer.\n"
+    );
+    regression!(
+        warning_before_invalid_unsigned_top,
+        &[b"--top", b"bad"],
+        b"--top conversion error.\n"
+    );
+    regression!(warning_before_cluster_weight_duplicate,
+        &[b"--cluster-weight", b"a=1", b"--cluster-weight", b"b=2"],
+        b"WARNING: you cannot use --cluster-weight more than once.\nYou can set more weights by adding them as a space-separated list, ie:\n--cluster-weight n1=w n2=w\n");
+    regression!(
+        warning_before_resp_conflict,
+        &[b"-2", b"-3"],
+        b"Options -2 and -3 are mutually exclusive.\n"
+    );
+    regression!(
+        warning_before_socket_cluster_conflict,
+        &[b"-c", b"-s", b"unused.sock"],
+        b"Options -c and -s are mutually exclusive.\n"
+    );
+    regression!(warning_before_ldb_missing_eval_controlled_argv0,
+        &[b"--ldb"], b"Options --ldb and --ldb-sync-mode require --eval.\nTry redis-cli --help for more information.\n");
+    regression!(warning_before_ldb_sync_missing_eval_controlled_argv0,
+        &[b"--ldb-sync-mode"], b"Options --ldb and --ldb-sync-mode require --eval.\nTry redis-cli --help for more information.\n");
+    // These later checks already retained warnings; keep the assertions to catch
+    // double-prefix regressions when parent wraps earlier parser errors.
+    regression!(
+        warning_before_stdin_conflict,
+        &[b"-x", b"-X", b"tag"],
+        b"Options -x and -X are mutually exclusive.\n"
+    );
+    regression!(
+        warning_before_ip_family_conflict,
+        &[b"-4", b"-6"],
+        b"Options -4 and -6 are mutually exclusive.\n"
+    );
+    regression!(
+        warning_before_rdb_conflict,
+        &[b"--rdb", b"a", b"--functions-rdb", b"b"],
+        b"Option --functions-rdb and --rdb are mutually exclusive.\n"
+    );
+
+    #[cfg(feature = "tls")]
+    regression!(
+        warning_before_tls_identity_conflict,
+        &[b"--tls-expected-peer-name", b"host", b"--insecure"],
+        b"Option --insecure cannot be combined with --tls-expected-peer-name.\n"
+    );
+
+    #[test]
+    fn multiple_raw_warnings_retain_original_order_before_fatal() {
+        let argv: Vec<_> = [
+            b"--show-pushes".as_slice(),
+            b"\xffbad",
+            b"--show-pushes",
+            b"\x80later",
+            b"--bad-option",
+        ]
+        .map(|value| OsString::from_vec(value.to_vec()))
+        .into();
+        let mut expected = WARNING.to_vec();
+        expected.extend_from_slice(b"Unknown --show-pushes value '\x80later' (valid: '[y]es', '[n]o')\nUnrecognized option or bad number of args for: '--bad-option'\n");
+        assert_eq!(parse_with_auth(argv, None).unwrap_err(), expected);
+    }
+}
