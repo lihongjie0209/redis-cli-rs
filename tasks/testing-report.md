@@ -674,3 +674,32 @@ Owner's GDB evidence locates native OpenSSL alert send EPIPE/SIGPIPE during the
 replacement SSL_connect. The previously open abrupt EOF gap is resolved for
 this snapshot; parent TLS commit/integration remains pending. This updates the
 historical open-gap statements above without claiming broader SSL parity.
+
+
+### Final source241613d immutable original-suite checkpoint
+
+Parent BUILD READY permitted snapshotting both targets after native Unix, BIO,
+disconnect, shared replication headers, RDB0644 and latency integration.
+Original assertions unchanged; separate owned ports23111/33111/43111, retained
+short overlays and original logs. All runs exit0, no timeouts/blockers/errors:
+
+- default integration/redis-cli91/91,23.911s:
+  artifacts/final241613d-default91/run-ftu9y2lu/result.json;
+  SHA256455c656a2966e2b173da976498acf55115895d210f978aadaf3a0993260d78b1.
+- TLS integration/redis-cli82/82,26.177s (upstream TLS guards retained):
+  artifacts/final241613d-tls82/run-pb4uiktu/result.json.
+- TLS original unit/tls CLI-only selection13/13,2.576s:
+  artifacts/final241613d-tls-cli13/run-h14ddj21/result.json.
+  TLS binary SHA2562335fb4a638fd52d953cae5264000c5b66397ecf14061446bc4ebb748a25cf57
+  is identical across both TLS runs. Remaining unit/tls server-engine scenarios
+  are excluded explicitly by selection, not claimed as CLI coverage.
+
+Validated original TLS assets were copied into each disposable overlay; Tcl
+TLS1.7.22 used. Named observations/provenance retained in upstream-results.json.
+Optional RDB body14/14 exact also passes against that frozen TLS-enabled binary
+and pinned TLS reference at artifacts/final241613d-tls-rdb14. This exercises
+plain TCP transfer with TLS-feature binaries, not encrypted RDB transport.
+No broad scan/frame repeat was run. Full-CLI malformed replication-header stage
+remains next: helper unit/oracle evidence does not substitute for CLI integration.
+Existing LDB restart/import reconnect/reference-UB gaps remain separately open;
+these suites do not establish all-state-space parity.
