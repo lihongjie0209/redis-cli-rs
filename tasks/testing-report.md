@@ -885,3 +885,22 @@ help hash assertion avoids copying generated docs, raw output still compared
 byte-for-byte. Python25 checks pass. No production edits. HealthyLDB36 rerun
 awaits correctedBUILDREADY so stickyEOF guard and missing-version fixes can be
 validated on one frozen candidate; no other broad repeat.
+
+
+### INFO missing-version local correction and independent stdio handoff
+
+Metadata7/7 exact passes local /tmp/redis-cli-redirect-fixed-notls at
+artifacts/help-info-local-correction, snapshotSHA256
+8c5b7749a8a4a8cdb81810a16e1d6b330cae5fe208fdabccd5013ab8fe0aef27.
+This validates the owner's Bulk/Verbatim missing-key None correction while
+Error/EOF Someempty behavior stays intact; parent integration not yet asserted.
+Healthy LDB36 remains pending integratedBUILDREADY as requested.
+
+Protocol owner tests-only stdio017a2e4 reported source30/30, candidate14/30:
+13/26 exact plus1/4 gated semantic. Five ignoredSIGPIPE closedstdout errors,
+eight named assertion1878 diagnostic/status mismatches and redirected early
+PUSH flush remain open. Three redirected gate profiles expose early flush
+without relying on later assertion; actualPTY line visible in both. Final byte
+equality after release does not imply timing-semantic equality. Exact and gated
+results remain separately classified at /tmp/rcli-stdio-buildready/final-results/
+run-g8qroc4q; no tester edits to tools/stdio-regressions.py (owner reserved).
