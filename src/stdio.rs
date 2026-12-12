@@ -50,6 +50,21 @@ impl Output {
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    fn file(&self) -> *mut libc::FILE {
+        unsafe extern "C" {
+            static __stdoutp: *mut libc::FILE;
+            static __stderrp: *mut libc::FILE;
+        }
+        // SAFETY: these public Darwin stdio pointers refer to libc-owned
+        // process streams. No FILE layout or ownership is assumed here.
+        unsafe {
+            match self.0 {
+                Channel::Out => __stdoutp,
+                Channel::Err => __stderrp,
+            }
+        }
+    }
     #[cfg(windows)]
     fn file(&self) -> *mut libc::FILE {
         windows_crt::initialize();
@@ -64,13 +79,13 @@ impl Output {
 }
 impl Write for Output {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        #[cfg(any(target_os = "linux", windows))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         {
             // SAFETY: the slice is readable for its length and libc owns the
             // live FILE. It handles buffering, locking, errno and SIGPIPE.
             unsafe { libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), self.file()) };
         }
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         match self.0 {
             Channel::Out => {
                 let _ = io::stdout().write_all(bytes);
@@ -84,13 +99,13 @@ impl Write for Output {
         Ok(bytes.len())
     }
     fn flush(&mut self) -> io::Result<()> {
-        #[cfg(any(target_os = "linux", windows))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         {
             // SAFETY: this is a libc-owned process FILE; upstream ignores the
             // fflush result, including inherited-SIGPIPE-ignore write errors.
             unsafe { libc::fflush(self.file()) };
         }
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         match self.0 {
             Channel::Out => {
                 let _ = io::stdout().flush();
