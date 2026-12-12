@@ -135,6 +135,15 @@ fn atoi(value: &[u8]) -> i32 {
     // SAFETY: value is an owned NUL-terminated allocation.
     unsafe { libc::atoi(value.as_ptr().cast()) }
 }
+// atoll's signed decimal prefix, then assignment to source uint64_t epoch.
+// strtoll is identical on defined signed64 inputs and safely saturates instead
+// of invoking C atoll overflow UB; overflow parity is deliberately unclaimed.
+fn node_epoch(value: &[u8]) -> u64 {
+    let mut value = c_string(value).to_vec();
+    value.push(0);
+    // SAFETY: value is a live NUL-terminated allocation; end pointer is optional.
+    unsafe { libc::strtoll(value.as_ptr().cast(), std::ptr::null_mut(), 10) as u64 }
+}
 fn atof(value: &[u8]) -> f64 {
     let mut value = c_string(value).to_vec();
     value.push(0);
@@ -351,7 +360,7 @@ struct NodeInfo {
     slots: BTreeSet<u16>,
     migrating: BTreeMap<u16, String>,
     importing: BTreeMap<u16, String>,
-    epoch: i64,
+    epoch: u64,
 }
 impl NodeInfo {
     fn master(&self) -> bool {
@@ -402,7 +411,7 @@ fn parse_nodes(value: &[u8]) -> io::Result<Vec<NodeInfo>> {
             bus,
             flags: p[2].split(',').map(str::to_owned).collect(),
             replica: (p[3] != "-").then(|| p[3].to_lowercase()),
-            epoch: p[6].parse().unwrap_or_default(),
+            epoch: node_epoch(p[6].as_bytes()),
             ..NodeInfo::default()
         };
         for token in &p[8..] {
@@ -3203,6 +3212,31 @@ mod tests {
         assert_eq!(affinity_score(&[master, other, sibling]).0, 2);
         assert_eq!(most_keys(&[(0, 5), (1, 5)]), Some(0));
     }
+    fn json_for_epoch(value: &str) -> String {
+        let line = format!(
+            "{} 127.0.0.1:7000 myself,master - 0 0 {value} connected 0-16383\n",
+            "a".repeat(40)
+        );
+        let nodes = parse_nodes(line.as_bytes()).unwrap();
+        node_json(&nodes[0], 0)
+    }
+    // Pinned redis-cli.c6020 atoll -> uint64_t; JSON4832 prints %llu.
+    // Inputs stay inside signed64's defined conversion range.
+    #[test]
+    fn node_json_negative_epoch_has_unsigned_source_representation() {
+        assert!(
+            json_for_epoch("-1").ends_with("\n    \"current_epoch\": 18446744073709551615\n  }")
+        );
+    }
+    #[test]
+    fn node_json_epoch_uses_signed_decimal_prefix() {
+        assert!(json_for_epoch("7tail").ends_with("\n    \"current_epoch\": 7\n  }"));
+    }
+    #[test]
+    fn node_json_normal_epoch_control() {
+        assert!(json_for_epoch("23").ends_with("\n    \"current_epoch\": 23\n  }"));
+    }
+
     #[cfg(unix)]
     struct BackupJsonFixture(std::path::PathBuf);
     #[cfg(unix)]

@@ -27,6 +27,23 @@ class Fixture:
         self.port = self.listener.getsockname()[1]
         self.nodes = NODE+b' 127.0.0.1:'+str(self.port).encode()+b'@'+str(self.port+10000 if self.port <= 55535 else self.port-10000).encode()+b' myself,master - 0 0 1 connected 0-16383\n'
 
+    def configure_serializer(self, kind):
+        if not hasattr(self, 'base_nodes'):
+            self.base_nodes = self.nodes
+        parts = self.base_nodes.split(b' ')
+        expected = []
+        if kind == 'serializer-epoch-negative':
+            parts[6] = b'-1'
+            expected = [b'"current_epoch": 18446744073709551615']
+        elif kind == 'serializer-epoch-prefix':
+            parts[6] = b'7tail'
+            expected = [b'"current_epoch": 7']
+        elif kind == 'serializer-uppercase-id':
+            parts[0] = b'A'*40
+            expected = [b'"name": "'+b'A'*40+b'"']
+        self.nodes = b' '.join(parts)
+        return expected
+
     def start(self):
         self.stop = threading.Event()
         self.commands = []
@@ -132,6 +149,7 @@ def main():
     for flag in ('reference', 'candidate', 'artifacts'):
         parser.add_argument('--'+flag, type=Path, required=True)
     parser.add_argument('--only')
+    parser.add_argument('--serializer-atomic', action='store_true', help='add defined epoch/uppercase serializer cases, preserving ten controls')
     parser.add_argument('--timeout', type=float, default=3)
     args = parser.parse_args()
     args.artifacts.mkdir(parents=True, exist_ok=False)
@@ -153,9 +171,14 @@ def main():
     fixture = Fixture()
     rows = []
     try:
-        for kind in ('missing', 'not-directory', 'valid', 'nodes-json-directory', 'nodes-json-full'):
+        kinds = ['missing', 'not-directory', 'valid', 'nodes-json-directory', 'nodes-json-full']
+        if args.serializer_atomic:
+            kinds += ['serializer-epoch-negative', 'serializer-epoch-prefix', 'serializer-uppercase-id']
+        for kind in kinds:
             if args.only and kind != args.only:
                 continue
+            expected_json_fragments = fixture.configure_serializer(kind)
+            is_valid = kind == 'valid' or kind.startswith('serializer-')
             for term in ('dumb', 'xterm'):
                 name = kind+'-'+term
                 folder = root/name
@@ -164,11 +187,11 @@ def main():
                 if kind == 'not-directory':
                     with open(directory, 'wb') as stream:
                         stream.write(b'owned regular file')
-                elif kind in ('valid', 'nodes-json-directory', 'nodes-json-full'):
+                elif is_valid or kind in ('nodes-json-directory', 'nodes-json-full'):
                     os.mkdir(directory)
-                row = {'expected_status': 0 if kind in ('valid', 'nodes-json-full') else 1, 'case': name, 'directory_hex': directory.hex(), 'topology_hex': fixture.nodes.hex()}
+                row = {'expected_status': 0 if is_valid or kind == 'nodes-json-full' else 1, 'case': name, 'directory_hex': directory.hex(), 'topology_hex': fixture.nodes.hex()}
                 for role in ('reference', 'candidate'):
-                    if kind == 'valid':
+                    if is_valid:
                         for entry in os.scandir(directory):
                             os.unlink(entry.path)
                     if kind in ('nodes-json-directory', 'nodes-json-full'):
@@ -210,7 +233,7 @@ def main():
                 row['file_state_equal'] = ref['files'] == cand['files']
                 row['wire_equal'] = ref['wire']['commands_hex'] == cand['wire']['commands_hex']
                 row['fixture_valid'] = all(not r['timeout'] and r['status'] >= 0 and not r['wire']['errors'] for r in (ref, cand))
-                if kind == 'valid':
+                if is_valid:
                     for r in (ref, cand):
                         values = r['files']
                         r['file_assertions'] = (b'nodes.json'.hex() in values and
@@ -228,6 +251,12 @@ def main():
                         marker = {'directory': True} if kind == 'nodes-json-directory' else {'symlink_target_hex': b'/dev/full'.hex()}
                         r['file_assertions'] = (values.get(b'nodes.json'.hex()) == marker and
                             sum(bytes.fromhex(k).endswith(b'.rdb') and v.get('hex') == PAYLOAD.hex() for k, v in values.items()) == 1)
+                row['expected_source_json_fragments_hex'] = [v.hex() for v in expected_json_fragments]
+                if expected_json_fragments:
+                    source_json = bytes.fromhex(ref['files'].get(b'nodes.json'.hex(), {}).get('hex', ''))
+                    row['source_serializer_shape_valid'] = all(fragment in source_json for fragment in expected_json_fragments)
+                else:
+                    row['source_serializer_shape_valid'] = True
                 row['expected_status_equal'] = all(r['status'] == row['expected_status'] for r in (ref, cand))
                 row['file_assertions_valid'] = all(r.get('file_assertions', True) for r in (ref, cand))
                 rows.append(row)
@@ -238,7 +267,7 @@ def main():
         fixture.close()
     (root/'summary.json').write_text(json.dumps({'manifest': manifest, 'results': rows}, indent=2))
     return int(any(not all(r[key] for key in ('stream_tuple_equal', 'fixture_valid', 'file_state_equal',
-                                              'wire_equal', 'expected_status_equal', 'file_assertions_valid')) for r in rows))
+                                              'wire_equal', 'expected_status_equal', 'file_assertions_valid', 'source_serializer_shape_valid')) for r in rows))
 
 
 if __name__ == '__main__':
