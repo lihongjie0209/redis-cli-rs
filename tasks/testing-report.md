@@ -1083,3 +1083,24 @@ artifact reference, and add full-hash TLS82 receipt. Exact/plainTCP/semantic/
 encrypted distinctions and knownUB gaps retained. These are manual superseding
 annotations; rerunning unchanged inventory generator would overwrite them, so
 no regeneration was performed. Diff-check passes; no production edits/newtests.
+
+
+### Independent integrated-root backup filesystem10 verification
+
+Parent authorized unchanged ORIGINAL10 root tests/cluster_backup_paths.py only.
+Read --help and case list: five path kinds xTERMdumb/xterm; no uncommitted16
+serializer variants or epoch/uppercase inputs used. Both current root binaries
+snapshotted by untouched tool, which also retains fixture.snapshot.py and hash.
+Each default/TLS-enabled run10/10 exact PASS, fullsummary invariants independently
+checked: rawstdout/stderr/status, completewire, fixturevalid, filebytes/state,
+expectedstatus and fileassertions alltrue. Paths:
+artifacts/backup-paths-integrated-default/summary.json and -tls/summary.json.
+Three-second per-child deadline, no timeout/failures. Candidate snapshots:
+default SHA256 1d7776bffc6506d81ef677313437efbe6599bdaef34d0a3c15691ccbb7e66550
+tls SHA256 ccc196b46e0313563df08f5af17cc1656eec65bf37115fac19f18739167b5b5c
+fixture SHA256 b6f3d0f177fb313ad83c4d904463b6b7265524ea503a86f2bb6c6c0679ca5148 (same both runs).
+Controlled one-master/all16384slots, rawFF missingdir/existingfile/validbackup,
+nodes.json directory and /dev/full symlink cases. Synthetic SYNC payload validates
+transfer/file-state only, not real RDB engine validity. TLS-enabled executable
+uses plainTCP; no encrypted-backup claim. Original10 assertions and toolunchanged;
+no production edits, serializer16 claims or cluster20 rerun.
