@@ -22,7 +22,7 @@ spec=importlib.util.spec_from_file_location('redirect',pathlib.Path(__file__).wi
 redirect=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(redirect)
 IDS={'A':b'a'*40,'B':b'b'*40,'C':b'c'*40}
-SCENARIOS={'canonical': ([b'7',b'2'],[7,2]), 'aliases': ([b'0002',b'2'],[2,2]), 'prefix': ([b'2tail'],[2]), 'first-peer': ([b'2',b'2'],[2])}
+SCENARIOS={'canonical': ([b'7',b'2'],[7,2]), 'aliases': ([b'0002',b'2'],[2,2]), 'prefix': ([b'2tail'],[2]), 'first-peer': ([b'2',b'2'],[2]), 'first-peer-alias': ([b'0002',b'2'],[2,2])}
 SLOT_NUMBERS={b'7':7,b'2':2,b'0002':2,b'2tail':2}
 
 
@@ -38,7 +38,7 @@ class WireReader:
 class Peers:
     def __init__(self,scenario='canonical'):
         self.scenario=scenario
-        self.names=('A','B','C') if scenario=='first-peer' else ('A','B')
+        self.names=('A','B','C') if scenario in ('first-peer','first-peer-alias') else ('A','B')
         self.listeners={}
         for name in self.names:
             listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(4);listener.settimeout(.1)
@@ -47,7 +47,7 @@ class Peers:
 
     def start(self):
         self.stop=threading.Event();self.lock=threading.Lock();self.threads=[]
-        self.raw_slots=list(SCENARIOS[self.scenario][0]);self.open_slots=[SLOT_NUMBERS[k] for k in self.raw_slots];self.raw_targets=['B','C'] if self.scenario=='first-peer' else ['B']*len(self.raw_slots);self.imports={'B','C'} if self.scenario=='first-peer' else set();self.owners={name:'A' for name in self.names};self.wire={name:[] for name in self.names};self.raw_wire={name:[] for name in self.names};self.events=[];self.errors=[];self.effects=[]
+        self.raw_slots=list(SCENARIOS[self.scenario][0]);self.open_slots=[SLOT_NUMBERS[k] for k in self.raw_slots];self.raw_targets=['B','C'] if self.scenario in ('first-peer','first-peer-alias') else ['B']*len(self.raw_slots);self.imports={'B','C'} if self.scenario in ('first-peer','first-peer-alias') else set();self.owners={name:'A' for name in self.names};self.wire={name:[] for name in self.names};self.raw_wire={name:[] for name in self.names};self.events=[];self.errors=[];self.effects=[]
         for name in self.names:
             thread=threading.Thread(target=self.accept,args=(name,),daemon=True);self.threads.append(thread);thread.start()
 
@@ -101,9 +101,9 @@ class Peers:
                             response=b'$'+str(len(data)).encode()+b'\r\n'+data+b'\r\n'
                         elif len(upper)==3 and upper[:2]==[b'CLUSTER',b'COUNTKEYSINSLOT'] and args[2] in (b'7',b'2'):
                             response=b':0\r\n'
-                        elif self.scenario=='first-peer' and len(upper)==4 and upper[:2]==[b'CLUSTER',b'GETKEYSINSLOT'] and args[2]==b'2' and name=='A':
+                        elif self.scenario in ('first-peer','first-peer-alias') and len(upper)==4 and upper[:2]==[b'CLUSTER',b'GETKEYSINSLOT'] and args[2]==b'2' and name=='A':
                             response=b'*0\r\n'
-                        elif self.scenario=='first-peer' and len(upper) in (4,5) and upper[:2]==[b'CLUSTER',b'SETSLOT'] and args[2]==b'2':
+                        elif self.scenario in ('first-peer','first-peer-alias') and len(upper) in (4,5) and upper[:2]==[b'CLUSTER',b'SETSLOT'] and args[2]==b'2':
                             effect=upper[3].decode()
                             if effect not in ('IMPORTING','MIGRATING','NODE','STABLE') or (len(args)==5 and args[4] not in IDS.values()):
                                 raise ValueError('unexpected Case3 effect '+repr(args))
@@ -172,11 +172,12 @@ def expected_first_peer_sequence():
 
 
 def source_valid(record,scenario='canonical'):
-    if scenario=='first-peer':
+    if scenario in ('first-peer','first-peer-alias'):
         expected=expected_first_peer_sequence()
-        sequence=[dict(endpoint=name,args_hex=[arg.hex() for arg in args]) for name,args in expected]
+        attempts=2 if scenario=='first-peer-alias' else 1
+        sequence=[dict(endpoint=name,args_hex=[arg.hex() for arg in args]) for name,args in expected]*attempts
         banner=b'>>> Case 3: Moving slot 2 from 127.0.0.1:'+str(record['endpoint_ports']['A']).encode()+b' to 127.0.0.1:'+str(record['endpoint_ports']['B']).encode()+b' and closing it on all the other importing nodes.'
-        return record['status']==0 and not record['timeout'] and record['stderr_hex']=='' and not record['wire']['errors'] and not record['wire']['remaining_open'] and record['banner_slots']==[2] and record['case3_slots']==[2] and record['case4_slots']==[] and record['all_count_slots']=={'A':[],'B':[2,2],'C':[2,2]} and record['movement_sequence']==sequence and banner in bytes.fromhex(record['stdout_hex'])
+        return record['status']==0 and not record['timeout'] and record['stderr_hex']=='' and not record['wire']['errors'] and not record['wire']['remaining_open'] and record['banner_slots']==[2]*attempts and record['case3_slots']==[2]*attempts and record['case4_slots']==[] and record['all_count_slots']=={'A':[],'B':[2,2]*attempts,'C':[2,2]*attempts} and record['movement_sequence']==sequence and banner in bytes.fromhex(record['stdout_hex'])
     if scenario!='canonical':
         expected=SCENARIOS[scenario][1]
         counts=[slot for slot in expected for _ in range(2)]
@@ -195,7 +196,7 @@ def main():
     parser.add_argument('--candidate',type=pathlib.Path)
     parser.add_argument('--artifacts',type=pathlib.Path,required=True)
     parser.add_argument('--timeout',type=float,default=5)
-    parser.add_argument('--scenario',choices=SCENARIOS,default='canonical',help='canonical is unchanged; aliases/prefix/first-peer are explicit opt-in cases')
+    parser.add_argument('--scenario',choices=SCENARIOS,default='canonical',help='canonical is unchanged; aliases/prefix/first-peer/first-peer-alias are explicit opt-in cases')
     opts=parser.parse_args()
     if opts.timeout<=0:parser.error('positive timeout required')
     root=opts.artifacts.resolve();root.mkdir(parents=True,exist_ok=False)

@@ -1485,3 +1485,31 @@ transferred from those tests. No old3/backup21/independent8/general150 or full
 originalsuite repeats; tool/expectations unchanged, no production edits.
 SourcecacheUPDATE caller-map remains latentUNMEASURED; no fabricatedfinalfooter
 or newprobe. Receipt reported before any nextscope.
+
+
+### Newly observable non-UPDATE Case3 cache discrepancy via distinct raw aliases
+
+Approved ONLY opt-in --scenariofirst-peer-alias. Existingfour default/assertions
+unchanged. Same3fake masters, A raw0002→B then2→C, B/C importing2A, allsafe slot2
+and no realkeys/MIGRATE/engine/invalidslots. Source-only complete reference-self
+valid at artifacts/cluster-repair-cache-alias-source BEFOREcandidate. Distinct
+rawdictkeys produceTWO repair2 attempts, sourcefirstnumericpeerB both; complete
+movementsequence repeatedtwice/CSTABLEtwice. Source noACOUNT, B/C eachfour2COUNT.
+Rawinitialmembership/unionwarning, metadata/DBSIZE requests and allRESP retained.
+
+Acceptedcasingd04866c debug snapshots550b3b46.../6451487f... tested EACH:
+artifacts/cluster-repair-cache-alias-before-default/-tls. BOTH runnerEXIT1,
+allsourcevalid/refselfequal, CLIstatus0/emptystderr/fullstdout and twoCase3firstB
+movement/effects MATCH. Actualwire/count difference onSECONDattempt: source
+A[], B[2,2,2,2], C[2,2,2,2]; candidateA[2], B[2,2,2], C[2,2,2,2]. Thus oneextra
+configured-initial-ownerA query and oneomittedB query prove cacheUPDATE policy
+observable, rather than hypothesizedfooter. SourcecachedownerA afterCase3noUPDATE;
+candidatecachedbitmapmovesownershipB. Fakeendpointconfiguredviews afterNODE B
+match bothroles, but CLIcachedowners differ; no syntheticfinalsummary assertion.
+
+Parent received sourceexpectations BEFOREcandidateinterpretation and fullrawRED
+beforeproductionpatch. Full stdout/status/stderr/query/membership/STABLE effects
+remain unnormalized; extra/missingqueries not filtered. Firstpeerunique4profile
+GREEN remains scoped to thatcase, not thisnewaliasdimension. Python29tests,
+pycompile/diffcheck PASS. No source edits, releasealiasclaim or othernewprobe/
+broadrepeat. Await unit-first cachedbitmap UPDATE-gate repair and BUILDREADY.
