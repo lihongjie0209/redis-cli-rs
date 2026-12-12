@@ -2,7 +2,11 @@
 
 Reference: `666220065b7cd5073fde6d176dbd278b510c263c`. Source: `/root/code/redis` (read-only).
 
-This is an inventory, not a full compatibility claim. Independent argv audit covers all105 source option names in default/TLS matrices (latest audit:2038 healthy exact matches,0 mismatches,56 held numeric-UB/random-sentinel exceptions; boundary120/120 and interval4/4). Evidence is in input report and /tmp/option-fuzz-all-current; held cases are not accepted parity. Earlier mismatches remain retained in /tmp/option-fuzz-complete. Every row starts as a gap unless a concrete test mapping is listed. Default pinned reference is BUILD_TLS=no. A separate BUILD_TLS=yes sibling and original82-scenario TLS reference suite are recorded; default and TLS matrices are distinguished in named evidence. Integrated candidate TLS82 and CLI identity13 pass on recorded builds; feature/default argument and byte fixture matrices remain separate.
+This is an inventory, not a full compatibility claim. Independent argv audit covers all105 source option names in default/TLS matrices (latest audit:2038 healthy exact matches,0 mismatches,56 held numeric-UB/random-sentinel exceptions; boundary120/120 and interval4/4). Final unchanged audit evidence is in input report and /tmp/option-final-parent-full (default586f4267…, TLSa26f647c…); held cases are not accepted parity. Earlier mismatches remain retained in /tmp/option-fuzz-complete. Every row starts as a gap unless a concrete test mapping is listed. Default pinned reference is BUILD_TLS=no. A separate BUILD_TLS=yes sibling and original82-scenario TLS reference suite are recorded; default and TLS matrices are distinguished in named evidence. Integrated candidate TLS82 and CLI identity13 pass on recorded builds; feature/default argument and byte fixture matrices remain separate.
+
+Current named receipt: unchanged original TLS integration82/82 passes exit0 in25.167s after native SSL_read, candidate SHA256 `ccc196b46e0313563df08f5af17cc1656eec65bf37115fac19f18739167b5b5c`, manifest `artifacts/native-ssl-read-original-tls82/run-agov7m5n/result.json`, deadline90s. This encrypted run does not transfer earlier default91, cluster20 or TLSCLI13 evidence to that snapshot. Those passes remain attached to their recorded hashes in `tests/upstream-results.json`.
+
+The named annotations below supersede stale option-row discovery labels from the original narrow tool mapper. They identify proven individual cases, not every combination of a flag. Generator/tool logic is unchanged.
 
 ## Complete literal options inventory
 
@@ -41,18 +45,18 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | `--count` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--csv` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--cursor` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
-| `--eval` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--eval` | registered Rust path (parent6bcd8ee) | `tools/eval-file-regressions.py` unchanged5 exact cases per build (plainTCP), including directory, NUL script and rawFF missing path; partial-read-error logic has separate parent units |
 | `--functions-rdb` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--help` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--hotkeys` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--insecure` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
-| `--intrinsic-latency` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--intrinsic-latency` | registered Rust path (parent6bcd8ee) | `tools/buffering-regressions.py` closed-stdout SIGPIPE byte/status case; live intrinsic measurements are semantic |
 | `--json` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--key` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--keystats` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--keystats-samples` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
 | `--latency` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
-| `--latency-dist` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--latency-dist` | registered Rust path (parent6bcd8ee) | `tools/diagnostic-fixtures.py` finite protocol-error byte case; live histogram values and broader timing remain separately semantic |
 | `--latency-history` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
 | `--latency-percentiles` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--ldb` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
@@ -74,14 +78,14 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | `--quoted-pattern` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--raw` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--rdb` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
-| `--replica` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--replica` | registered Rust path (parent6bcd8ee) | `tools/replication-stage-regressions.py` prelude and ACK EOF/malformed byte/wire cases; partial-stream combinations open |
 | `--scan` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--show-pushes` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--slave` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
 | `--sni` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
-| `--stat` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--stat` | registered Rust path (parent6bcd8ee) | `tools/diagnostic-fixtures.py` stat cases and `tools/buffering-regressions.py` exact byte/wire cases; recorded snapshots only, interactions open |
 | `--test_hint` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
-| `--test_hint_file` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--test_hint_file` | registered Rust path (parent6bcd8ee) | `tools/hint-file-regressions.py` unchanged4 exact cases per build: directory, empty, missingrawFF before metadata, originalGET vector; original69 asset coverage remains separate |
 | `--tls` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--tls-ciphers` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
 | `--tls-ciphersuites` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
@@ -96,17 +100,17 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | `--vset-recall-ef` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
 | `--vset-recall-ele` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
 | `-2` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
-| `-3` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `-3` | registered Rust path (parent6bcd8ee) | `tools/handshake-regressions.py` explicit HELLO failure and `tools/push-command-regressions.py` setup/callback byte cases; broader negotiation open |
 | `-4` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `-6` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
 | `-D` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `-X` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `-a` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
-| `-c` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `-c` | registered Rust path (parent6bcd8ee) | `tools/redirect-regressions.py` ASKING denial/EOF and101MOVED finite chain exact wire/status; malformed NULL-delimiter cases held separately |
 | `-d` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
-| `-e` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `-e` | registered Rust path (parent6bcd8ee) | Owner `tools/tls-command-errors.py` FF/NUL error-output and exit-policy cases within20; encrypted peer-close receipt at8072b8ba…; other combinations open |
 | `-h` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
-| `-i` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `-i` | registered Rust path (parent6bcd8ee) | `tools/scan-control-regressions.py` wrap32/SIGINT cases and `tools/buffering-regressions.py` stat intervals; untested numeric conversions remain held |
 | `-n` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `-p` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 | `-r` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
@@ -124,7 +128,7 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | Standard/raw/CSV/JSON/quoted JSON/custom delimiters | Every deterministic fixture reply across every mode |
 | Command stdout PTY with separate stderr | `--pty` entry point; stdin is a pipe |
 | Fully interactive stdin PTY, completion, history, signals | Integrated original24-case selection24 passed including search/history, pubsub sentinel and protocol reconnect; actual PTY covered separately by protocol agent |
-| Hints and malformed help | Original reference11 passed; integrated help candidate11 passed; malformed and asset scenarios retained |
+| Hints and malformed help | Original11 and whole-asset69 pass on recorded snapshots; metadata7 and hint-file4 exact on both variants; owner malformed-assertion evidence is separate |
 | Real isolated Redis / sorted key+DUMP state | Executable partial coverage; other state effects GAP |
 | AUTH/URI | Eight real URI regressions; ACL variants beyond default user remain GAP |
 | RESP negotiation/reconnect | Caller-specific handshake20 exact on both build variants; ordinary versus tool failure and autoHELLO state retained; wider reconnect combinations open |
@@ -132,7 +136,8 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | Scan | Original scenario plus controlled cursor-prefix/overflow/wrapping-interval/SIGINT6 exact pass; wider combinations open |
 | Bigkeys, memkeys, keystats, hotkeys | Selected original reference and integrated candidate key-analysis18 passed; additional byte and signal cases tracked by protocol agent |
 | Latency | Integrated original nonTTY16 passed including percentile numeric/monotonic and invalid-list assertions; timing outputs are semantic only |
-| RDB/functions-RDB, pipe, eval | Five original scenarios passed; controlled RDB body14 and default full-CLI prelude/header37 pass exact; real dump restore semantic, not literal dump-byte equality |
+| RDB/functions-RDB, pipe, eval | Five original scenarios passed; plainTCP body14, prelude/header37 and EVAL-file5 exact on both variants at their recorded snapshots; real dump restore semantic, not literal dump-byte equality |
+| Encrypted RDB/functions/pipe and ordinary commands | Owner TLS stream unchanged60 +optional3 pipe pass, including application/file/wire/peer close; pipe20-byte random sentinels separately semantic. Native SSL_read rerun63 passes at ccc196b4…; ordinary TLS command20 passes at8072b8ba…; no snapshot transfer between receipts |
 | Replica | Original disk/diskless scenario passes; PSYNC partial resync edges unresolved |
 | Stat and extra diagnostics | Controlled byte/wire7, real intrinsic/LRU/vector semantic4, buffering9 and owner stdio30 (26exact+4semantic) pass on recorded snapshots; hostile combinations remain open |
 | LDB | Explicit SIGPIPE-ignore fixture36 strict byte/state cases pass; restart4 known reference-crash semantic mismatches and default-signal race remain GAP |
@@ -145,7 +150,7 @@ Read the pinned integration, cluster, support and hint files. The support helper
 
 Integration mappings: lines 378–393 → `real-repl-quotes`, `real-repl-invalid`, `real-repl-adjacent`; lines 496–510 and 607–621 → `real-stdin-binary`, `real-stdin-tag`; lines 587–594 → `real-quoted-input`; lines 1539–1615 → all eight `real-uri-*` cases (original PONG/NOAUTH assertions retained). These are adaptations to raw byte and server-state checks, not claims that each original Tcl assertion was ported verbatim.
 
-Original unchanged suite execution: reference and one immutable integrated candidate both complete integration/redis-cli91/91 with exit0. Historical initial editor failures are retained. The separate TLS reference completes82/82 (nine upstream-guarded exclusions). Passing these original suites does not prove all-option or byte parity. See tasks/testing-report.md for retained manifests. Full original reference and integrated candidate cluster unit both passed 20 scenarios; earlier option rejection remains historical evidence. Execution does not mean migration of every assertion into this repository. Named outcomes with exact binary hashes are retained in tests/upstream-results.json; historical outcomes refer to their recorded build, not every future candidate.
+Original unchanged suite execution: reference and one immutable integrated candidate both complete integration/redis-cli91/91 with exit0. Historical initial editor failures are retained. The separate TLS reference completes82/82 (nine upstream-guarded exclusions). Passing these original suites does not prove all-option or byte parity. See tasks/testing-report.md for retained manifests, including the subsequent native SSL_read TLS82-only refresh above. Full original reference and integrated candidate cluster unit both passed 20 scenarios; earlier option rejection remains historical evidence. Execution does not mean migration of every assertion into this repository. Named outcomes with exact binary hashes are retained in tests/upstream-results.json; historical outcomes refer to their recorded build, not every future candidate.
 
 CLI-specific unit/tls declarations (graceful shutdown and identity block) are inventoried separately; unrelated server-engine and redis-benchmark tests do not count as CLI coverage. The original TLS13 reference and corrected candidate selections passed; initial close-notify failure is retained historically. Every upstream declaration below remains unmigrated unless explicitly mapped above. Loop-generated variants also remain gaps; listing declarations is not a count of runtime tests.
 

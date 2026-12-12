@@ -1054,3 +1054,32 @@ file-open exit behavior belongs to protocol's separate tool.
 Protocol separately reports TLS ordinary command20/20 on8072b8ba snapshot;
 application and peer-close expectations equal, prior12/20 RED retained. This
 owner receipt is not a tester rerun and remains separate from hint-file checks.
+
+
+### Read-only ledger review, approved annotations, native SSL_read TLS82 refresh
+
+Reviewed CURRENT parent acceptance header separately from this worktree's older
+historical copy. Current header correctly prevents transferring old default91/
+cluster20/TLSCLI13 evidence to newer code. Proposed stale SSLread-regression
+"undergoing" line to parent; parent owns acceptance update, tester did not edit
+that file or clearly historical sections. Coverage option rows from narrow
+original mapper incorrectly omitted newer namedtools; parent approved DOCSONLY
+superseding annotations after TLS82, generator/tool logic unchanged.
+
+Authorized only unchanged original TLS integration82 after shared nativeSSL_read.
+Runner freezes current target before tests: SHA256
+ccc196b46e0313563df08f5af17cc1656eec65bf37115fac19f18739167b5b5c,
+same as owner encrypted63 native-read receipt. PinnedTLSreference and validated
+originalTLSassets, TclTLS1.7.22, isolatedbaseport37111, deadline90s. Result82/82,
+exit0,25.167s, no timeout/errors/exceptions/harnessblockers:
+artifacts/native-ssl-read-original-tls82/run-agov7m5n/result.json.
+Named provenance retained in upstream-results.json. No default91/cluster20/
+TLSCLI13 repeat, no assertions changed. Earlier passes remain their own snapshots.
+
+Approved docs/coverage.md changes annotate proven individual option cases via
+stat/latencydist/replica/intrinsic/handshake/redirect/interval and owner-e tools,
+addEVAL5/hintfile4/metadata7/encrypted60+optional3 scopes, update finaloptionaudit
+artifact reference, and add full-hash TLS82 receipt. Exact/plainTCP/semantic/
+encrypted distinctions and knownUB gaps retained. These are manual superseding
+annotations; rerunning unchanged inventory generator would overwrite them, so
+no regeneration was performed. Diff-check passes; no production edits/newtests.
