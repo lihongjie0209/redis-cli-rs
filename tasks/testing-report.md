@@ -792,3 +792,18 @@ CONFIG-beforeINFO); added RED/GREEN harness unit regression before correction.
 Python22 checks pass. Core dumps disabled for subsequent process fixtures.
 No source edits and no broad original rerun for this bounded change. TLS20
 and malformed HELLO assertion families remain separate pending build/readiness.
+
+
+### Registered TLS-feature bounded follow-up after typed handshake/HELLO wiring
+
+Both targets BUILD READY; independently snapshotted TLS-enabled candidate and
+pinned TLS reference. All60 exact stdout/stderr/status/wire cases pass:
+handshake20/20 at artifacts/registered-tls-handshake20,
+replication prelude/header37/37 at artifacts/registered-tls-replication37,
+ASKING/finite MOVED3/3 at artifacts/registered-tls-redirect3.
+All three snapshots have identical candidate SHA256
+f9dda58a30098a6ea03f393e91264e2d2262c86601f2cf0a7c06316e12af18c1.
+These fixtures use plain loopback TCP despite TLS-enabled builds; encrypted
+transport is not claimed here. Initial PUSH handling is a known pending fix,
+so no full original suite rerun was started. Parent separately owns integrated
+HELLO18 expected-assertion/healthy checks. No production edits or assertion changes.
