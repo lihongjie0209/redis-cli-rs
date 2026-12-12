@@ -125,6 +125,7 @@ pub struct Session {
     push_handler: Option<PushHandler>,
     stream: Transport,
     pending: Vec<u8>,
+    error: Option<io::Error>,
     pub selected_db: i64,
     pub current_resp3: bool,
     pub server_version: Option<Vec<u8>>,
@@ -141,6 +142,7 @@ impl Session {
     pub fn disconnect(&mut self) {
         self.stream = Transport::Closed;
         self.pending.clear();
+        self.error = None;
     }
 
     pub fn connect(config: &Config) -> io::Result<Self> {
@@ -170,6 +172,7 @@ impl Session {
             push_handler: None,
             stream,
             pending: Vec::new(),
+            error: None,
             selected_db: 0,
             current_resp3: false,
             server_version: None,
@@ -218,23 +221,57 @@ impl Session {
     pub fn set_nonblocking(&self, enabled: bool) -> io::Result<()> {
         self.stream.set_nonblocking(enabled)
     }
+    fn check_error(&self) -> io::Result<()> {
+        match &self.error {
+            Some(error) => Err(copy_error(error)),
+            None => Ok(()),
+        }
+    }
+    fn record_error(&mut self, error: io::Error) -> io::Error {
+        // Polling/timeouts are resumable in the incremental reader. A real EOF,
+        // malformed frame or transport failure poisons the hiredis context.
+        let resumable = matches!(
+            error.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+        ) || (error.kind() == io::ErrorKind::TimedOut
+            && error.raw_os_error().is_none());
+        if !resumable {
+            self.error = Some(copy_error(&error));
+        }
+        error
+    }
     pub fn write_some(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.stream.write(bytes)
+        self.check_error()?;
+        self.stream
+            .write(bytes)
+            .map_err(|error| self.record_error(error))
     }
 
     pub fn write_raw(&mut self, data: &[u8]) -> io::Result<()> {
-        self.stream.write_all(data)?;
-        self.stream.flush()
+        self.check_error()?;
+        let result = self
+            .stream
+            .write_all(data)
+            .and_then(|_| self.stream.flush());
+        result.map_err(|error| self.record_error(error))
     }
 
     pub fn read_raw(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.check_error()?;
         if !self.pending.is_empty() {
             let count = buf.len().min(self.pending.len());
             buf[..count].copy_from_slice(&self.pending[..count]);
             self.pending.drain(..count);
             return Ok(count);
         }
-        self.stream.read(buf)
+        match self.stream.read(buf) {
+            Ok(0) if !buf.is_empty() => {
+                self.error = Some(io::ErrorKind::UnexpectedEof.into());
+                Ok(0)
+            }
+            Ok(count) => Ok(count),
+            Err(error) => Err(self.record_error(error)),
+        }
     }
 
     pub fn read_line_raw(&mut self) -> io::Result<Vec<u8>> {
@@ -264,11 +301,13 @@ impl Session {
     }
 
     pub fn send(&mut self, args: &[Vec<u8>]) -> io::Result<()> {
-        resp::write_command(&mut self.stream, args)?;
-        self.stream.flush()
+        self.check_error()?;
+        let result = resp::write_command(&mut self.stream, args).and_then(|_| self.stream.flush());
+        result.map_err(|error| self.record_error(error))
     }
 
     pub fn read(&mut self) -> io::Result<Reply> {
+        self.check_error()?;
         loop {
             let mut cursor = io::Cursor::new(self.pending.as_slice());
             match resp::read_reply(&mut cursor) {
@@ -278,14 +317,14 @@ impl Session {
                     return Ok(reply);
                 }
                 Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {}
-                Err(error) => return Err(error),
+                Err(error) => return Err(self.record_error(error)),
             }
             let mut bytes = [0; 16384];
             match self.stream.read(&mut bytes) {
-                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(0) => return Err(self.record_error(io::ErrorKind::UnexpectedEof.into())),
                 Ok(count) => self.pending.extend_from_slice(&bytes[..count]),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
+                Err(error) => return Err(self.record_error(error)),
             }
         }
     }
@@ -313,6 +352,13 @@ impl Session {
                 return Ok(reply);
             }
         }
+    }
+}
+
+fn copy_error(error: &io::Error) -> io::Error {
+    match error.raw_os_error() {
+        Some(code) => io::Error::from_raw_os_error(code),
+        None => io::Error::new(error.kind(), error.to_string()),
     }
 }
 
@@ -777,6 +823,38 @@ mod tests {
         drop(second);
         worker.join().unwrap();
         assert_eq!(result.unwrap(), Some(libc::EAGAIN));
+    }
+
+    #[test]
+    fn command_after_eof_keeps_context_error_without_writing_again() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let config = Config {
+            port: listener.local_addr().unwrap().port(),
+            ..Config::default()
+        };
+        let worker = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            resp::read_reply(&mut reader).unwrap();
+            stream.shutdown(std::net::Shutdown::Write).unwrap();
+            let mut trailing = Vec::new();
+            reader.read_to_end(&mut trailing).unwrap();
+            trailing
+        });
+        let mut session = Session::connect(&config).unwrap();
+        assert_eq!(
+            session.command(&[b"PING".to_vec()]).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            session.command(&[b"AGAIN".to_vec()]).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        drop(session);
+        assert!(worker.join().unwrap().is_empty());
     }
 
     #[test]

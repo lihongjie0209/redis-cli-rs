@@ -480,7 +480,10 @@ fn load_help(session: Option<&mut Session>) -> Help {
     let reply = session.command(&[b"COMMAND".to_vec(), b"DOCS".to_vec()]);
     let help = match reply {
         Ok(reply) if docs_requires_legacy_help(&reply) => legacy_help(session),
-        Ok(reply) => Help::from_reply(&reply).unwrap_or_default(),
+        Ok(reply) => {
+            redis_cli_rs::help::validate_docs(&reply);
+            Help::from_reply(&reply).unwrap_or_default()
+        }
         Err(_) => legacy_help(session),
     };
     session.help = Some(help.clone());
@@ -498,11 +501,19 @@ fn info_version(info: &[u8]) -> Option<Vec<u8>> {
         Some(version.to_vec())
     }
 }
+fn connected_server_version(reply: &Reply) -> Option<Vec<u8>> {
+    redis_cli_rs::help::validate_server_info(reply);
+    Some(match reply {
+        Reply::Bulk(info) | Reply::Verbatim(_, info) => info_version(info).unwrap_or_default(),
+        _ => Vec::new(),
+    })
+}
+
 fn legacy_help(session: &mut Session) -> Help {
     if session.server_version.is_none() {
         session.server_version = match session.command(&[b"INFO".to_vec(), b"SERVER".to_vec()]) {
-            Ok(Reply::Bulk(info)) | Ok(Reply::Verbatim(_, info)) => info_version(&info),
-            _ => None,
+            Ok(reply) => connected_server_version(&reply),
+            Err(_) => Some(Vec::new()),
         };
     }
     let mut help = Help::builtin_for_version(session.server_version.as_deref());
@@ -1384,6 +1395,17 @@ mod tests {
         assert_eq!(repeat_delay_micros(0.0000009), 0);
         assert_eq!(repeat_delay_micros(0.0000019), 1);
         assert_eq!(repeat_delay_micros(-4294.967296), 0);
+    }
+    #[test]
+    fn connected_info_failure_caches_empty_version_instead_of_disconnected() {
+        assert_eq!(
+            connected_server_version(&Reply::Error(b"NOPERM".to_vec())),
+            Some(vec![])
+        );
+        assert_eq!(
+            connected_server_version(&Reply::Bulk(b"missing key".to_vec())),
+            Some(vec![])
+        );
     }
     #[test]
     fn null_command_docs_is_empty_help_without_legacy_queries() {
