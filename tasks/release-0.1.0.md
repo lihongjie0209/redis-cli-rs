@@ -10,7 +10,7 @@ Required deliverables:
 - Reproducible versioned executable archives, checksums, build/source provenance, and clean-environment smoke tests. Each TLS artifact must record its OpenSSL linkage/runtime requirements.
 - Tag and GitHub release 0.1.0 with downloadable archives, documented supported platforms and accurately scoped compatibility results. Do not describe unvalidated platform behavior or held upstream faults as exact parity.
 
-Current status: compatibility work remains active. The user has now explicitly authorized creating the public development repository and running native GitHub CI before final compatibility acceptance. Creation/run receipts will be recorded after the actual remote operations; no0.1.0 release has been published. Cargo package version is already0.1.0; publish=false concerns Cargo registry publication and does not itself prevent GitHub executable releases.
+Current status: compatibility work remains active. The user has now explicitly authorized creating the public development repository and running native GitHub CI before final compatibility acceptance. The public development repository is https://github.com/lihongjie0209/redis-cli-rs; native run48991478456 succeeds for source537c97e12829ac60e957c2558c54c5eb0e800020. Detailed scoped receipts follow below; no0.1.0 release has been published. Cargo package version is already0.1.0; publish=false concerns Cargo registry publication and does not itself prevent GitHub executable releases.
 
 ## Initial platform compile check
 
@@ -255,3 +255,40 @@ requires healthy C source+repeat before ONE valid held-PONG PUSH observation,
 and uploads explicit source/report/stream files without binaries. Its replacement
 workflow is NOT merged into main. Mac buffering behavior is not inferred before
 its actual result. No0.1.0 release, Windows package gate waiver or cleanup yet.
+
+
+## Fourth native run — all thirteen jobs successful
+
+Actual GitHub run [48991478456](https://github.com/lihongjie0209/redis-cli-rs/actions/runs/48991478456)
+completes SUCCESS at exact production source
+537c97e12829ac60e957c2558c54c5eb0e800020: quality, ten native target/feature
+lanes and two unchanged Linux upstream jobs all pass. Native targets are Linux
+x64/ARM64, macOS Intel/ARM64 and Windows x64 MSVC, each default/TLS. Both C and
+candidate original CLI91/default,82/TLS and cluster20/default pass their strict
+count/error/exception/skip/timeout gates. These are semantic upstream assertions,
+not universal input/output equivalence or an original TLS cluster20 claim.
+
+MSVC default260+23 and TLS264+23 pass, including the actual pending-C-FILE
+child exit regression. Ordinary smoke5/7 and unchanged plain pipe2 per feature
+are independently inspected for all exact bytes/status/RESP/cleanup/source
+assertions. Both status1 and status0 pipe exits now retain stdout and strict peer
+EOF. TLS smoke includes actual encrypted PING/ECHO with SNIlocalhost; plain pipe
+on that executable remains plain transport, not encrypted-pipe acceptance.
+
+Separate fixed manual run48991484536 at a46691b (production base537c97e)
+passes all three default native lanes. Six C source observations validate before
+three candidate held-PONG observations. All source12+12/candidate20 assertions
+per platform and raw reports pass; prior Mac early-flush RED remains retained.
+The final Intel TLS main lane also independently passes native smoke7,289+22
+release tests and Clippy; its slow Homebrew source build is a prerequisite, not
+a product failure. The diagnostic replacement workflow is never merged main.
+
+Post-run commits only record reviewed acceptance evidence; they do not change
+production or transfer the tested source identity to a new binary. Report-only
+publication can skip redundant CI explicitly. No downloaded executable was run
+by the read-only artifact auditors. Linux CI package/extracted-smoke guards pass;
+Mac/Windows executable distribution still requires complete native notice and
+linkage packaging gates, especially selected static MSVC CRT evidence. All
+previous compatibility limits, held upstream undefined faults and unmeasured
+platform behavior remain open. No0.1.0 tag/release or project cache/worktree
+cleanup occurs at this checkpoint; native builds continue in GitHub CI.
