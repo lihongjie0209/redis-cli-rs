@@ -33,6 +33,9 @@ pub struct Config {
     pub eval: Option<Vec<u8>>,
     pub ldb: bool,
     pub ldb_sync: bool,
+    pub latency: bool,
+    pub latency_history: bool,
+    pub latency_percentiles: Vec<(Vec<u8>, f64)>,
     pub scan: bool,
     pub pattern: Option<Vec<u8>>,
     pub count: i32,
@@ -94,6 +97,9 @@ impl Default for Config {
             eval: None,
             ldb: false,
             ldb_sync: false,
+            latency: false,
+            latency_history: false,
+            latency_percentiles: Vec::new(),
             scan: false,
             pattern: None,
             count: 10,
@@ -143,6 +149,36 @@ fn parse_with_auth(args: Vec<OsString>, env_auth: Option<Vec<u8>>) -> Result<Act
             b"-h" if value.is_none() => return Ok(Action::Help),
             b"-v" | b"--version" => return Ok(Action::Version),
             b"-x" => c.stdin_last = true,
+            b"--latency" => c.latency = true,
+            b"--latency-history" => {
+                c.latency = true;
+                c.latency_history = true;
+            }
+            b"--latency-percentiles" if value.is_some() => {
+                c.latency = true;
+                i += 1;
+                let list = crate::input::c_string(&args[i]);
+                if list.is_empty() {
+                    return Err(b"Invalid --latency-percentiles list.\n".to_vec());
+                }
+                c.latency_percentiles.clear();
+                for token in list.split(|byte| *byte == b',') {
+                    let (number, consumed) = c_double(token);
+                    if consumed == 0
+                        || consumed != token.len()
+                        || number.is_nan()
+                        || !(0.0..=100.0).contains(&number)
+                    {
+                        return Err([
+                            b"Invalid percentile '".as_slice(),
+                            token,
+                            b"' in --latency-percentiles (must be a number between 0 and 100).\n",
+                        ]
+                        .concat());
+                    }
+                    c.latency_percentiles.push((token.to_vec(), number));
+                }
+            }
             b"--scan" => c.scan = true,
             b"--pipe" => c.pipe = true,
             b"--slave" | b"--replica" => c.replica = true,

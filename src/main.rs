@@ -5,7 +5,8 @@ use redis_cli_rs::modes;
 use redis_cli_rs::output::{OutputMode, format_push_reply, try_format_reply};
 use redis_cli_rs::resp::Reply;
 use redis_cli_rs::session::{Session, error_text};
-use std::io::{self, BufRead, IsTerminal, Read, Write};
+use redis_cli_rs::terminal::Editor;
+use std::io::{self, IsTerminal, Read, Write};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -44,19 +45,17 @@ fn run() -> io::Result<u8> {
     };
     io::stderr().write_all(&config.warnings)?;
     if config.askpass {
-        let mut password = Vec::new();
-        io::stdin().lock().read_until(b'\n', &mut password)?;
-        while matches!(password.last(), Some(b'\r' | b'\n')) {
-            password.pop();
-        }
-        config.auth = Some(password);
+        config.auth = Editor::new().read_password(b"Please input password: ")?;
     }
-    if config.rdb.is_some() || config.pipe || config.scan {
+    if config.latency || config.rdb.is_some() || config.pipe || config.scan {
         let Some(mut session) = connect(&config, false)? else {
             return Ok(1);
         };
         if initialize(&mut session, &config).is_err() {
             return Ok(1);
+        }
+        if config.latency {
+            return redis_cli_rs::diagnostics::latency(&mut session, &config, mode(&config));
         }
         if config.rdb.is_some() {
             return modes::download_rdb(&mut session, &config);
@@ -584,74 +583,222 @@ fn redirect(error: &[u8], previous_host: &str) -> Option<(String, String, u16, b
     ))
 }
 
+fn dotfile(env: &str, name: &str) -> Option<std::path::PathBuf> {
+    if let Some(value) = std::env::var_os(env) {
+        return Some(value.into());
+    }
+    std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(name))
+}
+fn prompt_text(config: &Config, connected: bool) -> Vec<u8> {
+    if !connected {
+        return b"not connected> ".to_vec();
+    }
+    let mut prompt = if let Some(socket) = &config.socket_bytes {
+        [b"redis ".as_slice(), socket].concat()
+    } else {
+        [
+            config.host_bytes.as_slice(),
+            format!(":{}", config.port).as_bytes(),
+        ]
+        .concat()
+    };
+    if config.db != 0 {
+        prompt.extend_from_slice(format!("[{}]", config.db).as_bytes());
+    }
+    prompt.extend_from_slice(b"> ");
+    prompt
+}
+fn preference(command: &[Vec<u8>], hints: &mut bool, interactive: bool) -> Vec<u8> {
+    if command.is_empty() {
+        return Vec::new();
+    }
+    let prefix = if interactive {
+        b"".as_slice()
+    } else {
+        b".redisclirc: ".as_slice()
+    };
+    if equal(&command[0], b":SET") && command.len() >= 2 {
+        if equal(&command[1], b"HINTS") {
+            *hints = true;
+            Vec::new()
+        } else if equal(&command[1], b"NOHINTS") {
+            *hints = false;
+            Vec::new()
+        } else {
+            [
+                prefix,
+                b"unknown redis-cli preference '",
+                c_string(&command[1]),
+                b"'\n",
+            ]
+            .concat()
+        }
+    } else {
+        [
+            prefix,
+            b"unknown redis-cli internal command '",
+            c_string(&command[0]),
+            b"'\n",
+        ]
+        .concat()
+    }
+}
+fn sensitive_command(command: &[Vec<u8>]) -> bool {
+    let Some(name) = command.first() else {
+        return false;
+    };
+    if equal(name, b"AUTH") {
+        return true;
+    }
+    if equal(name, b"ACL")
+        && command.get(1).is_some_and(|sub| {
+            [b"DELUSER".as_slice(), b"SETUSER", b"GETUSER"]
+                .iter()
+                .any(|v| equal(sub, v))
+        })
+    {
+        return true;
+    }
+    if equal(name, b"CONFIG") && command.get(1).is_some_and(|sub| equal(sub, b"SET")) {
+        return command.iter().skip(2).step_by(2).any(|arg| {
+            [
+                b"masterauth".as_slice(),
+                b"masteruser",
+                b"tls-key-file-pass",
+                b"requirepass",
+            ]
+            .iter()
+            .any(|v| equal(arg, v))
+        });
+    }
+    if equal(name, b"HELLO") {
+        return command.iter().skip(2).any(|arg| equal(arg, b"AUTH"));
+    }
+    if equal(name, b"MIGRATE") {
+        return command
+            .iter()
+            .skip(6)
+            .any(|arg| equal(arg, b"AUTH") || equal(arg, b"AUTH2"));
+    }
+    if equal(name, b"SENTINEL") && command.len() > 4 {
+        return (equal(&command[1], b"CONFIG")
+            && equal(&command[2], b"SET")
+            && [b"sentinel-pass".as_slice(), b"sentinel-user"]
+                .iter()
+                .any(|v| equal(&command[3], v)))
+            || (equal(&command[1], b"SET")
+                && [b"auth-pass".as_slice(), b"auth-user"]
+                    .iter()
+                    .any(|v| equal(&command[3], v)));
+    }
+    false
+}
+
 fn repl(mut config: Config) -> io::Result<u8> {
     let mut session = connect(&config, false)?;
     if let Some(session) = &mut session {
         initialize(session, &config)?;
     }
-    let prompt = io::stdin().is_terminal() || std::env::var_os("FAKETTY_WITH_PROMPT").is_some();
-    let stdin = io::stdin();
-    let mut input = stdin.lock();
-    loop {
-        if prompt {
-            match &session {
-                None => print!("not connected> "),
-                Some(_) => {
-                    if let Some(socket) = &config.socket {
-                        print!("redis {socket}");
-                    } else {
-                        print!("{}:{}", config.host, config.port);
-                    }
-                    if config.db != 0 {
-                        print!("[{}]", config.db);
-                    }
-                    print!("> ");
+    let history = io::stdin().is_terminal() || std::env::var_os("FAKETTY_WITH_PROMPT").is_some();
+    let help = if io::stdin().is_terminal() {
+        load_help(session.as_mut())
+    } else {
+        Help::default()
+    };
+    let mut editor = Editor::new();
+    let mut hints_enabled = true;
+    if history {
+        editor.set_history_file(dotfile("REDISCLI_HISTFILE", ".rediscli_history"));
+        let _ = editor.load_history();
+        if let Some(rc) = dotfile("REDISCLI_RCFILE", ".redisclirc")
+            && let Ok(data) = std::fs::read(rc)
+        {
+            for line in data.split(|byte| *byte == b'\n') {
+                if let Ok(command) = split_args(line)
+                    && !command.is_empty()
+                {
+                    io::stdout().write_all(&preference(&command, &mut hints_enabled, false))?;
                 }
             }
-            io::stdout().flush()?;
         }
-        let mut line = Vec::new();
-        if input.read_until(b'\n', &mut line).unwrap_or(0) == 0 {
-            break;
-        }
-        while matches!(line.last(), Some(b'\n' | b'\r')) {
-            line.pop();
-        }
+    }
+    loop {
+        let prompt = prompt_text(&config, session.is_some());
+        let line = match editor.read_line(&prompt, &mut |line| help.complete(line), &mut |line| {
+            if hints_enabled { help.hint(line) } else { None }
+        }) {
+            Ok(Some(line)) => line,
+            Ok(None) => break,
+            Err(error) if error.raw_os_error() == Some(libc::EAGAIN) => break,
+            Err(_) => break,
+        };
         let mut command = match split_args(&line) {
             Ok(command) => command,
             Err(_) => {
                 println!("Invalid argument(s)");
+                if history {
+                    editor.add_history(&line, false);
+                    let _ = editor.save_history();
+                }
                 continue;
             }
         };
         if command.is_empty() {
             continue;
         }
-        if equal(&command[0], b"QUIT") || equal(&command[0], b"EXIT") {
-            break;
-        }
-        if command.len() == 1 && equal(&command[0], b"CLEAR") {
-            print!("\x1b[H\x1b[2J");
-            continue;
-        }
-        if equal(&command[0], b"RESTART") {
-            println!("Use 'restart' only in Lua debugging mode.");
-            continue;
-        }
         config.repeat = 1;
-        if command.len() > 1
+        let skip = if command.len() > 1
             && let Some(repeat) = repeat_prefix(&command[0])
         {
             match repeat {
                 Ok(repeat) => {
                     config.repeat = repeat;
-                    command.remove(0);
+                    1
                 }
                 Err(_) => {
                     println!("Invalid redis-cli repeat command option value.");
                     continue;
                 }
             }
+        } else {
+            0
+        };
+        if history {
+            let sensitive = sensitive_command(&command[skip..]);
+            editor.add_history(&line, sensitive);
+            if !sensitive {
+                let _ = editor.save_history();
+            }
+        }
+        if equal(&command[0], b"QUIT") || equal(&command[0], b"EXIT") {
+            break;
+        }
+        if command[0].first() == Some(&b':') {
+            io::stdout().write_all(&preference(&command, &mut hints_enabled, true))?;
+            continue;
+        }
+        if equal(&command[0], b"RESTART") {
+            println!("Use 'restart' only in Lua debugging mode.");
+            continue;
+        }
+        if command.len() == 3 && equal(&command[0], b"CONNECT") {
+            config.host = String::from_utf8_lossy(c_string(&command[1])).into_owned();
+            config.host_bytes = c_string(&command[1]).to_vec();
+            config.port = String::from_utf8_lossy(c_string(&command[2]))
+                .parse()
+                .unwrap_or(0);
+            session = connect(&config, false)?;
+            if let Some(active) = &mut session {
+                let _ = initialize(active, &config);
+            }
+            continue;
+        }
+        if command.len() == 1 && equal(&command[0], b"CLEAR") {
+            print!("\x1b[H\x1b[2J");
+            continue;
+        }
+        if skip == 1 {
+            command.remove(0);
         }
         if let Some(help) = local_help(&command) {
             io::stdout().write_all(help)?;
