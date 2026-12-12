@@ -1789,3 +1789,28 @@ Parent nextauthorized separateold693/currente305debug BEFOREroot and reviewed
 host780pre-comma ownerAFTERroot, unchangedcases/expectations. Thiscommitcontains
 ONLYsource/harnessreadiness, notcandidateacceptance; no source/prodcode edits.
 Commafollowup a3ebfab and grammarselector queue remain separate fromthisbaseline.
+
+
+### Private mapped host backup before/owner-reviewed-after receipt
+
+Sourcebaseline668e924 was SENT andaccepted beforecandidates. Unchangedtool/cases/
+sourceexpectations then separateauthorized runs:
+artifacts/cluster-host-backup-before: source8valid/refself8exact, old693/currente305
+debugdefault/TLSfeatures rawhFFxTERMs8FAIL andASCII8exact, runnerEXIT1. Rawhost
+loss causesresolverfailure inprivatefiles mapping; CLI1 vs source0, noapplication
+INFO/NODES/SYNC orRDBfiles, diagnosticreplacementFF→EFBFBD retained. No fallback
+alias invented; exactonlyownedhFF mapping. OldRED preservedwithrawCLI/status/
+endpointwire/files andnamespaceprovenance.
+
+artifacts/cluster-host-backup-reviewed-after: SAMEsource8valid/refself8exact,
+reviewedpre-comma780host owner snapshots BOTHfeatures raw/ASCIIxTERMs8/8exact,
+runner0. Strictdisplay/JSONhost/exactfilename,31Bpayload/fullINFO,NODES,SYNC/files
+allmatch; no production/assertion/tool edits. SourceCLI16processes/root all0,
+NSonlylo/privateNSS+secondhostsRO/nschange/nscdabsence/globalparentfilesunchanged
+verified ineachroot. Thisis OWNERIMMUTABLE snapshot evidence, NOT registeredroot:
+current-default source /tmp/redis-cli-cluster-byte-hosts-reviewed-notls SHA256 377a8996e873661969c180aa4bcf58fa338cc2f1f77ecb5f7adc4a7caf96b9e9
+current-tls source /tmp/redis-cli-cluster-byte-hosts-reviewed-tls SHA256 94320ab0eeb3ef3d47065086a2ae89688aab239d22eadc52d05a5b8a67efab3c
+No ordinaryDNS/actualTLS/advertisedfriend/MIGRATE/MEET/realengine inference.
+Parent c5b3aef rootpins andcommaselector acceptednext, nottransferredfromthese
+owner780 snapshots. Existinghostdiagunchanged duringbackups; grammarpersistence
+followsseparately withoutduplicatingparent/tmpbehaviorprobes.
