@@ -47,6 +47,26 @@ class PlatformSmokeGuards(unittest.TestCase):
             proc.kill.assert_called_once();self.assertTrue(result['timeout'])
             self.assertFalse(result['assertions']['native_status_zero']);self.assertFalse(result['passed'])
 
+    def test_tls_is_explicit_and_default_five_are_unchanged(self):
+        self.assertEqual(module.selected_cases(None,False),module.CASES)
+        self.assertEqual(module.selected_cases(None,True),module.CASES)
+        self.assertEqual(module.selected_cases(Path('assets'),True),module.CASES+('tls-ping','tls-binary-echo'))
+        with self.assertRaises(ValueError):module.selected_cases(Path('assets'),False)
+        self.assertEqual(module.case_spec('tls-binary-echo'),module.case_spec('binary-echo'))
+
+    def test_tls_evidence_cannot_accept_plaintext_missing_or_wrong_sni(self):
+        self.assertFalse(module.tls_evidence_valid(None))
+        self.assertFalse(module.tls_evidence_valid({'version':None,'sni':'localhost'}))
+        self.assertFalse(module.tls_evidence_valid({'version':'TLSv1.3','sni':'server'}))
+        self.assertTrue(module.tls_evidence_valid({'version':'TLSv1.3','sni':'localhost'}))
+
+    def test_missing_explicit_assets_fail_without_generating_or_binding(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory, patch.object(module.socket,'socket') as bind:
+            with self.assertRaises(ValueError):module.tls_asset_manifest(Path(directory))
+            bind.assert_not_called();self.assertEqual(list(Path(directory).iterdir()),[])
+
     def test_unexpected_peer_command_is_retained_as_failure(self):
         import socket
         peer=module.Peer([b'PING'],.5);peer.start()
