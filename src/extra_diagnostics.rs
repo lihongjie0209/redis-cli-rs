@@ -530,8 +530,44 @@ fn stat_row(info: &[u8], databases: i32, requests: &mut i64) -> Vec<u8> {
     )
     .into_bytes()
 }
+// redis-cli.c getDatabases intentional assertions, in source evaluation order.
+fn databases_assertion(
+    reply: &Reply,
+    current_resp3: bool,
+) -> Option<crate::upstream_assert::Assertion> {
+    use crate::upstream_assert::Assertion;
+    if matches!(reply, Reply::Error(_)) {
+        return None;
+    }
+    let count_valid =
+        match (current_resp3, reply) {
+            (false, Reply::Array(values)) => values.len() == 2,
+            (true, Reply::Map(pairs)) => pairs.len() == 1,
+            _ => return Some(Assertion {
+                expression:
+                    c"reply->type == (config.current_resp3 ? REDIS_REPLY_MAP : REDIS_REPLY_ARRAY)",
+                file: c"redis-cli.c",
+                line: 9862,
+                function: c"getDatabases",
+            }),
+        };
+    if count_valid {
+        None
+    } else {
+        Some(Assertion {
+            expression: c"reply->elements == 2",
+            file: c"redis-cli.c",
+            line: 9863,
+            function: c"getDatabases",
+        })
+    }
+}
+
 fn databases(session: &mut Session, err: &mut impl Write) -> Result<i32> {
     let reply = session.command(&args(&[b"CONFIG", b"GET", b"databases"]))?;
+    if let Some(assertion) = databases_assertion(&reply, session.current_resp3) {
+        crate::upstream_assert::fail(assertion);
+    }
     match reply {
         Reply::Error(e) => {
             err.write_all(
@@ -1196,6 +1232,61 @@ fn vset_recall(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn source_get_databases_assertion_shapes_and_precedence() {
+        use crate::upstream_assert::Assertion;
+        let expected_type = Assertion {
+            expression:
+                c"reply->type == (config.current_resp3 ? REDIS_REPLY_MAP : REDIS_REPLY_ARRAY)",
+            file: c"redis-cli.c",
+            line: 9862,
+            function: c"getDatabases",
+        };
+        let expected_count = Assertion {
+            expression: c"reply->elements == 2",
+            file: c"redis-cli.c",
+            line: 9863,
+            function: c"getDatabases",
+        };
+        assert_eq!(
+            databases_assertion(&Reply::Integer(1), false),
+            Some(expected_type)
+        );
+        assert_eq!(
+            databases_assertion(&Reply::Map(vec![]), false),
+            Some(expected_type)
+        );
+        assert_eq!(
+            databases_assertion(&Reply::Array(vec![]), true),
+            Some(expected_type)
+        );
+        for count in [0, 1, 3] {
+            assert_eq!(
+                databases_assertion(&Reply::Array(vec![Reply::Nil; count]), false),
+                Some(expected_count)
+            );
+        }
+        for count in [0, 2] {
+            assert_eq!(
+                databases_assertion(&Reply::Map(vec![(Reply::Nil, Reply::Nil); count]), true),
+                Some(expected_count)
+            );
+        }
+        assert_eq!(
+            databases_assertion(&Reply::Array(vec![Reply::Nil; 2]), false),
+            None
+        );
+        assert_eq!(
+            databases_assertion(&Reply::Map(vec![(Reply::Nil, Reply::Nil)]), true),
+            None
+        );
+        for resp3 in [false, true] {
+            assert_eq!(
+                databases_assertion(&Reply::Error(b"ERR".to_vec()), resp3),
+                None
+            );
+        }
+    }
     #[test]
     fn upstream_reconnect_tls_error_string_is_fatal_only_when_supplied() {
         let configured = std::io::Error::other("TLS: Server identity does not match");
