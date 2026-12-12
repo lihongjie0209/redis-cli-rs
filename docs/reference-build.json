@@ -1,0 +1,26 @@
+{
+  "source": "/root/code/redis",
+  "commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+  "flags": [
+    "MALLOC=libc",
+    "BUILD_TLS=no",
+    "OPT=-O2",
+    "release_hdr="
+  ],
+  "binaries": {
+    "redis-cli": {
+      "path": "/root/code/redis-cli-rs/artifacts/reference/redis-cli",
+      "sha256": "295ffaf0bcb64dccdd61023f8b9bf7ccbc1efea269e1db61bb12c5d5f62336cb"
+    },
+    "redis-server": {
+      "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+      "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+    }
+  },
+  "reported_version": "redis-cli 255.255.255 (git:66622006)",
+  "release_metadata": {
+    "git_sha1": "66622006",
+    "dirty": "0",
+    "build_id": "pinned-reference"
+  }
+}
