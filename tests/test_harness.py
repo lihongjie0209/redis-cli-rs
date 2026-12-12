@@ -1,0 +1,38 @@
+"""Regression for a fake HELLO map that crashed upstream cliSwitchProto.
+
+The pinned CLI requires bulk-string HELLO keys, not RESP simple strings.
+Reference-self equality must never accept equal fixture crashes.
+"""
+import importlib.util
+import pathlib
+import socket
+import unittest
+
+spec = importlib.util.spec_from_file_location('differential', pathlib.Path(__file__).resolve().parents[1] / 'tools/differential.py')
+diff = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(diff)
+
+
+class FixtureTests(unittest.TestCase):
+    def test_equal_crashes_are_unhealthy(self):
+        crash = ((b'', b'assertion failed', -6, False), [])
+        self.assertFalse(diff.healthy_fixture([crash, crash]))
+        timeout = ((b'', b'', -9, True), [])
+        self.assertFalse(diff.healthy_fixture([timeout, timeout]))
+        self.assertTrue(diff.healthy_fixture([((b'OK\n', b'', 0, False), [])]))
+
+    def test_hello_bulk_key(self):
+        fixture = diff.Fixture(b'+OK\r\n')
+        try:
+            with socket.create_connection(('127.0.0.1', fixture.port), timeout=1) as conn:
+                diff.command(conn, [b'HELLO', b'3'])
+                self.assertEqual(conn.recv(1024), b'%1\r\n$5\r\nproto\r\n:3\r\n')
+                diff.command(conn, [b'TEST'])
+                self.assertEqual(conn.recv(1024), b'+OK\r\n')
+        finally:
+            fixture.close()
+        self.assertEqual(fixture.errors, [])
+
+
+if __name__ == '__main__':
+    unittest.main()

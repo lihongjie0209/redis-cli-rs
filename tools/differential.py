@@ -67,7 +67,7 @@ class Fixture:
                         self.commands.append([a.hex() for a in args])
                         verb = args[0].upper()
                         if verb == b'HELLO':
-                            conn.sendall(b'%1\r\n+proto\r\n:3\r\n')
+                            conn.sendall(b'%1\r\n$5\r\nproto\r\n:3\r\n')
                         elif verb in (b'AUTH', b'SELECT', b'CLIENT'):
                             conn.sendall(b'+OK\r\n')
                         else:
@@ -181,6 +181,10 @@ REPLIES = {
 MODES = {'default': [], 'raw': ['--raw'], 'standard': ['--no-raw'], 'csv': ['--csv'], 'json': ['--json'], 'quoted-json': ['--quoted-json'], 'delimiters': ['--raw', '-d', '|', '-D', '!']}
 
 
+def healthy_fixture(outputs):
+    return all(item[0][2] == 0 and not item[0][3] for item in outputs)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('reference', 'candidate', 'server'):
@@ -236,10 +240,11 @@ def main():
                 (directory / (label + '.' + channel)).write_bytes(value)
             (directory / (label + '.json')).write_text(json.dumps({'status': output[2], 'timeout': output[3], 'commands_or_state': transcript}, indent=2))
             outputs.append((output, transcript))
-        passed = outputs[0] == outputs[1] and not outputs[0][0][3] and not outputs[1][0][3]
+        healthy = reply is None or healthy_fixture(outputs)
+        passed = healthy and outputs[0] == outputs[1] and not outputs[0][0][3] and not outputs[1][0][3]
         assertions = all((expected is None or item[0][0] == expected) and (contains is None or contains in item[0][0] + item[0][1]) for item in outputs)
         passed = passed and assertions
-        results.append({'case': name, 'passed': passed, 'upstream_assertions': assertions})
+        results.append({'case': name, 'passed': passed, 'upstream_assertions': assertions, 'healthy_fixture': healthy})
         print(('PASS ' if passed else 'FAIL ') + name, flush=True)
 
     for reply_name, reply in REPLIES.items():

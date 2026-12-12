@@ -37,3 +37,16 @@ script now invokes src/Makefile directly to share one dependency graph.
 Added all eight URI integration regressions from redis-cli.tcl:1539-1615,
 preserving exact PONG newline assertions and NOAUTH substring assertion, plus
 byte/status/state comparisons. These complement input-agent parser unit tests.
+
+CORRECTION: all initial self-test pass counts are WITHDRAWN. Parent found an
+invalid HELLO map key (+proto) that caused upstream JSON mode assertion aborts.
+Byte equality alone accepted identical crashes. Fixed to bulk $5/proto, added
+socket-level fixture regression and equal-crash rejection regression, and now
+require exit 0/no timeout for every valid reply fixture. Never change candidate
+to reproduce a fixture-induced assertion abort. Healthy self-test is rerunning.
+
+Provenance rebuild complete: shared CLI reports
+`redis-cli 255.255.255 (git:66622006)`. Source full SHA in manifest. Make's shell
+expression still ran with release_hdr override; final script disables the
+metadata generator ONLY in the isolated copy after injecting pinned release.h.
+Rebuilt release.o and relinked both binaries. Manifest asserts reported SHA.

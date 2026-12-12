@@ -24,6 +24,10 @@ if archive.wait():
     '#define REDIS_BUILD_ID "pinned-reference"\n'
     '#include "version.h"\n'
     '#define REDIS_BUILD_ID_RAW REDIS_VERSION REDIS_BUILD_ID REDIS_GIT_DIRTY REDIS_GIT_SHA1\n')
+# Upstream make evaluates the shell expression even with a command-line
+# variable override on this make version. Disable generation in this isolated
+# copy only, after explicitly writing the pinned header above.
+(work / 'src/mkreleasehdr.sh').write_text('#!/bin/sh\nexit 0\n')
 (work / 'src/release.o').unlink(missing_ok=True)
 flags = ['MALLOC=libc', 'BUILD_TLS=no', 'OPT=-O2', 'release_hdr=']
 with (work / 'build.log').open('wb') as log:
@@ -35,6 +39,7 @@ for name in ('redis-cli', 'redis-server'):
     shutil.copy2(work / 'src' / name, out / name)
     manifest['binaries'][name] = {'path': str(out / name), 'sha256': hashlib.sha256((out / name).read_bytes()).hexdigest()}
 manifest['reported_version'] = subprocess.check_output([str(out / 'redis-cli'), '--version']).decode().strip()
+assert sha[:8] in manifest['reported_version'], manifest['reported_version']
 manifest['release_metadata'] = {'git_sha1': sha[:8], 'dirty': '0', 'build_id': 'pinned-reference'}
 (out / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 print(out)
