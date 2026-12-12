@@ -56,8 +56,9 @@ public static class OwnedConsoleSmoke {
     public sealed class ConsoleResult {
         public string Error, InputHex, RawHex, ReadError, ChildConsoleReceipt;
         public bool Capability, TimedOut, ExitObserved, InputWritten, PromptObserved, OutputGateObserved;
-        public bool ReaderStopped, ConsoleClosed, HandlesClosed, ParentModesUnchanged, OwnedJobAssigned, AfterInputWritten;
-        public long OutputGateObservedMillis, AfterInputWrittenMillis;
+        public bool ReaderStopped, ConsoleClosed, HandlesClosed, ParentModesUnchanged, OwnedJobAssigned, AfterInputWritten, FollowingPromptObserved;
+        public long OutputGateObservedMillis, AfterInputWrittenMillis, FollowingPromptObservedMillis;
+        public int PongRawOffset=-1, FollowingPromptRawOffset=-1;
         public uint ProcessId, ExitCode;
         public long ElapsedMillis;
         public Mode[] ParentModesBefore, ParentModesAfter;
@@ -95,6 +96,19 @@ public static class OwnedConsoleSmoke {
         if(handle!=IntPtr.Zero) { success=CloseHandle(handle)&&success; handle=IntPtr.Zero; }
     }
     public static ConsoleResult Run(string executable,string arguments,byte[] input,int deadlineMillis,bool waitPrompt,string pidReceipt,string outputGate,byte[] afterInput,string childWrapper) {
+        return RunCore(executable,arguments,input,deadlineMillis,waitPrompt,pidReceipt,outputGate,afterInput,childWrapper,null);
+    }
+    public static ConsoleResult RunKeyCase(string executable,string arguments,byte[] input,int deadlineMillis,bool waitPrompt,string pidReceipt,string outputGate,byte[] afterInput,string childWrapper,string followingPrompt) {
+        return RunCore(executable,arguments,input,deadlineMillis,waitPrompt,pidReceipt,outputGate,afterInput,childWrapper,followingPrompt);
+    }
+    static int FindBytes(byte[] data,byte[] token,int start) {
+        for(int i=start;i<=data.Length-token.Length;i++) {
+            int j=0; while(j<token.Length && data[i+j]==token[j]) j++;
+            if(j==token.Length) return i;
+        }
+        return -1;
+    }
+    static ConsoleResult RunCore(string executable,string arguments,byte[] input,int deadlineMillis,bool waitPrompt,string pidReceipt,string outputGate,byte[] afterInput,string childWrapper,string followingPrompt) {
         ConsoleResult result=new ConsoleResult();
         result.ParentModesBefore=Modes(); result.InputHex=Hex(input)+(afterInput==null?"":Hex(afterInput)); result.Error=""; result.ReadError="";
         Stopwatch clock=Stopwatch.StartNew();
@@ -162,11 +176,27 @@ public static class OwnedConsoleSmoke {
                     string gateHex=Hex(Encoding.ASCII.GetBytes(outputGate));
                     while(clock.ElapsedMilliseconds<Math.Min(deadlineMillis,3000)) {
                         byte[] current; lock(sync) current=transcript.ToArray();
-                        if(Hex(current).Contains(gateHex)) { result.OutputGateObserved=true; result.OutputGateObservedMillis=clock.ElapsedMilliseconds; break; }
+                        if(followingPrompt==null) {
+                            if(Hex(current).Contains(gateHex)) { result.OutputGateObserved=true; result.OutputGateObservedMillis=clock.ElapsedMilliseconds; break; }
+                        } else {
+                            byte[] gateBytes=Encoding.ASCII.GetBytes(outputGate);
+                            int pong=FindBytes(current,gateBytes,0);
+                            if(pong>=0) {
+                                if(!result.OutputGateObserved) {
+                                    result.OutputGateObserved=true; result.OutputGateObservedMillis=clock.ElapsedMilliseconds; result.PongRawOffset=pong;
+                                }
+                                int prompt=FindBytes(current,Encoding.ASCII.GetBytes(followingPrompt),pong+gateBytes.Length);
+                                if(prompt>=0) {
+                                    result.FollowingPromptObserved=true; result.FollowingPromptObservedMillis=clock.ElapsedMilliseconds;
+                                    result.FollowingPromptRawOffset=prompt; break;
+                                }
+                            }
+                        }
                         if(WaitForSingleObject(process.process,0)==0) break;
                         Thread.Sleep(10);
                     }
                     if(!result.OutputGateObserved) throw new IOException("capability output sentinel deadline");
+                    if(followingPrompt!=null && !result.FollowingPromptObserved) throw new IOException("following prompt after PONG deadline");
                     if(afterInput!=null) {
                         Check(WriteFile(inputWrite,afterInput,afterInput.Length,out written,IntPtr.Zero) && written==afterInput.Length,"WriteFile staged exit");
                         result.AfterInputWritten=true; result.AfterInputWrittenMillis=clock.ElapsedMilliseconds;

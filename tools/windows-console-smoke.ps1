@@ -2,9 +2,18 @@ param(
     [Parameter(Mandatory=$true)][string]$Candidate,
     [string]$Artifacts = (Join-Path $env:TEMP ('rcli-console-smoke-' + [guid]::NewGuid().ToString('N'))),
     [int]$DeadlineMillis = 6000,
-    [switch]$StagedPing
+    [switch]$StagedPing,
+    [ValidateSet('delete', 'home-end', 'kill-line')][string]$KeyCase
 )
 $ErrorActionPreference = 'Stop'
+# Independently declared literal bytes; do not derive from a source transcript.
+$KeyInputs = @{
+    'delete' = [byte[]]@(0x50,0x49,0x4e,0x58,0x7f,0x47,0x0d)
+    'home-end' = [byte[]]@(0x49,0x4e,0x47,0x01,0x50,0x05,0x0d)
+    'kill-line' = [byte[]]@(0x4a,0x55,0x4e,0x4b,0x15,0x50,0x49,0x4e,0x47,0x0d)
+}
+$HasKeyCase = -not [string]::IsNullOrEmpty($KeyCase)
+$RequiresPongGate = $StagedPing -or $HasKeyCase
 if ($DeadlineMillis -lt 1000 -or $DeadlineMillis -gt 15000) { throw 'bounded deadline must be 1000..15000 ms' }
 if (Test-Path -LiteralPath $Artifacts) { throw 'fresh owned artifact directory required' }
 New-Item -ItemType Directory -Path $Artifacts | Out-Null
@@ -42,7 +51,9 @@ $Manifest = [ordered]@{
     powershell_version = $PSVersionTable.PSVersion.ToString()
     os_version = [Environment]::OSVersion.VersionString
     size_columns = 80; size_rows = 24
-    scenario = $(if ($StagedPing) { 'staged-ping' } else { 'minimal' })
+    scenario = $(if ($HasKeyCase) { 'key-' + $KeyCase } elseif ($StagedPing) { 'staged-ping' } else { 'minimal' })
+    key_case = $KeyCase
+    key_input_hex = $(if ($HasKeyCase) { [OwnedConsoleSmoke]::Hex($KeyInputs[$KeyCase]) } else { $null })
     deadline_millis = $DeadlineMillis
     rendering_policy = 'Raw ConPTY bytes retained; no exact Linux PTY rendering claim'
     cleanup_policy = 'Only owned child handles/pipes/private console/loopback listener; artifacts retained'
@@ -63,10 +74,18 @@ $Summary = [ordered]@{ manifest=$Manifest; capability_valid=$CapabilityValid; se
 if ($CapabilityValid) {
     $Peer = New-Object OwnedConsoleSmoke+Peer
     try {
-        if ($StagedPing) {
-            $Run = [OwnedConsoleSmoke]::Run($Snapshot, ('-h 127.0.0.1 -p ' + $Peer.Port),
-                [Text.Encoding]::ASCII.GetBytes("PING`r"), $DeadlineMillis, $true, (Join-Path $Artifacts 'candidate-child.pid'),
-                'PONG', [Text.Encoding]::ASCII.GetBytes("exit`r"), $ChildWrapper)
+        if ($RequiresPongGate) {
+            $FirstInput = $(if ($HasKeyCase) { $KeyInputs[$KeyCase] } else { [Text.Encoding]::ASCII.GetBytes("PING`r") })
+            if ($HasKeyCase) {
+                $FollowingPrompt = '127.0.0.1:' + $Peer.Port + '>'
+                $Run = [OwnedConsoleSmoke]::RunKeyCase($Snapshot, ('-h 127.0.0.1 -p ' + $Peer.Port),
+                    [byte[]]$FirstInput, $DeadlineMillis, $true, (Join-Path $Artifacts 'candidate-child.pid'),
+                    'PONG', [Text.Encoding]::ASCII.GetBytes("exit`r"), $ChildWrapper, $FollowingPrompt)
+            } else {
+                $Run = [OwnedConsoleSmoke]::Run($Snapshot, ('-h 127.0.0.1 -p ' + $Peer.Port),
+                    [byte[]]$FirstInput, $DeadlineMillis, $true, (Join-Path $Artifacts 'candidate-child.pid'),
+                    'PONG', [Text.Encoding]::ASCII.GetBytes("exit`r"), $ChildWrapper)
+            }
         } else {
             $Run = [OwnedConsoleSmoke]::Run($Snapshot, ('-h 127.0.0.1 -p ' + $Peer.Port),
                 [Text.Encoding]::ASCII.GetBytes("PING`rexit`r"), $DeadlineMillis, $true, (Join-Path $Artifacts 'candidate-child.pid'), $null, $null, $ChildWrapper)
@@ -88,7 +107,18 @@ if ($CapabilityValid) {
     $Summary.reader_observed_pong = $Run.RawHex.Contains('504f4e47')
     $Summary.pong_gate_before_exit = ($Run.OutputGateObserved -and $Run.AfterInputWritten -and
         $Run.OutputGateObservedMillis -le $Run.AfterInputWrittenMillis)
-    if ($StagedPing) { $Summary.candidate_editor_ready = ($Summary.candidate_editor_ready -and $Summary.reader_observed_pong -and $Summary.pong_gate_before_exit) }
+    if ($RequiresPongGate) { $Summary.candidate_editor_ready = ($Summary.candidate_editor_ready -and $Summary.reader_observed_pong -and $Summary.pong_gate_before_exit) }
+    if ($HasKeyCase) {
+        $Summary.following_prompt_after_pong = ($Run.FollowingPromptObserved -and $Run.PongRawOffset -ge 0 -and
+            $Run.FollowingPromptRawOffset -ge $Run.PongRawOffset + 4 -and $Run.AfterInputWritten -and
+            $Run.FollowingPromptObservedMillis -le $Run.AfterInputWrittenMillis)
+        $Summary.key_case_wire_exact = ($Peer.CommandsHex.Count -eq 2 -and
+            $Peer.CommandsHex[0].Count -eq 2 -and $Peer.CommandsHex[0][0] -eq '434f4d4d414e44' -and $Peer.CommandsHex[0][1] -eq '444f4353' -and
+            $Peer.CommandsHex[1].Count -eq 1 -and $Peer.CommandsHex[1][0] -eq '50494e47')
+        $Summary.key_case_modes_restored = ($Summary.candidate_console.program_same -and $Summary.candidate_console.restored -and $Run.ParentModesUnchanged)
+        $Summary.candidate_editor_ready = ($Summary.candidate_editor_ready -and $Summary.key_case_wire_exact -and $Summary.following_prompt_after_pong -and
+            $Summary.key_case_modes_restored -and $Run.ReadError -eq '' -and $Run.OwnedJobAssigned)
+    }
     $Summary.baseline_policy = 'Observed console status/error and actual wire only; unsupported raw-mode baseline is a functional gap, not healthy editor acceptance'
 }
 $Summary | ConvertTo-Json -Depth 18 | Set-Content -LiteralPath (Join-Path $Artifacts 'summary.json') -Encoding UTF8
