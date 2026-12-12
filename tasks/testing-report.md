@@ -1433,3 +1433,30 @@ finalfooter/count mismatch. Modeled configured_node_views are fakeendpointstate
 afteractualNODE commands, NOT sourceCLIinternalcache. Snapshot/lifecyclecache
 claims require separate authorized observablefixture. No rawnumeric-aliasCase3
 followup or cacheprobe performed. Parent received rawwirebaseline before fixes.
+
+
+### New optimized-build matrix at parent-declared source390d27c
+
+Parent release BOTHBUILDREADY; snapshots acknowledged BEFORElatercasingpatch
+rebuilds. Buildprofile release, manifest artifacts/release-390d27c-pins:
+defaultSHA256d6482872627a4aea5cd7baa640d13c9c67ee46ba051a99ff55ed79104e22cb7b;
+TLS-featureSHA256456004968ac153ba65b7bfdef8a92dfb530287c6e6715d4e45003930ec6723ea.
+Unchanged generaldifferential150/150 exact EACH exit0, fullsummary checked at
+release-390d27c-differential-default/-tls; matching pinnednoTLS/TLSreferences,
+reference/candidate/server immutableinput copies+hashes retained. Everycase pass
+includes explicit sevenBigNumber exit1 known diagnostics (notgenericcrashpass).
+Realstate/URI/quoting and initialPUSH case retained. TLS-enabled150 usesplainTCP/
+Unix fixturetransport, NOTnewencryptedcoverage. No scripts/assertions changed.
+
+Unchanged ROOTtools/stdio-regressions.py defaultRELEASE30/30 exit0/allsource
+expectationsvalid, fullsummary verified at
+release-390d27c-stdio-default/run-0wihhn2d/summary.json.26exact process/output/
+wire/signal cases and4gatedvisibilitysemantic remain distinct; optimizednative
+assertion/stdio behavior validated only within these cases. NoTLSstdio30rerun,
+protocolownsactualencryptedcommand20release. No full91/82 repeat.
+
+ThisNEWprofile scope does not close knownCase3casing defect absentfrom150/30.
+Atomic1f05b60 ownerdebugreceipt4scenariosgreen is separatelyreported, nottested
+bythis release matrix; await registeredrootBUILDREADY. Sourceparentdeclared
+checkpoint390d27c and exactbinaryhashes identify evidence; latercode gets no
+implicitcredit. No production/tool changes or broaderparityclaim.
