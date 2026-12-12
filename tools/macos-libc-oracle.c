@@ -3,7 +3,14 @@
  * AF_INET then AF_INET6 only on resolver failure). AI_NUMERICHOST is deliberate.
  * No connect, external DNS, assertion invocation, faults or configuration writes.
  */
+/* Darwin exposes mkdtemp through its public full namespace, not the strict
+ * POSIX selector used by the Linux portability control. No ABI declarations.
+ */
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE 1
+#else
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <assert.h>
 #include <errno.h>
 #include <netdb.h>
