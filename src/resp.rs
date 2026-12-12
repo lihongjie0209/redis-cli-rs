@@ -80,6 +80,12 @@ fn parse<R: BufRead>(r: &mut R, depth: usize) -> io::Result<Reply> {
     }
     let mut tag = [0];
     r.read_exact(&mut tag)?;
+    if !matches!(
+        tag[0],
+        b'+' | b'-' | b':' | b'_' | b'#' | b',' | b'(' | b'$' | b'=' | b'*' | b'%' | b'~' | b'>'
+    ) {
+        return Err(invalid("Protocol error, invalid RESP type or value"));
+    }
     let s = line(r)?;
     Ok(match tag[0] {
         b'+' | b'-' => {
@@ -93,9 +99,15 @@ fn parse<R: BufRead>(r: &mut R, depth: usize) -> io::Result<Reply> {
             }
         }
         b':' => Reply::Integer(number(&s)?),
-        b'_' if s.is_empty() => Reply::Nil,
+        b'_' => {
+            if !s.is_empty() {
+                return Err(invalid("Bad nil value"));
+            }
+            Reply::Nil
+        }
         b'#' if s == b"t" || s == b"T" => Reply::Boolean(true),
         b'#' if s == b"f" || s == b"F" => Reply::Boolean(false),
+        b'#' => return Err(invalid("Bad bool value")),
         b',' => {
             let t = std::str::from_utf8(&s).map_err(|_| invalid("Bad double value"))?;
             let special = matches!(
@@ -118,7 +130,7 @@ fn parse<R: BufRead>(r: &mut R, depth: usize) -> io::Result<Reply> {
             Reply::BigNumber(s)
         }
         b'$' | b'=' => {
-            let n = number(&s)?;
+            let n = number(&s).map_err(|_| invalid("Bad bulk string length"))?;
             if n == -1 {
                 return Ok(Reply::Nil);
             }
@@ -146,7 +158,7 @@ fn parse<R: BufRead>(r: &mut R, depth: usize) -> io::Result<Reply> {
             }
         }
         b'*' | b'%' | b'~' | b'>' => {
-            let n = number(&s)?;
+            let n = number(&s).map_err(|_| invalid("Bad multi-bulk length"))?;
             if n == -1 {
                 return Ok(Reply::Nil);
             }
@@ -268,5 +280,115 @@ mod frame_tests {
             read_reply(&mut b":9223372036854775807\r\n".as_slice()).unwrap(),
             Reply::Integer(i64::MAX)
         );
+    }
+}
+
+#[cfg(test)]
+mod hiredis_tests {
+    use super::*;
+    // Migrated from deps/hiredis/test.c test_reply_reader, Redis commit
+    // 666220065b7cd5073fde6d176dbd278b510c263c (lines 464-833).
+    // Preserve frame bytes and type/value/error assertions. Blocking BufRead
+    // replaces feed/getReply, so fragmentation is tested using capacity 1.
+    #[test]
+    fn upstream_malformed_errors() {
+        for (frame, message) in [
+            (b":9223372036854775808\r\n".as_slice(), "Bad integer value"),
+            (b":-9223372036854775809\r\n", "Bad integer value"),
+            (b"*-2\r\n+asdf\r\n", "Multi-bulk length out of range"),
+            (b"$-2\r\nasdf\r\n", "Bulk string length out of range"),
+            (b",3.14159\x00265358979323846\r\n", "Bad double value"),
+            (b"_nil\r\n", "Bad nil value"),
+            (b"#foobar\r\n", "Bad bool value"),
+        ] {
+            let mut reader = frame;
+            let error = read_reply(&mut reader).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(error.to_string(), message);
+        }
+    }
+    #[test]
+    fn unknown_tag_errors_before_waiting_for_line() {
+        assert_eq!(
+            read_reply(&mut b"@".as_slice()).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+    #[test]
+    fn upstream_nested_multibulk() {
+        let mut frame = b"*1\r\n".repeat(128);
+        frame.extend_from_slice(b"$6\r\nLOLWUT\r\n");
+        let root = read_reply(&mut frame.as_slice()).unwrap();
+        let mut current = &root;
+        for _ in 0..128 {
+            let Reply::Array(v) = current else {
+                panic!("expected array")
+            };
+            assert_eq!(v.len(), 1);
+            current = &v[0];
+        }
+        assert_eq!(current, &Reply::Bulk(b"LOLWUT".to_vec()));
+    }
+    #[test]
+    fn upstream_resp3_scalar_frames() {
+        for (frame, expected) in [
+            (
+                b"=10\r\ntxt:LOLWUT\r\n".as_slice(),
+                Reply::Verbatim(b"txt".to_vec(), b"LOLWUT".to_vec()),
+            ),
+            (
+                b",3.14159265358979323846\r\n",
+                Reply::Double(b"3.14159265358979323846".to_vec()),
+            ),
+            (b",inf\r\n", Reply::Double(b"inf".to_vec())),
+            (b",nan\r\n", Reply::Double(b"nan".to_vec())),
+            (b",-nan\r\n", Reply::Double(b"-nan".to_vec())),
+            (b"_\r\n", Reply::Nil),
+            (b"#t\r\n", Reply::Boolean(true)),
+            (b"#f\r\n", Reply::Boolean(false)),
+            (
+                b"(3492890328409238509324850943850943825024385\r\n",
+                Reply::BigNumber(b"3492890328409238509324850943850943825024385".to_vec()),
+            ),
+            (b"*0\r\n", Reply::Array(vec![])),
+        ] {
+            assert_eq!(
+                read_reply(&mut std::io::BufReader::with_capacity(1, frame)).unwrap(),
+                expected
+            );
+        }
+    }
+    #[test]
+    fn upstream_resp3_aggregate_frames() {
+        for (frame, expected) in [
+            (
+                b">2\r\n$6\r\nLOLWUT\r\n:42\r\n".as_slice(),
+                Reply::Push(vec![Reply::Bulk(b"LOLWUT".to_vec()), Reply::Integer(42)]),
+            ),
+            (
+                b"%2\r\n+first\r\n:123\r\n$6\r\nsecond\r\n#t\r\n",
+                Reply::Map(vec![
+                    (Reply::Simple(b"first".to_vec()), Reply::Integer(123)),
+                    (Reply::Bulk(b"second".to_vec()), Reply::Boolean(true)),
+                ]),
+            ),
+            (
+                b"~5\r\n+orange\r\n$5\r\napple\r\n#f\r\n:100\r\n:999\r\n",
+                Reply::Set(vec![
+                    Reply::Simple(b"orange".to_vec()),
+                    Reply::Bulk(b"apple".to_vec()),
+                    Reply::Boolean(false),
+                    Reply::Integer(100),
+                    Reply::Integer(999),
+                ]),
+            ),
+            (
+                b"*1\r\n,3.14159265358979323846\r\n",
+                Reply::Array(vec![Reply::Double(b"3.14159265358979323846".to_vec())]),
+            ),
+        ] {
+            let mut reader = frame;
+            assert_eq!(read_reply(&mut reader).unwrap(), expected);
+        }
     }
 }

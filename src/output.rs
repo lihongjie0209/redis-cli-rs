@@ -51,6 +51,28 @@ fn string(s: &[u8], mode: OutputMode) -> Vec<u8> {
         q
     }
 }
+/// Fallible compatibility entry point: upstream exits for unhandled big numbers.
+/// The caller writes the diagnostic plus a newline to stderr and exits with 1.
+pub fn try_format_reply(
+    reply: &Reply,
+    mode: OutputMode,
+    delimiter: &[u8],
+    bulk_delimiter: &[u8],
+) -> Result<Vec<u8>, &'static str> {
+    fn supported(reply: &Reply) -> bool {
+        match reply {
+            Reply::BigNumber(_) => false,
+            Reply::Array(v) | Reply::Set(v) | Reply::Push(v) => v.iter().all(supported),
+            Reply::Map(v) => v.iter().all(|(k, v)| supported(k) && supported(v)),
+            _ => true,
+        }
+    }
+    if !supported(reply) {
+        return Err("Unknown reply type: 13");
+    }
+    Ok(format_reply(reply, mode, delimiter, bulk_delimiter))
+}
+
 pub fn format_reply(
     reply: &Reply,
     mode: OutputMode,
@@ -420,5 +442,39 @@ mod upstream_tests {
             format_reply(&r, OutputMode::Raw, b"\n", b"\n"),
             b"subscribe\nch1\n1\n"
         );
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::*;
+    // redis-cli.c cliFormatReplyTTY/Raw/CSV/Json default switch branch emits
+    // Unknown reply type: 13 and exits(1), even for a nested BigNumber.
+    #[test]
+    fn upstream_bignumber_failure() {
+        for mode in [
+            OutputMode::Standard,
+            OutputMode::Raw,
+            OutputMode::Csv,
+            OutputMode::Json,
+            OutputMode::QuotedJson,
+        ] {
+            for r in [
+                Reply::BigNumber(b"123".to_vec()),
+                Reply::Map(vec![(
+                    Reply::Nil,
+                    Reply::Array(vec![Reply::BigNumber(b"123".to_vec())]),
+                )]),
+            ] {
+                assert_eq!(
+                    try_format_reply(&r, mode, b"\n", b"\n"),
+                    Err("Unknown reply type: 13")
+                );
+            }
+            assert_eq!(
+                try_format_reply(&Reply::Integer(1), mode, b"\n", b"\n").unwrap(),
+                format_reply(&Reply::Integer(1), mode, b"\n", b"\n")
+            );
+        }
     }
 }
