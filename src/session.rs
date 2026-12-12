@@ -307,8 +307,14 @@ pub fn error_text(error: &io::Error) -> String {
     if error.kind() == io::ErrorKind::UnexpectedEof {
         return "Server closed the connection".to_owned();
     }
+    if error.kind() == io::ErrorKind::TimedOut && error.raw_os_error().is_none() {
+        return error_text(&io::Error::from_raw_os_error(libc::ETIMEDOUT));
+    }
     let text = error.to_string();
-    text.split(" (os error ").next().unwrap_or(&text).to_owned()
+    let text = text
+        .strip_prefix("failed to lookup address information: ")
+        .unwrap_or(&text);
+    text.split(" (os error ").next().unwrap_or(text).to_owned()
 }
 
 #[cfg(test)]
@@ -318,6 +324,19 @@ mod tests {
     use std::net::TcpListener;
     use std::thread;
 
+    #[test]
+    fn connect_timeout_uses_libc_diagnostic_capitalization() {
+        assert_eq!(
+            error_text(&io::Error::from(io::ErrorKind::TimedOut)),
+            "Connection timed out"
+        );
+    }
+    #[test]
+    fn resolver_diagnostics_omit_rust_context_prefix() {
+        let error =
+            io::Error::other("failed to lookup address information: Name or service not known");
+        assert_eq!(error_text(&error), "Name or service not known");
+    }
     #[test]
     fn persistent_connection_preserves_binary_commands_and_buffered_replies() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
