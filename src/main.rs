@@ -1,5 +1,5 @@
 use redis_cli_rs::args::{self, Action, Config};
-use redis_cli_rs::help::{Help, HelpError};
+use redis_cli_rs::help::Help;
 use redis_cli_rs::input::{c_string, repeat_prefix, split_args};
 use redis_cli_rs::modes;
 use redis_cli_rs::output::{OutputMode, format_push_reply, try_format_reply};
@@ -466,6 +466,10 @@ fn mode(config: &Config) -> OutputMode {
     }
 }
 
+fn docs_requires_legacy_help(reply: &Reply) -> bool {
+    matches!(reply, Reply::Error(_))
+}
+
 fn load_help(session: Option<&mut Session>) -> Help {
     let Some(session) = session else {
         return Help::builtin();
@@ -475,11 +479,8 @@ fn load_help(session: Option<&mut Session>) -> Help {
     }
     let reply = session.command(&[b"COMMAND".to_vec(), b"DOCS".to_vec()]);
     let help = match reply {
-        Ok(reply) => match Help::from_reply(&reply) {
-            Ok(help) => help,
-            Err(HelpError::Unsupported) => legacy_help(session),
-            Err(_) => Help::default(),
-        },
+        Ok(reply) if docs_requires_legacy_help(&reply) => legacy_help(session),
+        Ok(reply) => Help::from_reply(&reply).unwrap_or_default(),
         Err(_) => legacy_help(session),
     };
     session.help = Some(help.clone());
@@ -1383,6 +1384,15 @@ mod tests {
         assert_eq!(repeat_delay_micros(0.0000009), 0);
         assert_eq!(repeat_delay_micros(0.0000019), 1);
         assert_eq!(repeat_delay_micros(-4294.967296), 0);
+    }
+    #[test]
+    fn null_command_docs_is_empty_help_without_legacy_queries() {
+        assert!(docs_requires_legacy_help(&Reply::Error(
+            b"ERR unsupported".to_vec()
+        )));
+        assert!(!docs_requires_legacy_help(&Reply::Nil));
+        assert!(!docs_requires_legacy_help(&Reply::Simple(b"OK".to_vec())));
+        assert!(!docs_requires_legacy_help(&Reply::Array(vec![])));
     }
     #[test]
     fn info_version_requires_source_delimiters_and_truncates_at_c_nul() {
