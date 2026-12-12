@@ -377,6 +377,36 @@ pub fn replconf(session: &mut Session, key: &[u8], value: &[u8]) -> io::Result<b
     }
 }
 
+fn rdb_started(filename: &[u8], length: Option<u64>) -> Vec<u8> {
+    let mut result = match length {
+        Some(n) => format!("SYNC sent to master, writing {n} bytes to '").into_bytes(),
+        None => {
+            b"SYNC sent to master, writing bytes of bulk transfer until EOF marker to '".to_vec()
+        }
+    };
+    result.extend_from_slice(c_string(filename));
+    result.extend_from_slice(b"'\n");
+    result
+}
+fn rdb_finished(marker: bool, count: u64) -> Vec<u8> {
+    if marker {
+        format!("Transfer finished with success after {count} bytes\n").into_bytes()
+    } else {
+        b"Transfer finished with success.\n".to_vec()
+    }
+}
+fn rdb_file_error(prefix: &[u8], filename: &[u8], error: &io::Error) -> Vec<u8> {
+    [
+        prefix,
+        b" '",
+        c_string(filename),
+        b"': ",
+        error_text(error).as_bytes(),
+        b"\n",
+    ]
+    .concat()
+}
+
 pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
     replconf(session, b"capa", b"eof")?;
     replconf(session, b"rdb-only", b"1")?;
@@ -401,7 +431,7 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
         header = session.read_line_raw()?;
     }
     let (length, marker) = rdb_header(&header)?;
-    let name = String::from_utf8_lossy(filename);
+    io::stderr().write_all(&rdb_started(filename, length))?;
     let mut file = if filename == b"-" {
         None
     } else {
@@ -413,21 +443,11 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
         {
             Ok(file) => Some(file),
             Err(error) => {
-                eprintln!("Error opening '{name}': {}", error_text(&error));
+                io::stderr().write_all(&rdb_file_error(b"Error opening", filename, &error))?;
                 return Ok(1);
             }
         }
     };
-    if marker.is_some() {
-        eprintln!(
-            "SYNC sent to master, writing bytes of bulk transfer until EOF marker to '{name}'"
-        );
-    } else {
-        eprintln!(
-            "SYNC sent to master, writing {} bytes to '{name}'",
-            length.unwrap_or(0)
-        );
-    }
     let mut count = 0u64;
     let mut tail = Vec::new();
     let mut buffer = [0; 4096];
@@ -438,45 +458,71 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
         if needed == 0 {
             break;
         }
-        let size = session.read_raw(&mut buffer[..needed])?;
+        let size = session.read_raw(&mut buffer[..needed]).unwrap_or(0);
         if size == 0 {
             eprintln!("I/O Error reading RDB payload from socket");
             return Ok(1);
         }
         count += size as u64;
+        if !write_rdb(&mut file, &buffer[..size])? {
+            return Ok(1);
+        }
         if let Some(marker) = &marker {
             tail.extend_from_slice(&buffer[..size]);
-            if tail.len() >= marker.len() && tail.ends_with(marker) {
-                let end = tail.len() - marker.len();
-                let final_len = if file.is_none() { tail.len() } else { end };
-                write_rdb(&mut file, &tail[..final_len])?;
+            if tail.len() > marker.len() {
+                tail.drain(..tail.len() - marker.len());
+            }
+            if tail == *marker {
                 count -= marker.len() as u64;
                 break;
             }
-            if tail.len() > marker.len() {
-                let write = tail.len() - marker.len();
-                write_rdb(&mut file, &tail[..write])?;
-                tail.drain(..write);
-            }
-        } else {
-            write_rdb(&mut file, &buffer[..size])?;
         }
     }
-    if let Some(file) = &file {
-        if marker.is_some() {
-            file.set_len(count)?;
-        }
-        file.sync_all()?;
+    if let Some(file) = &file
+        && marker.is_some()
+        && let Err(error) = file.set_len(count)
+    {
+        eprintln!("ftruncate failed: {}.", error_text(&error));
     }
-    eprintln!("Transfer finished with success after {count} bytes");
+    io::stderr().write_all(&rdb_finished(marker.is_some(), count))?;
+    if let Some(file) = &file
+        && let Err(error) = file.sync_all()
+    {
+        io::stderr().write_all(&rdb_file_error(b"Fail to fsync", filename, &error))?;
+        return Ok(1);
+    }
     Ok(0)
 }
 
-fn write_rdb(file: &mut Option<std::fs::File>, bytes: &[u8]) -> io::Result<()> {
-    if let Some(file) = file {
-        file.write_all(bytes)
+fn write_rdb(file: &mut Option<std::fs::File>, bytes: &[u8]) -> io::Result<bool> {
+    let result = if let Some(file) = file {
+        file.write(bytes)
     } else {
-        io::stdout().write_all(bytes)
+        #[cfg(unix)]
+        {
+            // SAFETY: stdout is borrowed, and bytes is readable for its length.
+            let n = unsafe { libc::write(1, bytes.as_ptr().cast(), bytes.len()) };
+            if n < 0 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(n as usize)
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            io::stdout().write(bytes)
+        }
+    };
+    match result {
+        Ok(size) if size == bytes.len() => Ok(true),
+        other => {
+            let message = match other {
+                Err(error) => error_text(&error),
+                _ => "short write".to_owned(),
+            };
+            writeln!(io::stderr(), "Error writing data to file: {message}")?;
+            Ok(false)
+        }
     }
 }
 fn rdb_header(header: &[u8]) -> io::Result<(Option<u64>, Option<Vec<u8>>)> {
@@ -620,6 +666,18 @@ mod tests {
             ]))
             .unwrap(),
             (12, vec![b"a\0b".to_vec()])
+        );
+    }
+    #[test]
+    fn rdb_fixed_length_and_marker_diagnostics_preserve_filename_bytes() {
+        assert_eq!(
+            rdb_started(b"dump-\xff.rdb", Some(3)),
+            b"SYNC sent to master, writing 3 bytes to 'dump-\xff.rdb'\n"
+        );
+        assert_eq!(rdb_finished(false, 3), b"Transfer finished with success.\n");
+        assert_eq!(
+            rdb_finished(true, 3),
+            b"Transfer finished with success after 3 bytes\n"
         );
     }
     #[test]
