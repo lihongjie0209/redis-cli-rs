@@ -22,17 +22,38 @@ Every native job also runs the five-case executable smoke under native Python:
 exact pinned version/help, PING, quoted binary ECHO and binary stdin ECHO.
 These verify complete plaintext loopback requests and raw output/status; the
 TLS feature selects its own help digest and does not turn these into encrypted
-tests. Snapshot executables stay within the job; only selected JSON and raw
+tests. The TLS jobs additionally require encrypted PING and binary ECHO,
+using ephemeral loopback assets from the unchanged pinned upstream generator
+and SNI `localhost`, which matches its server certificate SAN. These two
+checks require actual TLS and decrypted request equality; they do not compare
+random TLS records or prove shutdown/error-path parity. Snapshot executables
+and private TLS fixture keys stay within the job; only selected JSON and raw
 stdout/stderr reports are uploaded. Existing local Linux and GNU Windows
 smoke receipts do not establish the as-yet-unrun hosted matrix.
 
-Linux uses the runner's packaged OpenSSL development libraries. macOS selects
-Homebrew `openssl@3`. Windows builds OpenSSL 3.5.10 with the pinned vcpkg commit
-`db20020a4860fff83f4345c0f67f24eba553b7d7`, using its static-library/dynamic-CRT
-triplet. There is no new vendored Cargo feature. System/Homebrew library
+Linux statically links the runner's packaged OpenSSL archives, with explicit
+library/include directories to prevent pkg-config selecting shared libraries.
+macOS statically selects Homebrew `openssl@3`. Windows builds OpenSSL 3.5.10
+with pinned vcpkg commit `db20020a4860fff83f4345c0f67f24eba553b7d7`, using its
+static-library/static-CRT triplet and matching Rust CRT setting. There is no
+new vendored Cargo feature. System/Homebrew library
 versions can change between runs; actual versions and executable linkage must
 be recorded before creating downloadable packages. Existing Linux OpenSSL
 3.0.13 differential results do not transfer to these other library versions.
+Every native job inspects the actual executable and rejects shared OpenSSL
+dependencies. Windows also rejects unexpected Visual C++ runtime DLL imports.
+This avoids accepting an environment variable as proof of static linkage.
+OS libraries and certificate trust configuration remain platform requirements;
+this is not a claim of fully static executables or universal default CA paths.
+
+Local Linux static-link evidence uses OpenSSL 3.0.13 and binary
+`eb932af009f7df85a43bab3c151e1b5b11d7da6c0323f8edeabbbab513b7f9de`:
+no shared OpenSSL dependencies, positive encrypted smoke7, encrypted command20
+and encrypted stream63 pass. The three pipe sentinels retain their separate
+randomness/semantic category. An earlier `OPENSSL_STATIC=1`-only binary actually
+depended on libssl/libcrypto shared objects and remains excluded from static
+acceptance at artifacts/static-openssl-link-before. No Windows/macOS static
+link or runtime result has been inferred from the Linux result.
 
 The Linux upstream jobs archive the pinned Redis source, preserving original
 assertions. Each feature build first runs the official CLI against the same

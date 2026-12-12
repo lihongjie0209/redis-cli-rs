@@ -60,3 +60,40 @@ assertions were weakened. See docs/ci.md for exact platform/linkage scope.
 Downloaded executable packaging remains gated on complete native smoke,
 dependency/runtime/native-library license bundles and linkage records. No
 release/tag, binary upload, public source push or cleanup has occurred.
+
+## Verified notice bundle and Linux static OpenSSL experiment
+
+The offline license packager at e8b459b covers all29 potential locked registry
+packages,59 original notices, full installed Rust copyright report and its
+MIT/Apache texts. Parent independently rebuilt the directory and verified64
+checksum lines; manifest SHA256 is
+9cd141edd296f89ae3ab1a8a1e07a44ecae0f44d6da018a24b058cb1a78ce919.
+It explicitly does not prove every package is linked or cover native libraries.
+
+The first local Linux build with only OPENSSL_STATIC=1 still imported shared
+libssl/libcrypto. Its failed linkage receipt is retained at
+artifacts/static-openssl-link-before. Explicit OpenSSL library/include directories
+produce actual static OpenSSL linkage (only OS/runtime shared libraries remain),
+binary eb932af009f7df85a43bab3c151e1b5b11d7da6c0323f8edeabbbab513b7f9de.
+Parent inspected every row: positiveTLS7, unchanged encrypted-command20 and
+encrypted-stream63 pass, including app/status/decrypted-wire/file effects and
+peer-close expectations. Random pipe sentinels remain separately categorized.
+Artifacts: static-openssl-positive7, static-openssl-command20/run-nobnd_9g,
+static-openssl-stream63/run-ukifequ9, and static-openssl-full-summary.json.
+This uses installed OpenSSL3.0.13 (libssl-dev3.0.13-0ubuntu3.18), not a new
+vendored dependency. No static Windows/macOS claim or public archive follows.
+
+CI now requests static OpenSSL and matching static Windows CRT, checks actual
+dependencies, and adds two encrypted positive smoke cases with private pinned
+upstream fixture assets. Local actionlint passes; hosted jobs remain unrun.
+The provenance-bound executable packager is separate work; final archives must
+include explicit native notices and verified per-platform build/linkage records.
+
+Independent CI review identified missing api-ms-win-crt API-set imports in the
+static-CRT check and incomplete native library/build provenance. The import
+filter now includes those DLLs, and the selected reference build manifest is
+included in report uploads. A separate collector is being prepared to bind
+project Git/lock/compiler/target/feature/binary/smoke hashes, actual imported
+libraries, and OpenSSL header/archive versions/hashes. Python's SSL version
+does not identify the candidate's linked OpenSSL. Until that collector and
+archive validation are integrated, native binary packaging remains incomplete.

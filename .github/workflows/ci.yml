@@ -52,6 +52,8 @@ jobs:
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.platform.runner }}
     timeout-minutes: 45
+    env:
+      OPENSSL_STATIC: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,12 +62,19 @@ jobs:
         with:
           toolchain: 1.96.0
           targets: ${{ matrix.platform.target }}
+          components: llvm-tools-preview
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
       - name: Linux OpenSSL development libraries
         if: runner.os == 'Linux' && matrix.features == 'tls'
-        run: sudo apt-get update && sudo apt-get install --yes libssl-dev pkg-config
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes libssl-dev pkg-config
+          # Bypass pkg-config's shared-library fallback for system directories.
+          echo "OPENSSL_LIB_DIR=$(pkg-config --variable=libdir openssl)" >> "$GITHUB_ENV"
+          echo "OPENSSL_INCLUDE_DIR=$(pkg-config --variable=includedir openssl)" >> "$GITHUB_ENV"
       - name: macOS OpenSSL development libraries
         if: runner.os == 'macOS' && matrix.features == 'tls'
         run: |
@@ -79,16 +88,19 @@ jobs:
           ref: db20020a4860fff83f4345c0f67f24eba553b7d7
           path: .ci-vcpkg
           persist-credentials: false
+      - name: Static Windows CRT
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"RUSTFLAGS=-Ctarget-feature=+crt-static" >> $env:GITHUB_ENV'
       - name: Static Windows OpenSSL
         if: runner.os == 'Windows' && matrix.features == 'tls'
         shell: pwsh
         run: |
           & ./.ci-vcpkg/bootstrap-vcpkg.bat -disableMetrics
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ./.ci-vcpkg/vcpkg.exe install openssl:x64-windows-static-md --disable-metrics
+          & ./.ci-vcpkg/vcpkg.exe install openssl:x64-windows-static --disable-metrics
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "OPENSSL_DIR=$((Resolve-Path ./.ci-vcpkg/installed/x64-windows-static-md).Path)" >> $env:GITHUB_ENV
-          "OPENSSL_STATIC=1" >> $env:GITHUB_ENV
+          "OPENSSL_DIR=$((Resolve-Path ./.ci-vcpkg/installed/x64-windows-static).Path)" >> $env:GITHUB_ENV
       - name: Native release tests and executable
         shell: bash
         env:
@@ -100,6 +112,46 @@ jobs:
           if [[ "$FEATURE_SET" == tls ]]; then features=(--features tls); fi
           cargo test --locked --release --target "$BUILD_TARGET" "${features[@]}"
           cargo build --locked --release --target "$BUILD_TARGET" "${features[@]}"
+      - name: Pinned TLS fixture generator
+        if: matrix.features == 'tls'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: redis/redis
+          ref: 666220065b7cd5073fde6d176dbd278b510c263c
+          path: .ci-tls-reference
+          persist-credentials: false
+      - name: Generate private loopback TLS test assets
+        if: matrix.features == 'tls'
+        shell: bash
+        working-directory: .ci-tls-reference
+        run: bash utils/gen-test-certs.sh
+      - name: Inspect native executable dependencies
+        shell: bash
+        env:
+          BUILD_TARGET: ${{ matrix.platform.target }}
+        run: |
+          set -euo pipefail
+          binary="target/$BUILD_TARGET/release/redis-cli"
+          if [[ "$RUNNER_OS" == Windows ]]; then binary+=".exe"; fi
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          sysroot=$(rustc --print sysroot)
+          if [[ "$RUNNER_OS" == Windows ]]; then sysroot=$(cygpath -u "$sysroot"); fi
+          llvm="$sysroot/lib/rustlib/$host/bin"
+          mkdir -p artifacts
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            "$llvm/llvm-objdump" --macho --dylibs-used "$binary" > artifacts/native-linkage.txt
+          else
+            "$llvm/llvm-readobj" --needed-libs --coff-imports "$binary" > artifacts/native-linkage.txt
+          fi
+          cat artifacts/native-linkage.txt
+          if grep -Ei '(^|[/[:space:]])(libssl|libcrypto|ssleay|libeay)' artifacts/native-linkage.txt; then
+            echo 'Unexpected shared OpenSSL dependency' >&2
+            exit 1
+          fi
+          if [[ "$RUNNER_OS" == Windows ]] && grep -Ei 'Name:.*(vcruntime|msvcp|ucrtbase|api-ms-win-crt-)' artifacts/native-linkage.txt; then
+            echo 'Unexpected Visual C++ redistributable dependency' >&2
+            exit 1
+          fi
       - name: Native executable smoke
         shell: bash
         env:
@@ -111,7 +163,7 @@ jobs:
           binary="target/$BUILD_TARGET/release/redis-cli"
           if [[ "$RUNNER_OS" == Windows ]]; then binary+=".exe"; fi
           features=()
-          if [[ "$FEATURE_SET" == tls ]]; then features=(--tls-feature); fi
+          if [[ "$FEATURE_SET" == tls ]]; then features=(--tls-feature --tls-assets .ci-tls-reference/tests/tls); fi
           python tools/platform-smoke.py --candidate "$binary" --artifacts artifacts/native-smoke "${features[@]}"
       - name: Preserve native smoke reports
         if: always()
@@ -126,6 +178,7 @@ jobs:
             artifacts/native-smoke/*/first.json
             artifacts/native-smoke/*/first.stdout
             artifacts/native-smoke/*/first.stderr
+            artifacts/native-linkage.txt
       # Executable archives are added only with their complete license/linkage
       # bundles and native smoke receipts. A green cross-check is insufficient.
 
@@ -191,6 +244,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           path: |
+            artifacts/ci-reference/build-manifest.json
             artifacts/ci-*/run-*/result.json
             artifacts/ci-*/run-*/stdout.log
             artifacts/ci-*/run-*/stderr.log

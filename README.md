@@ -38,7 +38,7 @@ Build TLS separately:
 cargo build --locked --features tls --target-dir target-tls
 ```
 
-This is a local Git repository with no remote configured. A public GitHub repository, cross-platform CI executables and a 0.1.0 release are requested after acceptance; see [release work](tasks/release-0.1.0.md). The project uses [AGPL-3.0-only](LICENSE), with upstream component notices preserved in [NOTICE](NOTICE) and [licenses/upstream](licenses/upstream). Cargo registry publication remains disabled (`publish = false`).
+This is a local Git repository with no remote configured. The [native CI configuration](docs/ci.md) is prepared but has not run on GitHub. A public repository, downloadable platform executables and a 0.1.0 release are requested after acceptance; see [release work](tasks/release-0.1.0.md). The project uses [AGPL-3.0-only](LICENSE), with upstream component notices preserved in [NOTICE](NOTICE) and [licenses/upstream](licenses/upstream). Cargo registry publication remains disabled (`publish = false`).
 
 To run the original upstream CLI integration assertions in a disposable source overlay:
 
