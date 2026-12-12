@@ -129,6 +129,8 @@ class ExecutablePackageTests(unittest.TestCase):
             root = first['archive_root'] + '/'
             self.assertEqual(files[root + 'bin/redis-cli'], self.binary.read_bytes())
             self.assertEqual(files[root + 'LICENSE'], (self.source / 'LICENSE').read_bytes())
+            self.assertEqual(digest(files[root + 'provenance/build-record.json']), self.record_sha)
+            self.assertEqual(digest(files[root + 'provenance/linkage.json']), self.record['linkage_report_sha256'])
             self.assertNotIn(b'/private/path', files[root + 'MANIFEST.json'])
             for path, content in files.items():
                 if path.endswith('.json'):
@@ -147,6 +149,37 @@ class ExecutablePackageTests(unittest.TestCase):
         self.assertEqual(original, (self.root / 'result.tar.gz').read_bytes())
         with self.assertRaisesRegex(ValueError, 'release'):
             self.package('release.tar.gz', release=True)
+
+    def test_noncanonical_build_record_cannot_embed_bytes_with_a_different_pin(self):
+        # Whitespace changes preserve parsed values but change the producer pin.
+        # Previously package() embedded encode(record), not these pinned bytes.
+        raw = json.dumps(self.record, separators=(',', ':')).encode()
+        (self.root / 'build.json').write_bytes(raw)
+        self.record_sha = digest(raw)
+        with self.assertRaisesRegex(ValueError, 'canonical producer input.*build record'):
+            self.package()
+        self.assertFalse((self.root / 'result.tar.gz').exists())
+
+    def test_noncanonical_linkage_cannot_embed_bytes_with_a_different_pin(self):
+        raw = json.dumps(self.linkage, separators=(',', ':')).encode()
+        (self.root / 'linkage.json').write_bytes(raw)
+        self.record['linkage_report_sha256'] = digest(raw)
+        # Keep the build record canonical while pinning the noncanonical linkage.
+        (self.root / 'build.json').write_bytes(encoded(self.record))
+        self.record_sha = digest(encoded(self.record))
+        with self.assertRaisesRegex(ValueError, 'canonical producer input.*linkage report'):
+            self.package()
+        self.assertFalse((self.root / 'result.tar.gz').exists())
+
+    def test_duplicate_key_linkage_is_rejected_without_hidden_raw_bytes(self):
+        raw = encoded(self.linkage).replace(b'"schema_version": 1,', b'"schema_version": 1, "schema_version": 1,')
+        (self.root / 'linkage.json').write_bytes(raw)
+        self.record['linkage_report_sha256'] = digest(raw)
+        (self.root / 'build.json').write_bytes(encoded(self.record))
+        self.record_sha = digest(encoded(self.record))
+        with self.assertRaisesRegex(ValueError, 'duplicate JSON key'):
+            self.package()
+        self.assertFalse((self.root / 'result.tar.gz').exists())
 
     def test_binary_record_and_evidence_digest_tampering(self):
         for file in (self.binary, self.root / 'build.json', self.root / 'smoke-summary.json', self.root / 'linkage.json'):

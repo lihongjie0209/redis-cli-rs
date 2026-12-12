@@ -526,6 +526,8 @@ def package(binary, build_record, build_record_sha256, source, license_bundle,
     raw_record = read_checked(build_record, build_record_sha256, 'build record')
     record = json_bytes(raw_record, 'build record')
     schema(record)
+    if raw_record != encode(record):
+        raise ValueError('canonical producer input required for build record; use unchanged canonical collect-build-record.py output')
     public_metadata(record)
     if release and record['compatibility_status'] != 'accepted':
         raise ValueError('release packaging requires separately accepted compatibility_status; smoke is insufficient')
@@ -538,7 +540,10 @@ def package(binary, build_record, build_record_sha256, source, license_bundle,
     sm = json_bytes(read_checked(smoke_manifest, record['smoke']['manifest_sha256'], 'smoke manifest'), 'smoke manifest')
     ss = json_bytes(read_checked(smoke_summary, record['smoke']['summary_sha256'], 'smoke summary'), 'smoke summary')
     projection = smoke_projection(sm, ss, record, upstream)
-    linkage = json_bytes(read_checked(linkage_report, record['linkage_report_sha256'], 'linkage report'), 'linkage report')
+    raw_linkage = read_checked(linkage_report, record['linkage_report_sha256'], 'linkage report')
+    linkage = json_bytes(raw_linkage, 'linkage report')
+    if raw_linkage != encode(linkage):
+        raise ValueError('canonical producer input required for linkage report; use unchanged canonical collect-build-record.py output')
     payloads.update(native_payloads(record, linkage, native_notices))
     executable = 'bin/redis-cli' + ('.exe' if artifact['target'].split('-')[2] == 'windows' else '')
     payloads[executable] = binary_bytes
