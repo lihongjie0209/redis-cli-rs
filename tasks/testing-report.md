@@ -1278,3 +1278,19 @@ artifact, no candidateclaim made there. Python27 tests/pycompile/diffcheck PASS.
 Tool/sourcefixture cleanup bounded3s; rawartifacts and dependencyhash retained.
 PlainTCP on TLS-feature executable, syntheticRDBpayload only. No cluster20 or
 otherbroad reruns. Awaiting defined2tail correction BUILDREADY.
+
+
+### Raw ordered-union presence fix: unchanged independent8 GREEN
+
+Owner immutable /tmp/redis-cli-cluster-raw-presence-notls and -tls provided after
+unit-first raw2tail/numeric-empty gate regression. Unchanged independent8/8 exact
+EACH passes, runnerEXIT0, allsourcegoldens8valid beforecandidate execution at
+artifacts/ordered-union-presence-fixed-default and -tls. Complete raw stdout/
+stderr/status/wire/files unchanged requirements; firstthree6 staygreen and2tail
+unionwarning+cluster_errors field nowexact. Snapshots:
+default SHA256 7745652fe38f17e787935fa8b273cec2d4e3f473cc6a2be5c4ccad542e65dedd
+tls SHA256 f64c708ded0bfc080719b3474422fb132e3111dd56ec16cede133d69d295bc77
+Prior6/8 EXIT1 retained. Owner separately reports original21BOTHgreen and
+commit160c737c3e07db930226dae00152e92d03ae7be5; tester did not duplicate those
+runs. No numeric repair/order/lifecycle broad claim, plainTCP/syntheticRDB scope
+unchanged, no production/tool/assertion edits or broader suite repeats.
