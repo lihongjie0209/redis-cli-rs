@@ -1011,3 +1011,26 @@ changed. Parent isolated-unit coverage handles partial-read-error retention;
 these external5 do not simulate arbitrary partial filesystem errors. TLS-enabled
 binary uses plainTCP here; encrypted openfailure close behavior remains separate
 protocol-owned tool. No full91 or originalmodegroup repeated for this smallfix.
+
+
+### Approved four-case hint-suite file I/O stage: source-first failures
+
+New tools/hint-file-regressions.py tests only directory, emptyfile, missingrawFF
+and one valid GET vector from pinned assetline5. Original69 vectors, oversized
+lines and NULL-hint UB untouched. Source testHintSuite10801 fopen occurs before
+cliInitHelp metadata requests; readHintSuiteLine treats fgets errors as EOF.
+Reference-self4/4 exact passes /tmp/rcli-hint-file-self, current default2/4 at
+artifacts/hint-file-before-fix, immutable SHA256
+4a6a042c7abc7af9fb1a391ad93d71e8061efd5fe862380301356118b9e63fe0.
+Directory: sourceSUCCESS0/0LF/stderrempty/status0 after normal three metadata
+requests; candidateCantopenIsdirectory/255, same metadata wire. MissingrawFF:
+sourceCan'topenNoSuchFile diagnostic/status255 and ZERO metadata requests;
+candidate has identical streams/status but sends COMMANDDOCS, INFOSERVER,
+COMMAND first. Emptyfile and original GET→key vector pass. All raw outputs,
+complete RESP requests, filenameshex and statuses retained. Controlled fallback
+returns latestINFO version and empty legacyCOMMAND; no external network.
+Three-second process/peer deadlines, immutable snapshots, fixtureerrors fail.
+Findings sent and accepted by parent before production changes; parent owns
+unit-first fopen-before-metadata/fgets-error fix. No implementation edits or
+broad reruns. py_compile/diff-check pass; this task added no harness logic change
+requiring another unit run. Both-build corrected4 await BUILDREADY.
