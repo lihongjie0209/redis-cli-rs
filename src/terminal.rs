@@ -27,7 +27,7 @@
 //! OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
 //! ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-#[cfg(unix)]
+#[cfg(any(unix, test))]
 use std::fs;
 use std::fs::{File, OpenOptions};
 use std::io::{self, IsTerminal, Read, Write};

@@ -821,6 +821,7 @@ mod tests {
         assert_eq!(tls_read_result(3, 0).unwrap(), 3);
     }
 
+    #[cfg(unix)]
     #[test]
     fn native_service_and_sockaddr_preserve_hiredis_port_semantics() {
         assert_eq!(&tcp_service(200017), b"20001\0");
