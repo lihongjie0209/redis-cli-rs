@@ -444,6 +444,25 @@ fn fix_open_needs_count(node: &NodeInfo, slot: u16) -> bool {
 }
 
 #[derive(Clone, Copy)]
+struct MoveSlotOptions {
+    quiet: bool,
+    cold: bool,
+    update: bool,
+}
+impl MoveSlotOptions {
+    fn update_cached_slot(self, slots: &mut BTreeSet<u16>, slot: u16, owns: bool) {
+        if !self.update {
+            return;
+        }
+        if owns {
+            slots.insert(slot);
+        } else {
+            slots.remove(&slot);
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 enum MoveSlotState {
     Importing,
     Migrating,
@@ -1650,9 +1669,9 @@ impl Manager<'_> {
         src: usize,
         dst: usize,
         slot: u16,
-        quiet: bool,
-        cold: bool,
+        options: MoveSlotOptions,
     ) -> io::Result<()> {
+        let MoveSlotOptions { quiet, cold, .. } = options;
         let source = self.nodes[src].info.clone();
         let target = self.nodes[dst].info.clone();
         let s = slot.to_string();
@@ -1793,8 +1812,8 @@ impl Manager<'_> {
                 }
             }
         }
-        self.nodes[src].info.slots.remove(&slot);
-        self.nodes[dst].info.slots.insert(slot);
+        options.update_cached_slot(&mut self.nodes[src].info.slots, slot, false);
+        options.update_cached_slot(&mut self.nodes[dst].info.slots, slot, true);
         if !quiet {
             crate::cli_println!();
         }
@@ -1980,7 +1999,16 @@ impl Manager<'_> {
             }
         } else {
             for (src, slot) in table {
-                self.move_slot(src, dst, slot, false, false)?;
+                self.move_slot(
+                    src,
+                    dst,
+                    slot,
+                    MoveSlotOptions {
+                        quiet: false,
+                        cold: false,
+                        update: false,
+                    },
+                )?;
             }
         }
         Ok(true)
@@ -2108,7 +2136,16 @@ impl Manager<'_> {
                     crate::cli_print!("{}", "#".repeat(count));
                 } else {
                     for slot in slots {
-                        self.move_slot(src, dst, slot, true, false)?;
+                        self.move_slot(
+                            src,
+                            dst,
+                            slot,
+                            MoveSlotOptions {
+                                quiet: true,
+                                cold: false,
+                                update: true,
+                            },
+                        )?;
                         crate::cli_print!("#");
                         crate::stdio::stdout().flush()?;
                     }
@@ -2381,7 +2418,16 @@ impl Manager<'_> {
                 self.nodes[src].info.address(),
                 self.nodes[dst].info.address()
             );
-            self.move_slot(src, dst, slot, false, false)?;
+            self.move_slot(
+                src,
+                dst,
+                slot,
+                MoveSlotOptions {
+                    quiet: false,
+                    cold: false,
+                    update: true,
+                },
+            )?;
             return Ok(());
         }
         if migrating.is_empty() && !importing.is_empty() {
@@ -2394,7 +2440,16 @@ impl Manager<'_> {
                 if i == owner {
                     continue;
                 }
-                self.move_slot(i, owner, slot, false, true)?;
+                self.move_slot(
+                    i,
+                    owner,
+                    slot,
+                    MoveSlotOptions {
+                        quiet: false,
+                        cold: true,
+                        update: false,
+                    },
+                )?;
                 logln!(
                     0,
                     ">>> Setting {slot} as STABLE in {}",
@@ -2432,7 +2487,16 @@ impl Manager<'_> {
                         self.nodes[src].info.address(),
                         self.nodes[dst].info.address()
                     );
-                    self.move_slot(src, dst, slot, false, false)?;
+                    self.move_slot(
+                        src,
+                        dst,
+                        slot,
+                        MoveSlotOptions {
+                            quiet: false,
+                            cold: false,
+                            update: false,
+                        },
+                    )?;
                     for i in importing {
                         if i != dst {
                             self.clear_slot(i, slot)?;
@@ -2577,7 +2641,16 @@ impl Manager<'_> {
                             src,
                             &["CLUSTER", "SETSLOT", &slot.to_string(), "IMPORTING", &id],
                         )?;
-                        self.move_slot(src, owner, slot, false, true)?;
+                        self.move_slot(
+                            src,
+                            owner,
+                            slot,
+                            MoveSlotOptions {
+                                quiet: false,
+                                cold: true,
+                                update: false,
+                            },
+                        )?;
                         self.clear_slot(src, slot)?;
                     }
                 }
@@ -2618,7 +2691,16 @@ impl Manager<'_> {
                     self.cmd(i, &["CLUSTER", "SETSLOT", &slot.to_string(), "NODE", &id])?;
                     self.nodes[i].info.slots.remove(&slot);
                     if count > 0 {
-                        self.move_slot(i, owner, slot, false, true)?;
+                        self.move_slot(
+                            i,
+                            owner,
+                            slot,
+                            MoveSlotOptions {
+                                quiet: false,
+                                cold: true,
+                                update: false,
+                            },
+                        )?;
                     }
                 }
                 errors -= 1;
@@ -3435,6 +3517,36 @@ mod tests {
             crate::resp::write_command(&mut wire, &words(&args)).unwrap();
             assert_eq!(wire, expected);
         }
+    }
+    // redis-cli.c5595–5600 updates only cached slot bits when UPDATE is set.
+    // The non-atomic caller map enables UPDATE only for Case1 and rebalance.
+    #[test]
+    fn move_slot_without_update_retains_original_cached_owner() {
+        let options = MoveSlotOptions {
+            quiet: false,
+            cold: false,
+            update: false,
+        };
+        let mut a = BTreeSet::from([2]);
+        let mut b = BTreeSet::new();
+        options.update_cached_slot(&mut a, 2, false);
+        options.update_cached_slot(&mut b, 2, true);
+        assert!(a.contains(&2));
+        assert!(!b.contains(&2));
+    }
+    #[test]
+    fn move_slot_with_update_changes_cached_owner_as_before() {
+        let options = MoveSlotOptions {
+            quiet: true,
+            cold: false,
+            update: true,
+        };
+        let mut a = BTreeSet::from([2]);
+        let mut b = BTreeSet::new();
+        options.update_cached_slot(&mut a, 2, false);
+        options.update_cached_slot(&mut b, 2, true);
+        assert!(!a.contains(&2));
+        assert!(b.contains(&2));
     }
     fn ordered_metadata_node(importing: bool) -> NodeInfo {
         let marker = if importing { "-<-" } else { "->-" };
