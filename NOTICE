@@ -1,0 +1,43 @@
+redis-cli-rs
+
+Project license: GNU Affero General Public License version 3 only
+(SPDX: AGPL-3.0-only). See LICENSE.
+
+This is a Rust compatibility implementation with modifications and adaptations
+of Redis CLI code, algorithms, command data, help text and test cases from Redis
+commit 666220065b7cd5073fde6d176dbd278b510c263c. The selected option for
+Redis 8 material is AGPLv3. Original component notices and terms remain in
+licenses/upstream; copyright ownership is not transferred by this notice.
+
+Redis CLI and related Redis material:
+  Copyright (c) 2009-Present, Redis Ltd.
+  Dictionary material also credits Redis Ltd. and Valkey contributors.
+  Redis-LICENSE.txt and Redis-CONTRIBUTIONS.txt retain the original notices.
+
+Line editor (linenoise):
+  Copyright (c) 2010-2016, Salvatore Sanfilippo
+  Copyright (c) 2010-2013, Pieter Noordhuis
+  Original BSD notice: linenoise-NOTICE.txt; also retained in src/terminal.rs.
+
+Protocol/input behavioral provenance (hiredis):
+  Copyright (c) 2009-2011, Salvatore Sanfilippo
+  Copyright (c) 2010-2011, Pieter Noordhuis
+  Original notice: hiredis-COPYING.txt.
+
+CRC16 provenance:
+  Copyright 2001-2010 Georges Menie
+  Copyright 2010-current Redis Ltd.
+  Original BSD notice: CRC16-NOTICE.txt.
+
+SipHash provenance:
+  Jean-Philippe Aumasson, Daniel J. Bernstein, and Redis Ltd.
+  Original CC0/public-domain dedication: SipHash-NOTICE.txt.
+
+HDR C formatter/percentile provenance:
+  Gil Tene, Michael Barker, Matt Warren, and Philip Orwig.
+  Original CC0/BSD documents: HDR-LICENSE.txt and HDR-CC0.txt.
+
+The named notice files above are located in licenses/upstream. The provenance
+manifest records their exact source paths and SHA-256 hashes. Release packaging
+also requires notices for the actual Rust dependencies, Rust runtime and any
+bundled native libraries; those are tracked separately in the release work.

@@ -1,6 +1,6 @@
 {
   "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
-  "status": "review draft; no project-wide license selected",
+  "status": "original upstream notices retained; project AGPL-3.0-only selected by user",
   "files": [
     {
       "file": "Redis-LICENSE.txt",
@@ -47,5 +47,12 @@
       "source": "src/dict.c initial notice comment",
       "sha256": "dce94aea50b3bd6a6cc25a03a874509631c62e9b5ca72a7527c3ea4fd99aa43b"
     }
-  ]
+  ],
+  "project_license": {
+    "spdx": "AGPL-3.0-only",
+    "file": "../../LICENSE",
+    "source_url": "https://raw.githubusercontent.com/spdx/license-list-data/main/text/AGPL-3.0-only.txt",
+    "sha256": "d8a6cc31abc16b6748c7a21f21611f5a1ec33f67d22ca23d7da1c19b95496bee",
+    "pinned_redis_agpl_text_comparison": "body words differ only at three http/https documentation URLs; both originals retained unmodified"
+  }
 }

@@ -39,3 +39,7 @@ Both linked executables ran --version and --help with status 0 and empty stderr.
 The first PowerShell supervisor failed to retain a process ExitCode (null); that record is excluded from status acceptance. The corrected runner obtains the CLI status directly from Python's subprocess result and keeps the Windows listener in a separate owned process. Earlier artifacts remain retained. These two smoke tests do not prove terminal, signal, error-path or TLS parity on either platform. macOS linking/runtime remains untested.
 
 After the portability integration, the parent full all-feature test suite passes 277 library +22 binary tests; locked/offline all-target/all-feature Clippy with warnings denied and formatting pass. Python harness45 passes after private-NSS guard persistence. Windows GNU and musl --version/--help outputs also match the pinned default C reference exactly in four comparisons (artifacts/platform-484ea96/local-output-comparisons.json). These local checks do not replace future native CI, and do not cover the still-unsupported real Windows console editor.
+
+## License selected
+
+The user selected AGPL-3.0-only on 2026-12-12 after reviewing the proposal. Root LICENSE, NOTICE, Cargo license metadata and docs/licensing.md now record that choice; original upstream documents and hashes are retained under licenses/upstream. This supersedes the earlier unresolved-project-license status. Artifact-specific Rust/runtime/native-library notices remain packaging work before publication.
