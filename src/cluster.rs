@@ -359,6 +359,8 @@ struct NodeInfo {
     port: i32,
     bus: i32,
     flags: Vec<String>,
+    // Source flags_str snapshot; None retains flags fallback for constructed nodes.
+    flags_raw: Option<Vec<Vec<u8>>>,
     replica: Option<String>,
     slots: BTreeSet<u16>,
     migrating: BTreeMap<u16, String>,
@@ -376,6 +378,71 @@ impl NodeInfo {
         format!("{}:{}", self.host, self.port)
     }
 }
+fn split_node_flags(value: &[u8]) -> Vec<Vec<u8>> {
+    let value = c_string(value);
+    if value.is_empty() {
+        return Vec::new();
+    }
+    let mut flags: Vec<_> = value
+        .split(|&byte| byte == b',')
+        .map(<[u8]>::to_vec)
+        .collect();
+    if value.ends_with(b",") {
+        flags.pop();
+    }
+    flags
+}
+fn node_flag_bytes(node: &NodeInfo) -> Vec<u8> {
+    let flags: Vec<&[u8]> = match &node.flags_raw {
+        Some(flags) => flags.iter().map(Vec::as_slice).collect(),
+        None => node.flags.iter().map(String::as_bytes).collect(),
+    };
+    let mut out = Vec::new();
+    for (index, flag) in flags
+        .into_iter()
+        .filter(|flag| *flag != b"myself")
+        .enumerate()
+    {
+        if index > 0 {
+            out.push(b',');
+        }
+        out.extend_from_slice(flag);
+    }
+    out
+}
+
+fn node_info_bytes(n: &NodeInfo, indent: usize, replicas_count: usize) -> Vec<u8> {
+    let spaces = " ".repeat(indent);
+    if n.dirty
+        && let Some(replica) = &n.replica
+    {
+        return format!(
+            "{spaces}S: {} {}\n{spaces}   replicates {replica}",
+            n.id,
+            n.address()
+        )
+        .into_bytes();
+    }
+    let mut out = format!(
+        "{spaces}{}: {} {}\n{spaces}   slots:{} ({} slots) ",
+        if n.master() { "M" } else { "S" },
+        n.id,
+        n.address(),
+        slots_string(&n.slots),
+        n.slots.len()
+    )
+    .into_bytes();
+    out.extend_from_slice(&node_flag_bytes(n));
+    if let Some(replica) = &n.replica {
+        out.extend_from_slice(format!("\n{spaces}   replicates {replica}").as_bytes());
+    } else if replicas_count > 0 {
+        out.extend_from_slice(
+            format!("\n{spaces}   {replicas_count} additional replica(s)").as_bytes(),
+        );
+    }
+    out
+}
+
 fn slot_state_warning(node: &NodeInfo, importing: bool) -> Vec<u8> {
     let (kind, pairs) = if importing {
         ("importing", &node.importing_raw)
@@ -504,7 +571,7 @@ fn host_args(args: &[Vec<u8>]) -> Option<(String, i32, i32)> {
 fn parse_nodes(value: &[u8]) -> io::Result<Vec<NodeInfo>> {
     let input = String::from_utf8_lossy(value);
     let mut nodes = vec![];
-    for line in input.lines() {
+    for (line, raw_line) in input.lines().zip(value.split(|&byte| byte == b'\n')) {
         let p: Vec<&str> = line.split_whitespace().collect();
         if p.len() < 8 {
             return Err(fail("invalid CLUSTER NODES reply"));
@@ -517,6 +584,12 @@ fn parse_nodes(value: &[u8]) -> io::Result<Vec<NodeInfo>> {
             port,
             bus,
             flags: p[2].split(',').map(str::to_owned).collect(),
+            // Capture only the source single-space flags field; other metadata
+            // parsing and operational known-flag checks remain unchanged.
+            flags_raw: raw_line
+                .split(|&byte| byte == b' ')
+                .nth(2)
+                .map(split_node_flags),
             replica: p[2]
                 .split(',')
                 .any(|flag| flag == "slave")
@@ -768,52 +841,23 @@ impl<'a> Manager<'a> {
         }
         Ok(())
     }
-    fn node_info(&self, i: usize, indent: usize) -> String {
+    fn node_info(&self, i: usize, indent: usize) -> Vec<u8> {
         let n = &self.nodes[i].info;
-        let spaces = " ".repeat(indent);
-        if n.dirty
-            && let Some(replica) = &n.replica
-        {
-            return format!(
-                "{spaces}S: {} {}\n{spaces}   replicates {replica}",
-                n.id,
-                n.address()
-            );
-        }
-
-        let flags = n
-            .flags
+        let count = self
+            .nodes
             .iter()
-            .filter(|f| f.as_str() != "myself")
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(",");
-        let mut out = format!(
-            "{spaces}{}: {} {}\n{spaces}   slots:{} ({} slots) {}",
-            if n.master() { "M" } else { "S" },
-            n.id,
-            n.address(),
-            slots_string(&n.slots),
-            n.slots.len(),
-            flags
-        );
-        if let Some(replica) = &n.replica {
-            out.push_str(&format!("\n{spaces}   replicates {replica}"));
-        } else {
-            let count = self
-                .nodes
-                .iter()
-                .filter(|x| x.info.replica.as_deref() == Some(&n.id))
-                .count();
-            if count > 0 {
-                out.push_str(&format!("\n{spaces}   {count} additional replica(s)"));
-            }
-        }
-        out
+            .filter(|x| x.info.replica.as_deref() == Some(&n.id))
+            .count();
+        node_info_bytes(n, indent, count)
+    }
+    fn print_node_info(&self, i: usize, indent: usize) {
+        let mut info = self.node_info(i, indent);
+        info.push(b'\n');
+        let _ = crate::stdio::stdout().write_all(&info);
     }
     fn show_nodes(&self) {
         for i in 0..self.nodes.len() {
-            crate::cli_println!("{}", self.node_info(i, 0));
+            self.print_node_info(i, 0);
         }
     }
     fn show_info(&mut self) -> io::Result<()> {
@@ -1966,12 +2010,11 @@ impl Manager<'_> {
         }
         crate::cli_println!("\nReady to move {count} slots.\n  Source nodes:");
         for &src in &sources {
-            crate::cli_println!("{}", self.node_info(src, 4));
+            self.print_node_info(src, 4);
         }
-        crate::cli_println!(
-            "  Destination node:\n{}\n  Resharding plan:",
-            self.node_info(dst, 4)
-        );
+        crate::cli_println!("  Destination node:");
+        self.print_node_info(dst, 4);
+        crate::cli_println!("  Resharding plan:");
         let table = self.reshard_table(&sources, usize::try_from(count).unwrap_or_default());
         for &(src, slot) in &table {
             crate::cli_println!("    Moving slot {slot} from {}", self.nodes[src].info.id);
@@ -3069,24 +3112,12 @@ fn node_json(node: &NodeInfo, errors: usize) -> Vec<u8> {
         .as_ref()
         .map_or("null".to_owned(), |id| format!("\"{id}\""));
     let slots = slots_string(&node.slots).replace('-', ",");
-    let flags = node
-        .flags
-        .iter()
-        .filter(|f| f.as_str() != "myself")
-        .cloned()
-        .collect::<Vec<_>>()
-        .join(",");
     let mut out = format!(
-        "  {{\n    \"name\": \"{}\",\n    \"host\": \"{}\",\n    \"port\": {},\n    \"replicate\": {},\n    \"slots\": [{}],\n    \"slots_count\": {},\n    \"flags\": \"{}\",\n    \"current_epoch\": {}",
-        node.id,
-        node.host,
-        node.port,
-        replica,
-        slots,
-        node.slots.len(),
-        flags,
-        node.epoch
+        "  {{\n    \"name\": \"{}\",\n    \"host\": \"{}\",\n    \"port\": {},\n    \"replicate\": {},\n    \"slots\": [{}],\n    \"slots_count\": {},\n    \"flags\": \"",
+        node.id, node.host, node.port, replica, slots, node.slots.len()
     ).into_bytes();
+    out.extend_from_slice(&node_flag_bytes(node));
+    out.extend_from_slice(format!("\",\n    \"current_epoch\": {}", node.epoch).as_bytes());
     if errors > 0 {
         out.extend_from_slice(format!(",\n    \"cluster_errors\": {errors}").as_bytes());
     }
@@ -3547,6 +3578,88 @@ mod tests {
         options.update_cached_slot(&mut b, 2, true);
         assert!(!a.contains(&2));
         assert!(b.contains(&2));
+    }
+    fn raw_flag_node(flags: &[u8]) -> NodeInfo {
+        let mut line = format!("{} 127.0.0.1:7000 ", "a".repeat(40)).into_bytes();
+        line.extend_from_slice(flags);
+        line.extend_from_slice(b" - 0 0 1 connected 0-16383\n");
+        parse_nodes(&line).unwrap().remove(0)
+    }
+    // Source FlagString4754/NodeInfo4916 uses SDS bytes without UTF8 conversion.
+    #[test]
+    fn raw_flag_display_keeps_opaque_bytes() {
+        let node = raw_flag_node(b"myself,master,opaque-\xff");
+        let mut expected = format!(
+            "M: {} 127.0.0.1:7000\n   slots:[0-16383] (16384 slots) ",
+            "a".repeat(40)
+        )
+        .into_bytes();
+        expected.extend_from_slice(b"master,opaque-\xff");
+        assert_eq!(node_info_bytes(&node, 0, 0), expected);
+    }
+    #[test]
+    fn raw_flag_json_keeps_opaque_bytes() {
+        let node = raw_flag_node(b"myself,master,opaque-\xff");
+        let expected = b"\"flags\": \"master,opaque-\xff\"";
+        assert!(
+            node_json(&node, 0)
+                .windows(expected.len())
+                .any(|w| w == expected)
+        );
+    }
+    // Source5993 stops when remaining strlen is zero, retaining earlier empties.
+    #[test]
+    fn raw_flag_comma_rules_filter_only_exact_myself() {
+        for (input, expected) in [
+            (b"master,,".as_slice(), b"master,".as_slice()),
+            (b",master,", b",master"),
+            (
+                b"myself,master,myself,notmyself,MYSELF",
+                b"master,notmyself,MYSELF",
+            ),
+        ] {
+            assert_eq!(node_flag_bytes(&raw_flag_node(input)), expected);
+        }
+    }
+    #[test]
+    fn raw_flag_empty_snapshot_and_constructed_fallback_are_distinct() {
+        assert!(split_node_flags(b"").is_empty());
+        let mut node = NodeInfo {
+            flags: vec!["myself".into(), "master".into(), "custom".into()],
+            ..NodeInfo::default()
+        };
+        assert_eq!(node_flag_bytes(&node), b"master,custom");
+        node.flags_raw = Some(Vec::new());
+        assert!(node_flag_bytes(&node).is_empty());
+    }
+    #[test]
+    fn raw_flag_snapshot_survives_planned_replica_and_dirty_clear_until_reload() {
+        let mut node = raw_flag_node(b"myself,master,opaque-\xff");
+        node.replica = Some("b".repeat(40));
+        node.dirty = true;
+        let expected = format!(
+            "  S: {} 127.0.0.1:7000\n     replicates {}",
+            "a".repeat(40),
+            "b".repeat(40)
+        )
+        .into_bytes();
+        assert_eq!(node_info_bytes(&node, 2, 0), expected);
+        let json_flags = b"\"flags\": \"master,opaque-\xff\"";
+        assert!(
+            node_json(&node, 0)
+                .windows(json_flags.len())
+                .any(|w| w == json_flags)
+        );
+        assert_eq!(node_flag_bytes(&node), b"master,opaque-\xff");
+        node.dirty = false;
+        assert_eq!(node_flag_bytes(&node), b"master,opaque-\xff");
+        assert!(
+            node_json(&node, 0)
+                .windows(json_flags.len())
+                .any(|w| w == json_flags)
+        );
+        node = raw_flag_node(b"myself,master,fresh");
+        assert_eq!(node_flag_bytes(&node), b"master,fresh");
     }
     fn ordered_metadata_node(importing: bool) -> NodeInfo {
         let marker = if importing { "-<-" } else { "->-" };
