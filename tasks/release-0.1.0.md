@@ -23,3 +23,9 @@ At source 26c2a2d (production code e30575b), the parent ran offline, locked, def
 Commands used `cargo check --locked --offline --target TARGET --target-dir /tmp/redis-cli-platform-check-TARGET`. TLS cross compilation/linking remains untested. Successful cargo check alone does not prove a downloadable executable or runtime compatibility.
 
 The connected GitHub account was read-only verified as lihongjie0209. No repository has been created or selected yet. The project release version must remain separate from the emulated Redis CLI --version output; changing that output to 0.1.0 would break the existing compatibility contract.
+
+## Post-release local cleanup requested by user
+
+After public source publication and successful GitHub CI/Release verification, stop project subagents and remove this project's associated child worktrees, local build caches and temporary build/test files. Keep the main source checkout for editing. Subsequent builds should use GitHub CI rather than accumulating local build output.
+
+Before cleanup, verify every required implementation, regression, provenance/license file and durable acceptance record is committed and pushed. Record the released commit, CI runs and release artifact checksums. Preserve any uncommitted work until integrated; do not remove unrelated projects' workspaces/caches. Inventory project-owned target directories, /tmp experiment roots and local reference/artifact caches before deleting them. Do not treat the user's future-publication wording as evidence that a remote or release already exists.
