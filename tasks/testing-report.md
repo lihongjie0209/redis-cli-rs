@@ -1343,3 +1343,32 @@ cluster-repair-order-source-corrected; finalbothbaseline includesreference-repea
 validation. Five-secondchild,2speerread/3sthreadjoin bounds and ownedcleanup.
 Python28tests/pycompile/diffcheck pass. No source edits, sorting, normalization,
 ownerquery filtering, other probes or broadsuite reruns. Await unit-first fixes.
+
+
+### Approved repair alias and safe-prefix dimensions: source-first RED baseline
+
+Extended SAME tool with opt-in --scenario aliases/prefix; canonical remains
+default and its assertions unchanged. Source-only+reference-repeat exactvalid:
+artifacts/cluster-repair-aliases-source and cluster-repair-prefix-source.
+Aliases0002+2 retain two rawdictionarymembers and sourceperforms repair2twice:
+STABLE/banner2,2, zeroownerAcounts, legitimateBcounts2,2,2,2. Sole2tail safe
+atoi-prefix2 sourceperforms one repair2/STABLE, zeroAcounts, Bcounts2,2.
+Canonical source/self again passes /tmp/rcli-repair-canonical-preserved with
+same7,2 and B7,7,2,2. No productionhelpers used inexpectedvalues.
+
+Pinned pre-coherentpatch binaries from canonical baseline reused immutably.
+All four candidate runsFAIL runnerEXIT1, sourcevalid/reference-self equaltrue:
+artifacts/cluster-repair-aliases-before-default/-tls and
+cluster-repair-prefix-before-default/-tls. Alias candidate collapses repair to
+one2/STABLE, addsownerAcount2, retains legitimateB2,2. Fakephysicalslotstate
+clearsbothaliasmarkers onfirstSTABLE inboth roles; source stillsendssecondrepair
+because distinct rawiterator entries persist, so attempt/effectorder is explicit.
+Prefixcandidate no repairbanner/STABLE/count atall; fakestate retains numeric2
+and raw2tail versus sourceclosedstate. Initialrawmembership/unionwarning equal,
+CLIstatus0/stderrempty equal; stdout, repaireffects andfullendpointwire differ.
+No ownerquery filtering or nonownerBquery removal. Sourcegoldens written before
+candidate; rawRESPbytes/args/per-endpointevents/status/topologymembership kept.
+SameAallslots/Bnone/noimporters/Case4, explicit safe mappings only7/2/0002/2tail;
+no undefined atoi, invalidslot/index, actualRedis/keymutation or newbroadcases.
+Parent sentfullbaselinebeforeproductionrepair changes. Python28tests,
+pycompile/diffcheck pass. No source edits or broadsuite reruns.

@@ -21,6 +21,8 @@ spec=importlib.util.spec_from_file_location('redirect',pathlib.Path(__file__).wi
 redirect=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(redirect)
 IDS={'A':b'a'*40,'B':b'b'*40}
+SCENARIOS={'canonical': ([b'7',b'2'],[7,2]), 'aliases': ([b'0002',b'2'],[2,2]), 'prefix': ([b'2tail'],[2])}
+SLOT_NUMBERS={b'7':7,b'2':2,b'0002':2,b'2tail':2}
 
 
 class WireReader:
@@ -33,7 +35,8 @@ class WireReader:
 
 
 class Peers:
-    def __init__(self):
+    def __init__(self,scenario='canonical'):
+        self.scenario=scenario
         self.listeners={}
         for name in ('A','B'):
             listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(4);listener.settimeout(.1)
@@ -42,7 +45,7 @@ class Peers:
 
     def start(self):
         self.stop=threading.Event();self.lock=threading.Lock();self.threads=[]
-        self.open_slots=[7,2];self.wire={'A':[],'B':[]};self.raw_wire={'A':[],'B':[]};self.events=[];self.errors=[];self.effects=[]
+        self.raw_slots=list(SCENARIOS[self.scenario][0]);self.open_slots=[SLOT_NUMBERS[k] for k in self.raw_slots];self.wire={'A':[],'B':[]};self.raw_wire={'A':[],'B':[]};self.events=[];self.errors=[];self.effects=[]
         for name in ('A','B'):
             thread=threading.Thread(target=self.accept,args=(name,),daemon=True);self.threads.append(thread);thread.start()
 
@@ -53,7 +56,7 @@ class Peers:
             flags=b'myself,master' if name==myself else b'master'
             base=IDS[name]+b' 127.0.0.1:'+str(port).encode()+b'@'+str(bus).encode()+b' '+flags+b' - 0 0 1 connected'
             if name=='A':
-                base+=b' 0-16383'+b''.join(b' ['+str(slot).encode()+b'->-'+IDS['B']+b']' for slot in self.open_slots)
+                base+=b' 0-16383'+b''.join(b' ['+key+b'->-'+IDS['B']+b']' for key in self.raw_slots)
             lines.append(base+b'\n')
         return b''.join(lines)
 
@@ -93,7 +96,8 @@ class Peers:
                             response=b':0\r\n'
                         elif len(upper)==4 and upper[:2]==[b'CLUSTER',b'SETSLOT'] and args[2] in (b'7',b'2') and upper[3]==b'STABLE' and name=='A':
                             slot=int(args[2]);self.effects.append(dict(endpoint=name,slot=slot,effect='STABLE'))
-                            if slot in self.open_slots:self.open_slots.remove(slot)
+                            self.open_slots=[value for value in self.open_slots if value!=slot]
+                            self.raw_slots=[key for key in self.raw_slots if SLOT_NUMBERS[key]!=slot]
                             response=b'+OK\r\n'
                         else:
                             self.errors.append('unexpected '+name+' '+repr(args));response=b'-ERR unexpected fixture command\r\n'
@@ -105,7 +109,7 @@ class Peers:
         self.stop.set()
         for thread in list(self.threads):thread.join(3)
         if any(t.is_alive() for t in self.threads):self.errors.append('owned fixture deadline')
-        return dict(endpoints={name:[[arg.hex() for arg in args] for args in wire] for name,wire in self.wire.items()},raw_endpoints=self.raw_wire,events=self.events,effects=self.effects,errors=self.errors,remaining_open=self.open_slots)
+        return dict(endpoints={name:[[arg.hex() for arg in args] for args in wire] for name,wire in self.wire.items()},raw_endpoints=self.raw_wire,events=self.events,effects=self.effects,errors=self.errors,remaining_open=self.open_slots,remaining_raw_keys_hex=[key.hex() for key in self.raw_slots])
 
     def close(self):
         for listener in self.listeners.values():listener.close()
@@ -127,7 +131,8 @@ def capture(peers,binary,root,role,timeout):
     case4=[int(v) for v in re.findall(rb'>>> Case 4: Closing slot ([0-9]+)',out)]
     counts={name:[int(bytes.fromhex(args[2])) for args in commands if len(args)==3 and [bytes.fromhex(a).upper() for a in args[:2]]==[b'CLUSTER',b'COUNTKEYSINSLOT']] for name,commands in wire['endpoints'].items()}
     stable=[effect['slot'] for effect in wire['effects']]
-    record=dict(status=proc.returncode,timeout=expired,stdout_hex=out.hex(),stderr_hex=err.hex(),wire=wire,initial_topology=initial,banner_slots=banners,case4_slots=case4,stable_slots=stable,configured_owner_count_slots=counts['A'],nonowner_count_slots=counts['B'])
+    union_line=next((line for line in out.splitlines() if b'[WARNING] The following slots are open:' in line),b'')
+    record=dict(raw_slot_keys_hex=[key.hex() for key in SCENARIOS[peers.scenario][0]],union_warning_hex=union_line.hex(),status=proc.returncode,timeout=expired,stdout_hex=out.hex(),stderr_hex=err.hex(),wire=wire,initial_topology=initial,banner_slots=banners,case4_slots=case4,stable_slots=stable,configured_owner_count_slots=counts['A'],nonowner_count_slots=counts['B'])
     (root/(role+'.stdout')).write_bytes(out);(root/(role+'.stderr')).write_bytes(err)
     (root/(role+'.json')).write_text(json.dumps(record,indent=2)+'\n')
     return record
@@ -138,7 +143,16 @@ def expected_nonowner_counts():
     return [7,7,2,2]
 
 
-def source_valid(record):
+def source_valid(record,scenario='canonical'):
+    if scenario!='canonical':
+        expected=SCENARIOS[scenario][1]
+        counts=[slot for slot in expected for _ in range(2)]
+        expected_keys=SCENARIOS[scenario][0]
+        warning=bytes.fromhex(record['union_warning_hex'])
+        prefix=b'[WARNING] The following slots are open: '
+        raw=warning[warning.index(prefix)+len(prefix):].removesuffix(b'.') if prefix in warning else b''
+        source_union_valid=set(raw.split(b','))==set(expected_keys) and len(raw.split(b','))==len(set(expected_keys))
+        return record['status']==0 and not record['timeout'] and record['stderr_hex']=='' and not record['wire']['errors'] and not record['wire']['remaining_open'] and not record['wire']['remaining_raw_keys_hex'] and record['banner_slots']==expected and record['case4_slots']==expected and record['stable_slots']==expected and record['configured_owner_count_slots']==[] and record['nonowner_count_slots']==counts and source_union_valid
     return record['status']==0 and not record['timeout'] and record['stderr_hex']=='' and not record['wire']['errors'] and not record['wire']['remaining_open'] and record['banner_slots']==[7,2] and record['case4_slots']==[7,2] and record['stable_slots']==[7,2] and record['configured_owner_count_slots']==[] and record['nonowner_count_slots']==expected_nonowner_counts()
 
 
@@ -148,6 +162,7 @@ def main():
     parser.add_argument('--candidate',type=pathlib.Path)
     parser.add_argument('--artifacts',type=pathlib.Path,required=True)
     parser.add_argument('--timeout',type=float,default=5)
+    parser.add_argument('--scenario',choices=SCENARIOS,default='canonical',help='canonical is unchanged; aliases/prefix are explicit opt-in cases')
     opts=parser.parse_args()
     if opts.timeout<=0:parser.error('positive timeout required')
     root=opts.artifacts.resolve();root.mkdir(parents=True,exist_ok=False)
@@ -158,13 +173,13 @@ def main():
         with source.open('rb') as stream:data=stream.read()
         target=root/(role+'.binary');target.write_bytes(data);target.chmod(0o755)
         manifest['binaries'][role]=dict(source=str(source.resolve()),snapshot=str(target),sha256=hashlib.sha256(data).hexdigest())
-    peers=Peers();manifest['ports']=peers.ports
+    peers=Peers(opts.scenario);manifest['ports']=peers.ports;manifest['scenario']=opts.scenario;manifest['raw_keys_hex']=[key.hex() for key in SCENARIOS[opts.scenario][0]]
     (root/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     try:
         ref=capture(peers,manifest['binaries']['reference']['snapshot'],root,'reference',opts.timeout)
         repeat=capture(peers,manifest['binaries']['reference']['snapshot'],root,'reference-repeat',opts.timeout)
-        keys=('status','stdout_hex','stderr_hex','wire','banner_slots','case4_slots','stable_slots','configured_owner_count_slots','nonowner_count_slots')
-        valid=source_valid(ref) and source_valid(repeat)
+        keys=('status','stdout_hex','stderr_hex','wire','raw_slot_keys_hex','union_warning_hex','banner_slots','case4_slots','stable_slots','configured_owner_count_slots','nonowner_count_slots')
+        valid=source_valid(ref,opts.scenario) and source_valid(repeat,opts.scenario)
         self_equal=all(ref[k]==repeat[k] for k in keys)
         summary=dict(manifest=manifest,source_expectations_valid=valid,reference_self_equal=self_equal,source_banner_slots=ref['banner_slots'],source_stable_slots=ref['stable_slots'],source_owner_count_slots=ref['configured_owner_count_slots'],source_nonowner_count_slots=ref['nonowner_count_slots'],candidate_executed=False)
         (root/'source-summary.json').write_text(json.dumps(summary,indent=2)+'\n')
