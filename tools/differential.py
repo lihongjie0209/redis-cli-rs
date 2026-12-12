@@ -21,6 +21,8 @@ def command(sock, args):
 
 def request(stream):
     line = stream.readline()
+    while line in (b'\r\n', b'\n'):
+        line = stream.readline()
     if not line:
         return None
     if not line.startswith(b'*'):
@@ -76,7 +78,7 @@ class Fixture:
                         elif verb in (b'AUTH', b'SELECT', b'CLIENT'):
                             conn.sendall(b'+OK\r\n')
                         else:
-                            conn.sendall(self.reply)
+                            conn.sendall(self.reply(args) if callable(self.reply) else self.reply)
             except (OSError, ValueError) as exc:
                 if not self.stop.is_set():
                     self.errors.append(str(exc))

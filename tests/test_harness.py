@@ -42,6 +42,10 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(fixture.commands, [[b'AUTH'.hex(), b'pw'.hex()]])
         self.assertEqual(fixture.errors, [])
 
+    def test_blank_line_before_resp_pipeline_command(self):
+        import io
+        self.assertEqual(diff.request(io.BytesIO(b'\r\n*1\r\n$4\r\nPING\r\n')), [b'PING'])
+
     def test_hello_bulk_key(self):
         fixture = diff.Fixture(b'+OK\r\n')
         try:

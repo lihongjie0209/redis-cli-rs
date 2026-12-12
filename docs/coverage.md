@@ -129,10 +129,10 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | AUTH/URI | Eight real URI regressions; ACL variants beyond default user remain GAP |
 | RESP negotiation/reconnect | GAP (fixture supports handshake, not assertions for every path) |
 | Cluster redirect and cluster manager | Original reference cluster20 passed; candidate exception before first scenario; ASK redirect basic original test passes |
-| Scan | Original reference scenario passed; candidate mode build pending |
+| Scan | Original reference and candidate scenario passed; controlled byte fixture validation ongoing |
 | Bigkeys, memkeys, keystats, hotkeys | Reference original cases passed; candidate unresolved |
 | Latency | Selected candidate aborts on rejected --latency; exact original semantic assertions retained |
-| RDB/functions-RDB, pipe, eval | Five selected original reference scenarios passed; candidate mode build pending |
+| RDB/functions-RDB, pipe, eval | Five selected original reference and candidate scenarios passed; RDB restore semantics checked, not literal dump bytes |
 | Stat, replica, LDB | Candidate unresolved; nondeterminism requires semantic assertions |
 | Pubsub/tracking pushes | Deterministic push fixture only; asynchronous ordering GAP |
 | Malformed protocol/connection errors/timeouts | GAP |
@@ -202,14 +202,14 @@ Every upstream declaration below remains unmigrated unless explicitly mapped abo
 | `tests/integration/redis-cli.tcl:958` | test "redis-cli parses well-formed COMMAND DOCS with subcommands" { | reference ok (help-reference); candidate err (help-candidate) |
 | `tests/integration/redis-cli.tcl:965` | test "redis-cli survives an odd-length HELLO 3 reply" { | reference ok (help-reference); candidate ok (help-candidate) |
 | `tests/integration/redis-cli.tcl:985` | test "redis-cli bounds hostile legacy help entries and arities" { | reference ok (help-reference); candidate err (help-candidate) |
-| `tests/integration/redis-cli.tcl:1050` | test "Dumping an RDB - functions only: $functions_only" { | reference ok (modes-reference) |
-| `tests/integration/redis-cli.tcl:1063` | test "Scan mode" { | reference ok (modes-reference) |
+| `tests/integration/redis-cli.tcl:1050` | test "Dumping an RDB - functions only: $functions_only" { | reference ok (modes-reference); candidate ok (modes-candidate) |
+| `tests/integration/redis-cli.tcl:1063` | test "Scan mode" { | reference ok (modes-reference); candidate ok (modes-candidate) |
 | `tests/integration/redis-cli.tcl:1101` | test "Connecting as a replica" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:1112` | test "Piping raw protocol" { | reference ok (modes-reference) |
+| `tests/integration/redis-cli.tcl:1112` | test "Piping raw protocol" { | reference ok (modes-reference); candidate ok (modes-candidate) |
 | `tests/integration/redis-cli.tcl:1144` | test "Options -X with illegal argument" { | reference ok (reference-original-cli) |
 | `tests/integration/redis-cli.tcl:1152` | test "DUMP RESTORE with -x option" { | reference ok (reference-original-cli) |
 | `tests/integration/redis-cli.tcl:1166` | test "DUMP RESTORE with -X option" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:1180` | test "Send eval command by using --eval option" { | reference ok (modes-reference) |
+| `tests/integration/redis-cli.tcl:1180` | test "Send eval command by using --eval option" { | reference ok (modes-reference); candidate ok (modes-candidate) |
 | `tests/integration/redis-cli.tcl:1188` | test_interactive_cli_with_prompt "db_num showed in redis-cli after reconnected" { | reference ok (reference-original-cli) |
 | `tests/integration/redis-cli.tcl:1210` | test "key size analysis does not alter key LRU metadata" { | reference ok (reference-original-cli) |
 | `tests/integration/redis-cli.tcl:1224` | test "key analysis modes do not alter key LFU metadata" { | reference ok (reference-original-cli) |

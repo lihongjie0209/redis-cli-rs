@@ -232,3 +232,21 @@ unaccepted. Runner unit regression prevents counting repeated final-summary
 [err] lines twice; original logs remain untouched. Seven Python harness tests
 pass; py_compile passes; cargo fmt --check, cargo test --locked (57 tests), and
 cargo clippy --all-targets --all-features --locked -- -D warnings pass after sync.
+
+### Mode-ready candidate original group
+
+New candidate binary SHA256
+8ea0bddec4647e40ffc1ff8a8483aea6b53ac96ab3f2f07e0a3a8b3f5d508437:
+original five-mode partial group5 ok/exit0 in3.979s, matching reference5 ok.
+Evidence artifacts/upstream-modes-candidate/run-w2oowxw3/result.json. RDB and
+functions-only variants retain upstream disk/diskless reload and key/function
+assertions; nondeterministic RDB bytes were NOT compared or normalized. All86
+unselected scenarios remain unvalidated by this run. Parent notified promptly.
+
+Controlled scan/pipe fixtures under development: binary/multipage scan, exact
+server-error/nonarray/invalid-count diagnostics, empty/success/error pipe output.
+Pipe's random20-byte ECHO sentinel is retained and checked for shape/echo
+semantics separately; only stdout/stderr/status are claimed byte equality.
+Harness request decoder needed valid blank-line separator before piped RESP;
+added failing-then-passing socket parser unit regression first. Eight Python
+harness tests pass; reference-self mode fixture validation in progress.

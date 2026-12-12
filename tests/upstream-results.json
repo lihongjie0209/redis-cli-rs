@@ -933,5 +933,55 @@
       "[exception]: Executing test client: Unrecognized option or bad number of args for: '--cluster-yes'."
     ],
     "scenarios": []
+  },
+  {
+    "label": "modes-candidate",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-modes-candidate/run-w2oowxw3/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/target/debug/redis-cli",
+        "sha256": "8ea0bddec4647e40ffc1ff8a8483aea6b53ac96ab3f2f07e0a3a8b3f5d508437"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/Dumping an RDB",
+      "Scan mode",
+      "Piping raw protocol",
+      "Send eval command by using --eval option"
+    ],
+    "partial_selection": true,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 3.979262001987081,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Dumping an RDB - functions only: no",
+        "outcome": "ok"
+      },
+      {
+        "name": "Dumping an RDB - functions only: yes",
+        "outcome": "ok"
+      },
+      {
+        "name": "Scan mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Piping raw protocol",
+        "outcome": "ok"
+      },
+      {
+        "name": "Send eval command by using --eval option",
+        "outcome": "ok"
+      }
+    ]
   }
 ]
