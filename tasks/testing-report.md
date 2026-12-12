@@ -458,3 +458,16 @@ verify-beforeAUTH/server ACL log assertions, missing identity, SNI/explicit list
 wildcards/parent-domain warning/contradictory flags. Excludes unrelated TLS server
 engine and redis-benchmark assertions. Inventory adds only those CLI declarations;
 full TLS candidate validation still pending. Eleven harness unittests pass.
+
+### Remaining diagnostic-mode controlled fixtures
+
+Added tools/diagnostic-fixtures.py, reference-self7/7 passes at
+/tmp/rcli-diagnostic-self. Fixed INFO counters produce a stat row (including CSV
+option ignored by stat as upstream), CONFIG denial/default16 warning and INFO
+error behavior. VDIM denial/empty vector member set produce deterministic recall
+mode error paths. Invalid type on first latency-dist PING produces exact protocol
+error without sampling-time comparisons. Infinite modes end through controlled
+server errors; explicit deadlines and normal exit1 are required. Wire command
+sequences and stdout/stderr/status compared exactly; fixture errors abort harness.
+Candidate validation in progress; these modes remain gaps until results accepted.
+No claim of full latency spectrum/LRU/intrinsic timing behavior from these cases.
