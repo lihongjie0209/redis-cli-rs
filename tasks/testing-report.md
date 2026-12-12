@@ -50,3 +50,32 @@ Provenance rebuild complete: shared CLI reports
 expression still ran with release_hdr override; final script disables the
 metadata generator ONLY in the isolated copy after injecting pinned release.h.
 Rebuilt release.o and relinked both binaries. Manifest asserts reported SHA.
+
+## Accepted redirected milestone
+
+Corrected reference self-test: 141/141 passed, /tmp/rcli-self-accepted/summary.json
+and /tmp/rcli-self-accepted.log. Ordinary valid fixtures require exit0; the seven
+BigNumber modes require exactly stdout empty, stderr `Unknown reply type: 13\n`,
+exit1, no timeout. The explicit exception is pinned upstream behavior, not an
+allowance for crashes. Added failing-then-passing harness unit regression for
+this distinction; three harness tests pass.
+
+Integrated candidate: 141/141 passed using
+/root/code/redis-cli-rs/target/debug/redis-cli (parent build ae7043d).
+Artifacts retained at /root/code/redis-cli-rs/artifacts/testing-candidate;
+log /tmp/rcli-candidate.log. No candidate failures in this partial suite.
+Every reply crosses seven output modes including custom -d/-D delimiters;
+state checks cover binary -x/-X, repeat, quoted input and REPL parsing; all eight
+URI original PONG/NOAUTH assertions retained with real Redis. PTY command stdout
+verification is being run by parent separately; full interactive PTY remains GAP.
+
+Inventory corrected: underscores in option names (including --test_hint and
+--test_hint_file), actual test_* invocation names instead of fixture strings,
+separate unported hint vectors, and partial AUTH/URI status. Builder default is
+repository artifacts/reference; --output selects the absolute shared directory.
+
+Checks: Python compile and three harness unittests pass. cargo fmt --check passed.
+cargo test --locked and clippy --locked cannot run in this testing worktree:
+Cargo.lock absent in base checkout, and owned scope excludes lockfile. Parent
+reports 47 integrated unit tests passing; integrated checks remain parent-owned.
+Commit for final milestone follows; original Tcl runner is next separate commit.

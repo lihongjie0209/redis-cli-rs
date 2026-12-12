@@ -181,8 +181,12 @@ REPLIES = {
 MODES = {'default': [], 'raw': ['--raw'], 'standard': ['--no-raw'], 'csv': ['--csv'], 'json': ['--json'], 'quoted-json': ['--quoted-json'], 'delimiters': ['--raw', '-d', '|', '-D', '!']}
 
 
-def healthy_fixture(outputs):
-    return all(item[0][2] == 0 and not item[0][3] for item in outputs)
+def healthy_fixture(outputs, expected_status=0):
+    return all(item[0][2] == expected_status and not item[0][3] for item in outputs)
+
+
+def known_bignum_failure(outputs):
+    return all(item[0] == (b'', b'Unknown reply type: 13\n', 1, False) for item in outputs)
 
 
 def main():
@@ -198,7 +202,7 @@ def main():
     root.mkdir(parents=True, exist_ok=True)
     results = []
 
-    def compare(name, args, data=b'', reply=None, real=False, password=None, expected=None, contains=None):
+    def compare(name, args, data=b'', reply=None, real=False, password=None, expected=None, contains=None, expected_status=0):
         if opts.filter not in name:
             return
         directory = root / name
@@ -240,7 +244,9 @@ def main():
                 (directory / (label + '.' + channel)).write_bytes(value)
             (directory / (label + '.json')).write_text(json.dumps({'status': output[2], 'timeout': output[3], 'commands_or_state': transcript}, indent=2))
             outputs.append((output, transcript))
-        healthy = reply is None or healthy_fixture(outputs)
+        healthy = reply is None or healthy_fixture(outputs, expected_status)
+        if reply is not None and expected_status == 1:
+            healthy = healthy and known_bignum_failure(outputs)
         passed = healthy and outputs[0] == outputs[1] and not outputs[0][0][3] and not outputs[1][0][3]
         assertions = all((expected is None or item[0][0] == expected) and (contains is None or contains in item[0][0] + item[0][1]) for item in outputs)
         passed = passed and assertions
@@ -249,7 +255,7 @@ def main():
 
     for reply_name, reply in REPLIES.items():
         for mode, args in MODES.items():
-            compare('fixture-' + reply_name + '-' + mode, [*args, 'TEST'], reply=reply)
+            compare('fixture-' + reply_name + '-' + mode, [*args, 'TEST'], reply=reply, expected_status=1 if reply_name == 'bignum' else 0, contains=b'Unknown reply type: 13' if reply_name == 'bignum' else None)
     for name, args in [('help', ['--help']), ('version', ['--version']), ('unknown', ['--definitely-unknown']), ('missing-port', ['-p']), ('missing-tag', ['-X', 'tag', 'PING']), ('invalid-quoted', ['--quoted-input', 'ECHO', '"bad'])]:
         compare('args-' + name, args)
     for name, args, data in [

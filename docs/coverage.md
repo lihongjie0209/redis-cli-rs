@@ -80,6 +80,8 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | `--slave` | GAP: no executable differential coverage yet |
 | `--sni` | GAP: no executable differential coverage yet |
 | `--stat` | GAP: no executable differential coverage yet |
+| `--test_hint` | GAP: no executable differential coverage yet |
+| `--test_hint_file` | GAP: no executable differential coverage yet |
 | `--tls` | GAP: no executable differential coverage yet |
 | `--tls-ciphers` | GAP: no executable differential coverage yet |
 | `--tls-ciphersuites` | GAP: no executable differential coverage yet |
@@ -123,7 +125,8 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | Command stdout PTY with separate stderr | `--pty` entry point; stdin is a pipe |
 | Fully interactive stdin PTY, hints, completion, history, signals | GAP |
 | Real isolated Redis / sorted key+DUMP state | Executable partial coverage; other state effects GAP |
-| AUTH/ACL/URI/RESP negotiation/reconnect | GAP (fixture supports handshake, not assertions for every path) |
+| AUTH/URI | Eight real URI regressions; ACL variants beyond default user remain GAP |
+| RESP negotiation/reconnect | GAP (fixture supports handshake, not assertions for every path) |
 | Cluster redirect and cluster manager | GAP: requires isolated multi-node topology |
 | Scan, bigkeys, memkeys, keystats, hotkeys | GAP |
 | Latency, stat, replica, RDB, functions-RDB, pipe, LDB/eval | GAP; nondeterminism requires semantic assertions |
@@ -134,7 +137,7 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 
 Read the pinned integration, cluster, support and hint files. The support helper strips trailing newlines; this harness preserves them. No server-engine tests count as CLI coverage. Pure rendering assertions are being migrated by the protocol agent; these external tests remain independent.
 
-Integration mappings: lines 378–393 → `real-repl-quotes`, `real-repl-invalid`, `real-repl-adjacent`; lines 496–510 and 607–621 → `real-stdin-binary`, `real-stdin-tag`; lines 587–594 → `real-quoted-input`. These are adaptations to raw byte and server-state checks, not claims that each original Tcl assertion was ported verbatim.
+Integration mappings: lines 378–393 → `real-repl-quotes`, `real-repl-invalid`, `real-repl-adjacent`; lines 496–510 and 607–621 → `real-stdin-binary`, `real-stdin-tag`; lines 587–594 → `real-quoted-input`; lines 1539–1615 → all eight `real-uri-*` cases (original PONG/NOAUTH assertions retained). These are adaptations to raw byte and server-state checks, not claims that each original Tcl assertion was ported verbatim.
 
 Every upstream declaration below remains unmigrated unless explicitly mapped above. Loop-generated variants also remain gaps; listing declarations is not a count of runtime tests.
 
@@ -144,17 +147,54 @@ Every upstream declaration below remains unmigrated unless explicitly mapped abo
 | `tests/integration/redis-cli.tcl:115` | test "Interactive non-TTY CLI: $name" $code | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:172` | test "Non-interactive non-TTY CLI: $name" $code | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:178` | test "Non-interactive TTY CLI: $name" $code | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:569` | "SET foo bar" "-ASK 12182 127.0.0.1:$port2" &] | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:571` | "ASKING" "+OK" \ | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:572` | "SET foo bar" "+OK" &] | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:712` | ":0\n" ":0\n" ":0\n"]] | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:722` | "INFO SERVER" [string range $info 0 end-1] \ | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:723` | "COMMAND" [string range $command_reply 0 end-1]] | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:897` | "COMMAND DOCS" $reply &] | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:182` | test_interactive_cli_with_prompt "should find first search result" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:193` | test_interactive_cli_with_prompt "should find and use the first search result" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:208` | test_interactive_cli_with_prompt "should be ok if there is no result" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:218` | test_interactive_cli_with_prompt "upon submitting search, (reverse-i-search) prompt should go away" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:227` | test_interactive_cli_with_prompt "should find second search result if user presses ctrl+r again" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:241` | test_interactive_cli_with_prompt "should find second search result if user presses ctrl+s" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:256` | test_interactive_cli_with_prompt "should exit reverse search if user presses ctrl+g" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:266` | test_interactive_cli_with_prompt "should exit reverse search if user presses up arrow" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:276` | test_interactive_cli_with_prompt "should exit reverse search if user presses right arrow" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:286` | test_interactive_cli_with_prompt "should exit reverse search if user presses down arrow" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:296` | test_interactive_cli_with_prompt "should exit reverse search if user presses left arrow" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:306` | test_interactive_cli_with_prompt "should disable and persist line if user presses tab" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:319` | test_interactive_cli_with_prompt "should disable and persist search result if user presses tab" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:332` | test_interactive_cli_with_prompt "should disable and persist line and move the cursor if user presses tab" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:348` | test_interactive_cli "INFO response should be printed raw" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:358` | test_interactive_cli "Status reply" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:362` | test_interactive_cli "Integer reply" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:366` | test_interactive_cli "Bulk reply" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:371` | test_interactive_cli "Multi-bulk reply" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:377` | test_interactive_cli "Parsing quotes" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:396` | test_interactive_cli "Subscribed mode" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:443` | test_interactive_nontty_cli "Subscribed mode" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:473` | test_tty_cli "Status reply" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:478` | test_tty_cli "Integer reply" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:483` | test_tty_cli "Bulk reply" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:488` | test_tty_cli "Multi-bulk reply" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:495` | test_tty_cli "Read last argument from pipe" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:503` | test_tty_cli "Read last argument from file" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:515` | test_tty_cli "Escape character in JSON mode" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:539` | test_nontty_cli "Status reply" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:544` | test_nontty_cli "Integer reply" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:549` | test_nontty_cli "Bulk reply" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:554` | test_nontty_cli "Multi-bulk reply" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:562` | test_nontty_cli "ASK redirect test" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:585` | test_nontty_cli "Quoted input arguments" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:590` | test_nontty_cli "No accidental unquoting of input arguments" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:597` | test_nontty_cli "Invalid quoted input arguments" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:606` | test_nontty_cli "Read last argument from pipe" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:614` | test_nontty_cli "Read last argument from file" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:626` | test_nontty_cli "Latency mode reports requested percentiles" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:650` | test_nontty_cli "Latency mode reports percentiles as JSON object" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:656` | test_nontty_cli "Latency mode rejects invalid percentiles" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:668` | test_nontty_cli "Test command-line hinting - latest server" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:674` | test_nontty_cli "Test command-line hinting - no server" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:680` | test_nontty_cli "Test command-line hinting - old server" { | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:950` | test "redis-cli survives malformed COMMAND DOCS reply ($mode)" { | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:958` | test "redis-cli parses well-formed COMMAND DOCS with subcommands" { | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:965` | test "redis-cli survives an odd-length HELLO 3 reply" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:973` | "HELLO 3" [string range $hello 0 end-1] "PING" "+PONG" &] | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:985` | test "redis-cli bounds hostile legacy help entries and arities" { | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:1050` | test "Dumping an RDB - functions only: $functions_only" { | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:1063` | test "Scan mode" { | GAP / see mappings above |
@@ -164,9 +204,12 @@ Every upstream declaration below remains unmigrated unless explicitly mapped abo
 | `tests/integration/redis-cli.tcl:1152` | test "DUMP RESTORE with -x option" { | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:1166` | test "DUMP RESTORE with -X option" { | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:1180` | test "Send eval command by using --eval option" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:1188` | test_interactive_cli_with_prompt "db_num showed in redis-cli after reconnected" { | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:1210` | test "key size analysis does not alter key LRU metadata" { | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:1224` | test "key analysis modes do not alter key LFU metadata" { | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:1246` | test "key size analysis continues when CLIENT NO-TOUCH is unavailable" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:1261` | test_interactive_cli_with_prompt "RESP3 upgrade persists across a forced reconnect" { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:1280` | test_interactive_cli_with_prompt "explicit HELLO 2 downgrade is not silently reverted by a later reconnect" { | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:1345` | test "keystats exits before scanning an empty database" { | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:1354` | test "keystats reports when no keys match the pattern" { | GAP / see mappings above |
 | `tests/integration/redis-cli.tcl:1367` | test "keystats reports when no keys match the pattern after a cursor" { | GAP / see mappings above |
@@ -208,73 +251,77 @@ Every upstream declaration below remains unmigrated unless explicitly mapped abo
 | `tests/support/cli.tcl:15` | proc rediscli {host port {opts {}}} { | GAP / see mappings above |
 | `tests/support/cli.tcl:23` | proc rediscli_unixsocket {unixsocket {opts {}}} { | GAP / see mappings above |
 | `tests/support/cli.tcl:29` | proc rediscli_exec {level args} { | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:5` | "GET " "key" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:6` | "GET abc " "" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:9` | "DECRBY xyz 2 " "" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:10` | "DECRBY xyz " "decrement" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:11` | "DECRBY " "key decrement" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:14` | "LPOP key " "[count]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:15` | "LPOP key 3 " "" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:18` | "XRANGE " "key start end [COUNT count]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:19` | "XRANGE k 4 2 " "[COUNT count]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:20` | "XRANGE k 4 2 COU" "[COUNT count]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:21` | "XRANGE k 4 2 COUNT" "[COUNT count]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:22` | "XRANGE k 4 2 COUNT " "count" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:25` | "BITFIELD_RO k " "[GET encoding offset [GET encoding offset ...]]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:26` | "BITFIELD_RO k GE" "[GET encoding offset [GET encoding offset ...]]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:27` | "BITFIELD_RO k GET" "[GET encoding offset [GET encoding offset ...]]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:29` | "BITFIELD_RO k GET " "encoding offset [GET encoding offset ...]]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:30` | "BITFIELD_RO k GET xyz " "offset [GET encoding offset ...]]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:31` | "BITFIELD_RO k GET xyz 12 " "[GET encoding offset ...]]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:32` | "BITFIELD_RO k GET xyz 12 GET " "encoding offset [GET encoding offset ...]]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:33` | "BITFIELD_RO k GET enc1 12 GET enc2 " "offset [GET encoding offset ...]]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:34` | "BITFIELD_RO k GET enc1 12 GET enc2 34 " "[GET encoding offset ...]]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:37` | "CONFIG SET param " "value [parameter value ...]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:38` | "CONFIG SET param val " "[parameter value ...]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:39` | "CONFIG SET param val param2 val2 " "[parameter value ...]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:42` | "ZRANDMEMBER k " "[count [WITHSCORES]]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:43` | "ZRANDMEMBER k 3 " "[WITHSCORES]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:44` | "ZRANDMEMBER k 3 WI" "[WITHSCORES]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:45` | "ZRANDMEMBER k 3 WITHSCORES " "" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:47` | "ZRANDMEMBER k cnt " "" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:50` | "MGET " "key [key ...]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:51` | "MGET k " "[key ...]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:52` | "MGET k k " "[key ...]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:55` | "SCAN 2 MATCH " "pattern [COUNT count] [TYPE type]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:56` | "SCAN 2 COUNT " "count [MATCH pattern] [TYPE type]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:59` | "BLMOVE src dst LEFT " "LEFT\|RIGHT timeout" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:62` | "ZRANGE k 1 2 " "[BYSCORE\|BYLEX] [REV] [LIMIT offset count] [WITHSCORES]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:63` | "ZRANGE k 1 2 bylex " "[REV] [LIMIT offset count] [WITHSCORES]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:64` | "ZRANGE k 1 2 bylex rev " "[LIMIT offset count] [WITHSCORES]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:65` | "ZRANGE k 1 2 limit 2 4 " "[BYSCORE\|BYLEX] [REV] [WITHSCORES]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:66` | "ZRANGE k 1 2 bylex rev limit 2 4 WITHSCORES " "" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:67` | "ZRANGE k 1 2 rev " "[BYSCORE\|BYLEX] [LIMIT offset count] [WITHSCORES]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:68` | "ZRANGE k 1 2 WITHSCORES " "[BYSCORE\|BYLEX] [REV] [LIMIT offset count]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:71` | "SET key value " "[NX\|XX\|IFEQ ifeq-value\|IFNE ifne-value\|IFDEQ ifdeq-digest\|IFDNE ifdne-digest] [GET] [EX seconds\|PX milliseconds\|EXAT unix-time-seconds\|PXAT unix-time-milliseconds\|KEEPTTL]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:72` | "SET key value EX" "[NX\|XX\|IFEQ ifeq-value\|IFNE ifne-value\|IFDEQ ifdeq-digest\|IFDNE ifdne-digest] [GET] [EX seconds\|PX milliseconds\|EXAT unix-time-seconds\|PXAT unix-time-milliseconds\|KEEPTTL]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:73` | "SET key value EX " "seconds [NX\|XX\|IFEQ ifeq-value\|IFNE ifne-value\|IFDEQ ifdeq-digest\|IFDNE ifdne-digest] [GET]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:74` | "SET key value EX 23 " "[NX\|XX\|IFEQ ifeq-value\|IFNE ifne-value\|IFDEQ ifdeq-digest\|IFDNE ifdne-digest] [GET]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:75` | "SET key value EXAT" "[NX\|XX\|IFEQ ifeq-value\|IFNE ifne-value\|IFDEQ ifdeq-digest\|IFDNE ifdne-digest] [GET] [EX seconds\|PX milliseconds\|EXAT unix-time-seconds\|PXAT unix-time-milliseconds\|KEEPTTL]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:76` | "SET key value EXAT " "unix-time-seconds [NX\|XX\|IFEQ ifeq-value\|IFNE ifne-value\|IFDEQ ifdeq-digest\|IFDNE ifdne-digest] [GET]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:77` | "SET key value PX" "[NX\|XX\|IFEQ ifeq-value\|IFNE ifne-value\|IFDEQ ifdeq-digest\|IFDNE ifdne-digest] [GET] [EX seconds\|PX milliseconds\|EXAT unix-time-seconds\|PXAT unix-time-milliseconds\|KEEPTTL]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:78` | "SET key value PX " "milliseconds [NX\|XX\|IFEQ ifeq-value\|IFNE ifne-value\|IFDEQ ifdeq-digest\|IFDNE ifdne-digest] [GET]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:79` | "SET key value PXAT" "[NX\|XX\|IFEQ ifeq-value\|IFNE ifne-value\|IFDEQ ifdeq-digest\|IFDNE ifdne-digest] [GET] [EX seconds\|PX milliseconds\|EXAT unix-time-seconds\|PXAT unix-time-milliseconds\|KEEPTTL]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:80` | "SET key value PXAT " "unix-time-milliseconds [NX\|XX\|IFEQ ifeq-value\|IFNE ifne-value\|IFDEQ ifdeq-digest\|IFDNE ifdne-digest] [GET]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:81` | "SET key value KEEPTTL " "[NX\|XX\|IFEQ ifeq-value\|IFNE ifne-value\|IFDEQ ifdeq-digest\|IFDNE ifdne-digest] [GET]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:82` | "SET key value XX " "[GET] [EX seconds\|PX milliseconds\|EXAT unix-time-seconds\|PXAT unix-time-milliseconds\|KEEPTTL]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:85` | "SET key value FOOBAR " "" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:87` | "SET key value EX sec " "" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:90` | "GEORADIUS key " "longitude latitude radius M\|KM\|FT\|MI [WITHCOORD] [WITHDIST] [WITHHASH] [COUNT count [ANY]] [ASC\|DESC] [STORE key\|STOREDIST key]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:91` | "GEORADIUS key 1 2 3 M " "[WITHCOORD] [WITHDIST] [WITHHASH] [COUNT count [ANY]] [ASC\|DESC] [STORE key\|STOREDIST key]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:92` | "GEORADIUS key 1 2 3 M COUNT " "count [ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC\|DESC] [STORE key\|STOREDIST key]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:93` | "GEORADIUS key 1 2 3 M COUNT 12 " "[ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC\|DESC] [STORE key\|STOREDIST key]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:94` | "GEORADIUS key 1 2 3 M COUNT 12 " "[ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC\|DESC] [STORE key\|STOREDIST key]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:95` | "GEORADIUS key 1 -2.345 3 M COUNT 12 " "[ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC\|DESC] [STORE key\|STOREDIST key]"" "" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:97` | "GEORADIUS key 1 X " "" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:99` | "GEORADIUS key 1 2 3 M COUNT 12 ASC " "[WITHCOORD] [WITHDIST] [WITHHASH] [STORE key\|STOREDIST key]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:102` | "GEOSEARCH k FROMLONLAT " "longitude latitude BYRADIUS radius M\|KM\|FT\|MI\|BYBOX width height M\|KM\|FT\|MI [ASC\|DESC] [COUNT count [ANY]] [WITHCOORD] [WITHDIST] [WITHHASH]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:103` | "GEOSEARCH k FROMLONLAT 2.34 4.45 BYRADIUS badvalue " "" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:106` | "ZADD key " "[NX\|XX] [GT\|LT] [CH] [INCR] score member [score member ...]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:107` | "ZADD key CH LT " "[NX\|XX] [INCR] score member [score member ...]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:108` | "ZADD key 0 " "member [score member ...]" | GAP / see mappings above |
-| `tests/assets/test_cli_hint_suite.txt:111` | "MIGRATE " "host port key\|\"\" destination-db timeout [COPY] [REPLACE] [AUTH password\|AUTH2 username password] [KEYS key [key ...]]" | GAP / see mappings above |
+
+## Unmigrated hint vectors
+
+All quoted vectors in `tests/assets/test_cli_hint_suite.txt` remain GAP. Original file is retained in the pinned upstream archive; no hint implementation parity is claimed.
+- GAP `tests/assets/test_cli_hint_suite.txt:5` — "GET " "key"
+- GAP `tests/assets/test_cli_hint_suite.txt:6` — "GET abc " ""
+- GAP `tests/assets/test_cli_hint_suite.txt:9` — "DECRBY xyz 2 " ""
+- GAP `tests/assets/test_cli_hint_suite.txt:10` — "DECRBY xyz " "decrement"
+- GAP `tests/assets/test_cli_hint_suite.txt:11` — "DECRBY " "key decrement"
+- GAP `tests/assets/test_cli_hint_suite.txt:14` — "LPOP key " "[count]"
+- GAP `tests/assets/test_cli_hint_suite.txt:15` — "LPOP key 3 " ""
+- GAP `tests/assets/test_cli_hint_suite.txt:18` — "XRANGE " "key start end [COUNT count]"
+- GAP `tests/assets/test_cli_hint_suite.txt:19` — "XRANGE k 4 2 " "[COUNT count]"
+- GAP `tests/assets/test_cli_hint_suite.txt:20` — "XRANGE k 4 2 COU" "[COUNT count]"
+- GAP `tests/assets/test_cli_hint_suite.txt:21` — "XRANGE k 4 2 COUNT" "[COUNT count]"
+- GAP `tests/assets/test_cli_hint_suite.txt:22` — "XRANGE k 4 2 COUNT " "count"
+- GAP `tests/assets/test_cli_hint_suite.txt:25` — "BITFIELD_RO k " "[GET encoding offset [GET encoding offset ...]]"
+- GAP `tests/assets/test_cli_hint_suite.txt:26` — "BITFIELD_RO k GE" "[GET encoding offset [GET encoding offset ...]]"
+- GAP `tests/assets/test_cli_hint_suite.txt:27` — "BITFIELD_RO k GET" "[GET encoding offset [GET encoding offset ...]]"
+- GAP `tests/assets/test_cli_hint_suite.txt:29` — "BITFIELD_RO k GET " "encoding offset [GET encoding offset ...]]"
+- GAP `tests/assets/test_cli_hint_suite.txt:30` — "BITFIELD_RO k GET xyz " "offset [GET encoding offset ...]]"
+- GAP `tests/assets/test_cli_hint_suite.txt:31` — "BITFIELD_RO k GET xyz 12 " "[GET encoding offset ...]]"
+- GAP `tests/assets/test_cli_hint_suite.txt:32` — "BITFIELD_RO k GET xyz 12 GET " "encoding offset [GET encoding offset ...]]"
+- GAP `tests/assets/test_cli_hint_suite.txt:33` — "BITFIELD_RO k GET enc1 12 GET enc2 " "offset [GET encoding offset ...]]"
+- GAP `tests/assets/test_cli_hint_suite.txt:34` — "BITFIELD_RO k GET enc1 12 GET enc2 34 " "[GET encoding offset ...]]"
+- GAP `tests/assets/test_cli_hint_suite.txt:37` — "CONFIG SET param " "value [parameter value ...]"
+- GAP `tests/assets/test_cli_hint_suite.txt:38` — "CONFIG SET param val " "[parameter value ...]"
+- GAP `tests/assets/test_cli_hint_suite.txt:39` — "CONFIG SET param val param2 val2 " "[parameter value ...]"
+- GAP `tests/assets/test_cli_hint_suite.txt:42` — "ZRANDMEMBER k " "[count [WITHSCORES]]"
+- GAP `tests/assets/test_cli_hint_suite.txt:43` — "ZRANDMEMBER k 3 " "[WITHSCORES]"
+- GAP `tests/assets/test_cli_hint_suite.txt:44` — "ZRANDMEMBER k 3 WI" "[WITHSCORES]"
+- GAP `tests/assets/test_cli_hint_suite.txt:45` — "ZRANDMEMBER k 3 WITHSCORES " ""
+- GAP `tests/assets/test_cli_hint_suite.txt:47` — "ZRANDMEMBER k cnt " ""
+- GAP `tests/assets/test_cli_hint_suite.txt:50` — "MGET " "key [key ...]"
+- GAP `tests/assets/test_cli_hint_suite.txt:51` — "MGET k " "[key ...]"
+- GAP `tests/assets/test_cli_hint_suite.txt:52` — "MGET k k " "[key ...]"
+- GAP `tests/assets/test_cli_hint_suite.txt:55` — "SCAN 2 MATCH " "pattern [COUNT count] [TYPE type]"
+- GAP `tests/assets/test_cli_hint_suite.txt:56` — "SCAN 2 COUNT " "count [MATCH pattern] [TYPE type]"
+- GAP `tests/assets/test_cli_hint_suite.txt:59` — "BLMOVE src dst LEFT " "LEFT|RIGHT timeout"
+- GAP `tests/assets/test_cli_hint_suite.txt:62` — "ZRANGE k 1 2 " "[BYSCORE|BYLEX] [REV] [LIMIT offset count] [WITHSCORES]"
+- GAP `tests/assets/test_cli_hint_suite.txt:63` — "ZRANGE k 1 2 bylex " "[REV] [LIMIT offset count] [WITHSCORES]"
+- GAP `tests/assets/test_cli_hint_suite.txt:64` — "ZRANGE k 1 2 bylex rev " "[LIMIT offset count] [WITHSCORES]"
+- GAP `tests/assets/test_cli_hint_suite.txt:65` — "ZRANGE k 1 2 limit 2 4 " "[BYSCORE|BYLEX] [REV] [WITHSCORES]"
+- GAP `tests/assets/test_cli_hint_suite.txt:66` — "ZRANGE k 1 2 bylex rev limit 2 4 WITHSCORES " ""
+- GAP `tests/assets/test_cli_hint_suite.txt:67` — "ZRANGE k 1 2 rev " "[BYSCORE|BYLEX] [LIMIT offset count] [WITHSCORES]"
+- GAP `tests/assets/test_cli_hint_suite.txt:68` — "ZRANGE k 1 2 WITHSCORES " "[BYSCORE|BYLEX] [REV] [LIMIT offset count]"
+- GAP `tests/assets/test_cli_hint_suite.txt:71` — "SET key value " "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
+- GAP `tests/assets/test_cli_hint_suite.txt:72` — "SET key value EX" "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
+- GAP `tests/assets/test_cli_hint_suite.txt:73` — "SET key value EX " "seconds [NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
+- GAP `tests/assets/test_cli_hint_suite.txt:74` — "SET key value EX 23 " "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
+- GAP `tests/assets/test_cli_hint_suite.txt:75` — "SET key value EXAT" "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
+- GAP `tests/assets/test_cli_hint_suite.txt:76` — "SET key value EXAT " "unix-time-seconds [NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
+- GAP `tests/assets/test_cli_hint_suite.txt:77` — "SET key value PX" "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
+- GAP `tests/assets/test_cli_hint_suite.txt:78` — "SET key value PX " "milliseconds [NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
+- GAP `tests/assets/test_cli_hint_suite.txt:79` — "SET key value PXAT" "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
+- GAP `tests/assets/test_cli_hint_suite.txt:80` — "SET key value PXAT " "unix-time-milliseconds [NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
+- GAP `tests/assets/test_cli_hint_suite.txt:81` — "SET key value KEEPTTL " "[NX|XX|IFEQ ifeq-value|IFNE ifne-value|IFDEQ ifdeq-digest|IFDNE ifdne-digest] [GET]"
+- GAP `tests/assets/test_cli_hint_suite.txt:82` — "SET key value XX " "[GET] [EX seconds|PX milliseconds|EXAT unix-time-seconds|PXAT unix-time-milliseconds|KEEPTTL]"
+- GAP `tests/assets/test_cli_hint_suite.txt:85` — "SET key value FOOBAR " ""
+- GAP `tests/assets/test_cli_hint_suite.txt:87` — "SET key value EX sec " ""
+- GAP `tests/assets/test_cli_hint_suite.txt:90` — "GEORADIUS key " "longitude latitude radius M|KM|FT|MI [WITHCOORD] [WITHDIST] [WITHHASH] [COUNT count [ANY]] [ASC|DESC] [STORE key|STOREDIST key]"
+- GAP `tests/assets/test_cli_hint_suite.txt:91` — "GEORADIUS key 1 2 3 M " "[WITHCOORD] [WITHDIST] [WITHHASH] [COUNT count [ANY]] [ASC|DESC] [STORE key|STOREDIST key]"
+- GAP `tests/assets/test_cli_hint_suite.txt:92` — "GEORADIUS key 1 2 3 M COUNT " "count [ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC|DESC] [STORE key|STOREDIST key]"
+- GAP `tests/assets/test_cli_hint_suite.txt:93` — "GEORADIUS key 1 2 3 M COUNT 12 " "[ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC|DESC] [STORE key|STOREDIST key]"
+- GAP `tests/assets/test_cli_hint_suite.txt:94` — "GEORADIUS key 1 2 3 M COUNT 12 " "[ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC|DESC] [STORE key|STOREDIST key]"
+- GAP `tests/assets/test_cli_hint_suite.txt:95` — "GEORADIUS key 1 -2.345 3 M COUNT 12 " "[ANY] [WITHCOORD] [WITHDIST] [WITHHASH] [ASC|DESC] [STORE key|STOREDIST key]"" ""
+- GAP `tests/assets/test_cli_hint_suite.txt:97` — "GEORADIUS key 1 X " ""
+- GAP `tests/assets/test_cli_hint_suite.txt:99` — "GEORADIUS key 1 2 3 M COUNT 12 ASC " "[WITHCOORD] [WITHDIST] [WITHHASH] [STORE key|STOREDIST key]"
+- GAP `tests/assets/test_cli_hint_suite.txt:102` — "GEOSEARCH k FROMLONLAT " "longitude latitude BYRADIUS radius M|KM|FT|MI|BYBOX width height M|KM|FT|MI [ASC|DESC] [COUNT count [ANY]] [WITHCOORD] [WITHDIST] [WITHHASH]"
+- GAP `tests/assets/test_cli_hint_suite.txt:103` — "GEOSEARCH k FROMLONLAT 2.34 4.45 BYRADIUS badvalue " ""
+- GAP `tests/assets/test_cli_hint_suite.txt:106` — "ZADD key " "[NX|XX] [GT|LT] [CH] [INCR] score member [score member ...]"
+- GAP `tests/assets/test_cli_hint_suite.txt:107` — "ZADD key CH LT " "[NX|XX] [INCR] score member [score member ...]"
+- GAP `tests/assets/test_cli_hint_suite.txt:108` — "ZADD key 0 " "member [score member ...]"
+- GAP `tests/assets/test_cli_hint_suite.txt:111` — "MIGRATE " "host port key|\"\" destination-db timeout [COPY] [REPLACE] [AUTH password|AUTH2 username password] [KEYS key [key ...]]"

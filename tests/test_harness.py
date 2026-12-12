@@ -21,6 +21,15 @@ class FixtureTests(unittest.TestCase):
         self.assertFalse(diff.healthy_fixture([timeout, timeout]))
         self.assertTrue(diff.healthy_fixture([((b'OK\n', b'', 0, False), [])]))
 
+    def test_known_bignum_failure_is_not_a_crash(self):
+        failure = ((b'', b'Unknown reply type: 13\n', 1, False), [])
+        self.assertFalse(diff.healthy_fixture([failure]))
+        self.assertTrue(diff.healthy_fixture([failure], expected_status=1))
+        self.assertFalse(diff.healthy_fixture([((b'', b'', -6, False), [])], expected_status=1))
+        self.assertTrue(diff.known_bignum_failure([failure]))
+        self.assertFalse(diff.known_bignum_failure([((b'oops', b'Unknown reply type: 13\n', 1, False), [])]))
+        self.assertFalse(diff.known_bignum_failure([((b'', b'other', 1, False), [])]))
+
     def test_hello_bulk_key(self):
         fixture = diff.Fixture(b'+OK\r\n')
         try:

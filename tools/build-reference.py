@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Build the pinned upstream from an archive, never inside its checkout."""
+import argparse
 import hashlib
 import json
 import pathlib
 import shutil
 import subprocess
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--output', type=pathlib.Path, help='shared artifact directory (default: repository artifacts/reference)')
+args = parser.parse_args()
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 pin = json.loads((ROOT / 'docs/reference.json').read_text())
 sha = subprocess.check_output(['git', '-C', pin['source'], 'rev-parse', pin['commit']]).decode().strip()
@@ -32,7 +36,7 @@ if archive.wait():
 flags = ['MALLOC=libc', 'BUILD_TLS=no', 'OPT=-O2', 'release_hdr=']
 with (work / 'build.log').open('wb') as log:
     subprocess.run(['make', '-C', str(work / 'src'), '-j4', *flags, 'redis-cli', 'redis-server'], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=600)
-out = pathlib.Path('/root/code/redis-cli-rs/artifacts/reference')
+out = (args.output or ROOT / 'artifacts/reference').resolve()
 out.mkdir(parents=True, exist_ok=True)
 manifest = {'source': pin['source'], 'commit': sha, 'flags': flags, 'binaries': {}}
 for name in ('redis-cli', 'redis-server'):
