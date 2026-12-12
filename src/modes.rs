@@ -560,7 +560,10 @@ fn write_rdb(file: &mut Option<std::fs::File>, bytes: &[u8]) -> io::Result<bool>
                 Err(error) => error_text(&error),
                 _ => "short write".to_owned(),
             };
-            writeln!(crate::stdio::stderr(), "Error writing data to file: {message}")?;
+            writeln!(
+                crate::stdio::stderr(),
+                "Error writing data to file: {message}"
+            )?;
             Ok(false)
         }
     }
