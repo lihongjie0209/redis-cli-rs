@@ -4,7 +4,7 @@ use crate::input::c_string;
 use crate::resp::Reply;
 use crate::session::{Session, error_text};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, BufRead, Write};
+use std::io::{self, Read, Write};
 use std::net::ToSocketAddrs;
 use std::time::{Duration, Instant};
 
@@ -424,13 +424,13 @@ fn slots_string(slots: &BTreeSet<u16>) -> String {
         .join(",")
 }
 #[derive(Debug)]
-struct ReportedConnection(io::Error);
-impl std::fmt::Display for ReportedConnection {
+struct ReportedDiagnostic(io::Error);
+impl std::fmt::Display for ReportedDiagnostic {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)
     }
 }
-impl std::error::Error for ReportedConnection {}
+impl std::error::Error for ReportedDiagnostic {}
 fn connection_error(error: &io::Error) -> String {
     let message = error_text(error);
     message
@@ -439,13 +439,17 @@ fn connection_error(error: &io::Error) -> String {
         .to_owned()
 }
 fn connect_node(config: &Config, info: NodeInfo) -> io::Result<Node> {
+    connect_node_mode(config, info, false)
+}
+fn connect_node_mode(config: &Config, info: NodeInfo, source: bool) -> io::Result<Node> {
     let mut config = config.clone();
     config.host = info.host.clone();
     config.host_bytes = info.host.as_bytes().to_vec();
     if info.port < 0 {
         eprintln!(
-            "Could not connect to Redis at {}: Servname not supported for ai_socktype",
-            info.address()
+            "Could not connect to Redis at {}: Servname not supported for ai_socktype{}",
+            info.address(),
+            if source { "." } else { "" }
         );
         return Err(io::Error::from(io::ErrorKind::AddrNotAvailable));
     }
@@ -456,11 +460,12 @@ fn connect_node(config: &Config, info: NodeInfo) -> io::Result<Node> {
         Ok(s) => s,
         Err(e) => {
             eprintln!(
-                "Could not connect to Redis at {}: {}",
+                "Could not connect to Redis at {}: {}{}",
                 info.address(),
-                connection_error(&e)
+                connection_error(&e),
+                if source { "." } else { "" }
             );
-            return Err(io::Error::new(e.kind(), ReportedConnection(e)));
+            return Err(io::Error::new(e.kind(), ReportedDiagnostic(e)));
         }
     };
     if let Some(auth) = &config.auth {
@@ -469,7 +474,21 @@ fn connect_node(config: &Config, info: NodeInfo) -> io::Result<Node> {
             cmd.push(c_string(user).to_vec());
         }
         cmd.push(c_string(auth).to_vec());
-        if let Reply::Error(e) = session.command(&cmd)? {
+        let reply = match session.command(&cmd) {
+            Ok(reply) => reply,
+            Err(error) => {
+                if source {
+                    eprintln!("\nI/O error");
+                    return Err(io::Error::other(ReportedDiagnostic(error)));
+                }
+                return Err(io::Error::other(ReportedDiagnostic(error)));
+            }
+        };
+        if let Reply::Error(e) = reply {
+            if source {
+                eprintln!("AUTH failed: {}", text(&e));
+                return Err(io::Error::other(ReportedDiagnostic(fail(text(&e)))));
+            }
             return Err(fail(format!(
                 "Node {} replied with error:\n{}",
                 info.address(),
@@ -579,6 +598,17 @@ impl<'a> Manager<'a> {
                 }
             }
         }
+        for node in &self.nodes {
+            if let Some(id) = &node.info.replica
+                && !self.nodes.iter().any(|master| &master.info.id == id)
+            {
+                logln!(
+                    1,
+                    "*** WARNING: {} claims to be slave of unknown node ID {id}.",
+                    node.info.address()
+                );
+            }
+        }
         Ok(())
     }
     fn node_info(&self, i: usize, indent: usize) -> String {
@@ -658,28 +688,74 @@ impl<'a> Manager<'a> {
         Ok(())
     }
     fn consistent(&mut self) -> io::Result<bool> {
-        let mut signature = None;
-        for i in 0..self.nodes.len() {
-            let data = payload(self.cmd(i, &["CLUSTER", "NODES"])?)?;
-            let nodes = parse_nodes(&data)?;
-            let sig: BTreeMap<_, _> = nodes
-                .into_iter()
-                .filter(|n| !n.slots.is_empty())
-                .map(|n| (n.id, n.slots))
-                .collect();
-            if signature.as_ref().is_some_and(|s| s != &sig) {
+        if self.nodes.len() <= 1 {
+            return Ok(true);
+        }
+        let mut first = None;
+        for node in &mut self.nodes {
+            let signature = node
+                .session
+                .command(&words(&["CLUSTER", "NODES"]))
+                .ok()
+                .and_then(|reply| payload(reply).ok())
+                .and_then(|data| config_signature(&data));
+            let Some(signature) = signature else {
+                return Ok(false);
+            };
+            if first
+                .as_ref()
+                .is_some_and(|previous| previous != &signature)
+            {
                 return Ok(false);
             }
-            signature = Some(sig);
+            first = Some(signature);
         }
         Ok(true)
     }
     fn wait_join(&mut self) -> io::Result<()> {
         println!("Waiting for the cluster to join");
+        let mut counter = 0;
+        let check_after = 20 + (self.nodes.len() as f32 * 0.15) as usize;
         while !self.consistent()? {
             print!(".");
             io::stdout().flush()?;
             std::thread::sleep(Duration::from_secs(1));
+            counter += 1;
+            if counter > check_after {
+                let mut status: BTreeMap<String, Vec<String>> = BTreeMap::new();
+                for node in &mut self.nodes {
+                    let reply = node.session.command(&words(&["CLUSTER", "NODES"]));
+                    if let Ok(Reply::Bulk(data)) = reply {
+                        for address in disconnected_links(&data) {
+                            status.entry(address).or_default().push(node.info.address());
+                        }
+                    }
+                }
+                if !status.is_empty() {
+                    println!();
+                    logln!(2, "Warning: {} node(s) may be unreachable", status.len());
+                    for (addr, from) in status {
+                        if let Some((host, _, bus)) =
+                            address(addr.as_bytes()).filter(|(_, _, bus)| *bus != 0)
+                        {
+                            logln!(
+                                2,
+                                " - The port {bus} of node {host} may be unreachable from:"
+                            );
+                        } else {
+                            logln!(2, " - Node {addr} may be unreachable from:");
+                        }
+                        for source in from {
+                            logln!(2, "   {source}");
+                        }
+                        cluster_log(
+                            2,
+                            "Cluster bus ports must be reachable by every node.\nRemember that cluster bus ports are different from standard instance ports.\n",
+                        );
+                    }
+                }
+                counter = 0;
+            }
         }
         println!();
         Ok(())
@@ -765,6 +841,61 @@ impl<'a> Manager<'a> {
         Ok(success)
     }
 }
+fn config_signature(data: &[u8]) -> Option<Vec<u8>> {
+    let mut configs = vec![];
+    for line in c_string(data).split_inclusive(|&c| c == b'\n') {
+        if !line.ends_with(b"\n") {
+            continue;
+        }
+        let line = &line[..line.len() - 1];
+        let fields: Vec<&[u8]> = line.split(|&c| c == b' ').collect();
+        if fields.len() < 9 {
+            continue;
+        }
+        let mut slots: Vec<_> = fields[8..]
+            .iter()
+            .filter(|slot| !slot.starts_with(b"[") && !slot.is_empty())
+            .copied()
+            .collect();
+        if slots.is_empty() {
+            continue;
+        }
+        slots.sort_unstable();
+        let mut entry = fields[0].to_vec();
+        entry.push(b':');
+        entry.extend(slots.join(&b','));
+        configs.push(entry);
+    }
+    if configs.is_empty() {
+        None
+    } else {
+        configs.sort_unstable();
+        Some(configs.join(&b'|'))
+    }
+}
+fn disconnected_links(data: &[u8]) -> Vec<String> {
+    let mut links = vec![];
+    for line in c_string(data).split_inclusive(|&c| c == b'\n') {
+        if !line.ends_with(b"\n") {
+            continue;
+        }
+        let fields: Vec<_> = line[..line.len() - 1].split(|&c| c == b' ').collect();
+        if fields.len() < 8 {
+            continue;
+        }
+        let flags = text(fields[2]);
+        let state = text(fields[7]);
+        if !flags.contains("myself")
+            && (flags.contains("disconnected")
+                || flags.contains("handshake")
+                || state.contains("disconnected"))
+        {
+            links.push(text(fields[1]));
+        }
+    }
+    links
+}
+
 fn check_cluster_info(address: &str, reply: io::Result<Reply>) -> io::Result<()> {
     let fallback = || {
         fail(format!(
@@ -800,15 +931,35 @@ fn info_field(data: &[u8], field: &str) -> i64 {
         .unwrap_or_default()
 }
 
+fn read_confirmation<R: Read>(reader: &mut R) -> io::Result<bool> {
+    let mut answer = [0u8; 4];
+    let count = reader.read(&mut answer)?;
+    Ok(count > 0 && &answer[..3] == b"yes")
+}
 fn confirm(prompt: &str, yes: bool) -> io::Result<bool> {
     if yes {
         return Ok(true);
     }
     print!("{prompt} (type 'yes' to accept): ");
     io::stdout().flush()?;
-    let mut answer = String::new();
-    io::stdin().read_line(&mut answer)?;
-    Ok(answer.trim_end() == "yes")
+    read_confirmation(&mut io::stdin().lock())
+}
+fn read_input_chunk<R: Read>(reader: &mut R, limit: usize) -> io::Result<Option<Vec<u8>>> {
+    let mut buffer = vec![0u8; limit];
+    let count = reader.read(&mut buffer)?;
+    if count == 0 {
+        return Ok(None);
+    }
+    if buffer[count - 1] != b'\n' {
+        let mut byte = [0u8; 1];
+        while reader.read(&mut byte)? > 0 {
+            if byte[0] == b'\n' {
+                break;
+            }
+        }
+    }
+    buffer.truncate(count - 1);
+    Ok(Some(buffer))
 }
 /// Same-host affinity scoring from clusterManagerGetAntiAffinityScore.
 fn affinity_score(nodes: &[NodeInfo]) -> (i32, Vec<usize>) {
@@ -1435,13 +1586,23 @@ impl Manager<'_> {
                                 target.address()
                             );
                             for key in diffs {
-                                logln!(2, "    - {}", text(&key));
+                                if color_term() {
+                                    io::stdout().write_all(b"\x1b[31;1m")?;
+                                }
+                                io::stdout().write_all(b"    - ")?;
+                                io::stdout().write_all(c_string(&key))?;
+                                io::stdout().write_all(b"\n")?;
+                                if color_term() {
+                                    io::stdout().write_all(b"\x1b[0m")?;
+                                }
                             }
                             logln!(
                                 2,
                                 "Please fix the above key(s) manually and try again or relaunch the command \nwith --cluster-replace option to force key overriding."
                             );
-                            return Err(fail("MIGRATE aborted due to conflicting key values"));
+                            return Err(io::Error::other(ReportedDiagnostic(fail(
+                                "MIGRATE conflict",
+                            ))));
                         }
                     }
                     logln!(1, "*** Replacing target keys...");
@@ -1452,15 +1613,15 @@ impl Manager<'_> {
                         true,
                         &keys,
                     ))?;
-                } else if self.options.command.as_deref() == Some(b"fix")
-                    && !self.slot_served(src, slot)?
-                {
-                    logln!(
-                        1,
-                        "*** Slot was not served, setting owner to node {}.",
-                        target.address()
-                    );
-                    self.cmd(src, &["CLUSTER", "SETSLOT", &s, "NODE", &target.id])?;
+                } else if !self.slot_served(src, slot)? {
+                    if self.options.command.as_deref() == Some(b"fix") {
+                        logln!(
+                            1,
+                            "*** Slot was not served, setting owner to node {}.",
+                            target.address()
+                        );
+                        self.cmd(src, &["CLUSTER", "SETSLOT", &s, "NODE", &target.id])?;
+                    }
                     reply = self.nodes[src].session.command(&cmd)?;
                 }
             }
@@ -1528,18 +1689,14 @@ impl Manager<'_> {
         }
         table
     }
-    fn input(prompt: &str) -> io::Result<Vec<u8>> {
-        print!("{prompt}");
-        io::stdout().flush()?;
-        let mut line = vec![];
-        io::stdin().lock().read_until(b'\n', &mut line)?;
-        while matches!(line.last(), Some(b'\r' | b'\n')) {
-            line.pop();
+    fn input(prompt: &str, limit: usize) -> io::Result<Vec<u8>> {
+        loop {
+            print!("{prompt}");
+            io::stdout().flush()?;
+            if let Ok(Some(line)) = read_input_chunk(&mut io::stdin().lock(), limit) {
+                return Ok(line);
+            }
         }
-        if line.is_empty() {
-            return Err(fail("No input supplied"));
-        }
-        Ok(line)
     }
     fn reshard(&mut self) -> io::Result<bool> {
         if !self.check(false, false)? {
@@ -1547,15 +1704,23 @@ impl Manager<'_> {
             return Ok(false);
         }
         let mut count = self.options.slots;
-        while count <= 0 || count > 16384 {
-            count = atoi(&Self::input(
-                "How many slots do you want to move (from 1 to 16384)? ",
-            )?);
+        if count == 0 {
+            while count <= 0 || count > 16384 {
+                count = atoi(&Self::input(
+                    "How many slots do you want to move (from 1 to 16384)? ",
+                    6,
+                )?);
+            }
         }
         let to = if let Some(v) = &self.options.to {
             v.clone()
         } else {
-            Self::input("What is the receiving node ID? ")?
+            loop {
+                let line = Self::input("What is the receiving node ID? ", 255)?;
+                if !line.is_empty() {
+                    break line;
+                }
+            }
         };
         let Some(dst) = self.find_id(&to).filter(|&i| self.nodes[i].info.master()) else {
             logln!(
@@ -1573,7 +1738,7 @@ impl Manager<'_> {
             );
             let mut ids = vec![];
             loop {
-                let id = Self::input(&format!("Source node #{}: ", ids.len() + 1))?;
+                let id = Self::input(&format!("Source node #{}: ", ids.len() + 1), 255)?;
                 if id == b"all" {
                     ids = vec![id];
                     break;
@@ -1581,19 +1746,40 @@ impl Manager<'_> {
                 if id == b"done" {
                     break;
                 }
-                ids.push(id);
+                let Some(src) = self.find_id(&id).filter(|&i| self.nodes[i].info.master()) else {
+                    logln!(
+                        2,
+                        "*** The specified node ({}) is not known or not a master, please retry.",
+                        text(&id)
+                    );
+                    return Ok(false);
+                };
+                if src == dst {
+                    logln!(
+                        2,
+                        "*** It is not possible to use the target node as source node."
+                    );
+                    continue;
+                }
+                if !ids
+                    .iter()
+                    .any(|existing: &Vec<u8>| self.find_id(existing) == Some(src))
+                {
+                    ids.push(id);
+                }
             }
             ids.join(&b',')
         };
         let mut sources = vec![];
-        for id in from.split(|&c| c == b',') {
+        let source_ids: Vec<_> = from.split(|&c| c == b',').collect();
+        for (position, id) in source_ids.iter().copied().enumerate() {
             if id == b"all" {
                 sources = (0..self.nodes.len())
                     .filter(|&i| i != dst && self.nodes[i].info.master())
                     .collect();
                 break;
             }
-            if id.is_empty() {
+            if id.is_empty() && position == source_ids.len() - 1 {
                 continue;
             }
             let Some(src) = self.find_id(id).filter(|&i| self.nodes[i].info.master()) else {
@@ -1627,7 +1813,7 @@ impl Manager<'_> {
             "  Destination node:\n{}\n  Resharding plan:",
             self.node_info(dst, 4)
         );
-        let table = self.reshard_table(&sources, count as usize);
+        let table = self.reshard_table(&sources, usize::try_from(count).unwrap_or_default());
         for &(src, slot) in &table {
             println!("    Moving slot {slot} from {}", self.nodes[src].info.id);
         }
@@ -1663,9 +1849,7 @@ impl Manager<'_> {
 fn confirm_reshard() -> io::Result<bool> {
     print!("Do you want to proceed with the proposed reshard plan (yes/no)? ");
     io::stdout().flush()?;
-    let mut answer = String::new();
-    io::stdin().read_line(&mut answer)?;
-    Ok(answer.trim_end() == "yes")
+    read_confirmation(&mut io::stdin().lock())
 }
 impl Manager<'_> {
     fn rebalance(&mut self) -> io::Result<bool> {
@@ -1855,7 +2039,8 @@ impl Manager<'_> {
             .collect();
         cluster_log(0, ">>> Calling");
         for arg in &args {
-            print!(" {}", text(arg));
+            io::stdout().write_all(b" ")?;
+            io::stdout().write_all(c_string(arg))?;
         }
         println!();
         for i in 0..self.nodes.len() {
@@ -1866,16 +2051,11 @@ impl Manager<'_> {
             }
             match self.nodes[i].session.command(&args) {
                 Ok(reply) => {
-                    let raw = crate::output::format_reply(
+                    io::stdout().write_all(&call_reply_line(
+                        &self.nodes[i].info.address(),
                         &reply,
-                        crate::output::OutputMode::Raw,
-                        &self.config.bulk_delimiter,
-                        &self.config.delimiter,
-                    );
-                    let raw = raw
-                        .strip_suffix(self.config.bulk_delimiter.as_slice())
-                        .unwrap_or(&raw);
-                    println!("{}: {}", self.nodes[i].info.address(), text(raw));
+                        self.config,
+                    ))?;
                 }
                 Err(_) => println!("{}: Failed!", self.nodes[i].info.address()),
             }
@@ -1884,10 +2064,12 @@ impl Manager<'_> {
     }
     fn check_fix_danger(&self, kind: &str) -> io::Result<()> {
         if self.unreachable > 0 && !self.options.fix_with_unreachable_masters {
-            return Err(fail(format!(
+            let message = format!(
                 "*** Fixing {kind} with {} unreachable masters is dangerous: redis-cli will assume that slots about masters that are not reachable are not covered, and will try to reassign them to the reachable nodes. This can cause data loss and is rarely what you want to do. If you really want to proceed use the --cluster-fix-with-unreachable-masters option.",
                 self.unreachable
-            )));
+            );
+            logln!(1, "{message}");
+            return Err(io::Error::other(ReportedDiagnostic(fail(message))));
         }
         Ok(())
     }
@@ -2255,26 +2437,29 @@ impl Manager<'_> {
             errors += 1;
             logln!(2, "[WARNING] Slot {slot} has {} owners:", owners.len());
             for &(i, _) in &owners {
-                println!("    {}", self.nodes[i].info.address());
+                logln!(2, "    {}", self.nodes[i].info.address());
             }
             if fix {
                 logln!(0, ">>> Fixing multiple owners for slot {slot}...");
-                let &(owner, _) = owners
-                    .iter()
-                    .max_by_key(|(_, n)| *n)
-                    .ok_or_else(|| fail("No slot owners"))?;
-                for &(src, count) in &owners {
-                    if src != owner && count > 0 {
-                        self.move_slot(src, owner, slot, false, true)?;
-                    }
-                }
+                let owner = most_keys(&owners).ok_or_else(|| fail("No slot owners"))?;
+                logln!(
+                    0,
+                    ">>> Setting slot {slot} owner: {}",
+                    self.nodes[owner].info.address()
+                );
                 self.set_owner(slot, owner, false)?;
                 let id = self.nodes[owner].info.id.clone();
                 for i in 0..self.nodes.len() {
-                    if i != owner && self.nodes[i].info.master() {
-                        let _ = self.cmd(i, &["CLUSTER", "DELSLOTS", &slot.to_string()]);
-                        self.cmd(i, &["CLUSTER", "SETSLOT", &slot.to_string(), "NODE", &id])?;
-                        self.nodes[i].info.slots.remove(&slot);
+                    if i == owner || !self.nodes[i].info.master() {
+                        continue;
+                    }
+                    let count =
+                        number(self.cmd(i, &["CLUSTER", "COUNTKEYSINSLOT", &slot.to_string()])?)?;
+                    let _ = self.cmd(i, &["CLUSTER", "DELSLOTS", &slot.to_string()]);
+                    self.cmd(i, &["CLUSTER", "SETSLOT", &slot.to_string(), "NODE", &id])?;
+                    self.nodes[i].info.slots.remove(&slot);
+                    if count > 0 {
+                        self.move_slot(i, owner, slot, false, true)?;
                     }
                 }
                 errors -= 1;
@@ -2303,29 +2488,33 @@ impl Manager<'_> {
         let mut source_config = self.config.clone();
         source_config.auth = self.options.from_pass.clone();
         source_config.user = self.options.from_user.clone();
-        let mut source = connect_node(
+        let mut source = connect_node_mode(
             &source_config,
             NodeInfo {
                 host,
                 port,
                 ..NodeInfo::default()
             },
+            true,
         )?;
-        let info = payload(source.session.command(&words(&["INFO"]))?)?;
+        let info = payload(source_command(&mut source, &words(&["INFO"]))?)?;
         if info_field(&info, "cluster_enabled") != 0 {
             logln!(2, "[ERR] The source node should not be a cluster node.");
             return Ok(false);
         }
-        let size = number(source.session.command(&words(&["DBSIZE"]))?)?;
+        let size = number(source_command(&mut source, &words(&["DBSIZE"]))?)?;
         logln!(1, "*** Importing {size} keys from DB 0");
         let mut cursor = b"0".to_vec();
         loop {
-            let reply = source.session.command(&[
-                b"SCAN".to_vec(),
-                cursor,
-                b"COUNT".to_vec(),
-                b"1000".to_vec(),
-            ])?;
+            let reply = source_command(
+                &mut source,
+                &[
+                    b"SCAN".to_vec(),
+                    cursor,
+                    b"COUNT".to_vec(),
+                    b"1000".to_vec(),
+                ],
+            )?;
             let Reply::Array(mut page) = reply else {
                 return Err(fail("Unexpected SCAN reply"));
             };
@@ -2350,7 +2539,9 @@ impl Manager<'_> {
                     .position(|n| n.info.master() && n.info.slots.contains(&slot))
                     .ok_or_else(|| fail(format!("No owner for slot {slot}")))?;
                 let node = self.nodes[target].info.clone();
-                print!("Migrating {} to {}: ", text(&key), node.address());
+                io::stdout().write_all(b"Migrating ")?;
+                io::stdout().write_all(c_string(&key))?;
+                print!(" to {}: ", node.address());
                 let mut cmd = words(&["MIGRATE", &node.host, &node.port.to_string()]);
                 cmd.push(c_string(&key).to_vec());
                 cmd.extend(words(&["0", &self.options.timeout.to_string()]));
@@ -2454,6 +2645,31 @@ impl Manager<'_> {
         }
         logln!(3, "[OK] Backup created into: {display}");
         Ok(true)
+    }
+}
+fn call_reply_line(address: &str, reply: &Reply, config: &Config) -> Vec<u8> {
+    let raw = crate::output::format_reply(
+        reply,
+        crate::output::OutputMode::Raw,
+        &config.bulk_delimiter,
+        &config.delimiter,
+    );
+    let raw = raw
+        .strip_suffix(config.bulk_delimiter.as_slice())
+        .unwrap_or(&raw);
+    let mut line = format!("{address}: ").into_bytes();
+    line.extend_from_slice(c_string(raw));
+    line.push(b'\n');
+    line
+}
+fn source_command(source: &mut Node, args: &[Vec<u8>]) -> io::Result<Reply> {
+    match source.session.command(args)? {
+        Reply::Error(error) => Err(fail(format!(
+            "Source {} replied with error:\n{}",
+            source.info.address(),
+            text(&error)
+        ))),
+        reply => Ok(reply),
     }
 }
 fn most_keys(counts: &[(usize, i64)]) -> Option<usize> {
@@ -2676,7 +2892,7 @@ pub fn run(options: &ClusterOptions, config: &Config) -> io::Result<u8> {
         Err(e) => {
             if !e
                 .get_ref()
-                .is_some_and(|error| error.is::<ReportedConnection>())
+                .is_some_and(|error| error.is::<ReportedDiagnostic>())
                 && e.kind() != io::ErrorKind::ConnectionRefused
                 && e.kind() != io::ErrorKind::AddrNotAvailable
             {
@@ -2929,6 +3145,75 @@ mod tests {
                 Ok(Reply::Bulk(b"# Cluster\r\ncluster_enabled:1\r\n".to_vec()))
             )
             .is_ok()
+        );
+    }
+    #[test]
+    fn consistency_signature_ignores_open_slots_but_requires_claimed_ranges() {
+        assert_eq!(
+            config_signature(b"id h:1 myself,master - 0 0 0 connected\n"),
+            None
+        );
+        assert_eq!(
+            config_signature(b"id h:1 myself,master - 0 0 0 connected [1->-other]\n"),
+            None
+        );
+        assert_eq!(
+            config_signature(b"id h:1 myself,master - 0 0 0 connected 2 10 [1->-other]\n"),
+            Some(b"id:10,2".to_vec())
+        );
+        assert_ne!(
+            config_signature(b"id h:1 master - 0 0 0 connected 1 2\n"),
+            config_signature(b"id h:1 master - 0 0 0 connected 1-2\n")
+        );
+    }
+    #[test]
+    fn disconnected_link_diagnostics_include_handshake_and_link_state() {
+        assert_eq!(disconnected_links(b"a h:1@11 myself,master - 0 0 0 disconnected\nb h:2@12 handshake - 0 0 0 connected\nc h:3@13 master - 0 0 0 disconnected\n"),vec!["h:2@12","h:3@13"]);
+    }
+    #[test]
+    fn confirmation_reads_four_bytes_and_accepts_yes_prefix_exactly() {
+        let mut input = io::Cursor::new(b"yesmore\n");
+        assert!(read_confirmation(&mut input).unwrap());
+        assert_eq!(input.position(), 4);
+        assert!(!read_confirmation(&mut io::Cursor::new(b"Yes\n")).unwrap());
+        assert!(!read_confirmation(&mut io::Cursor::new(b"no\n")).unwrap());
+    }
+    #[test]
+    fn interactive_input_truncates_source_sized_chunks_and_discards_last_byte() {
+        assert_eq!(
+            read_input_chunk(&mut io::Cursor::new(b"123456more\n"), 6).unwrap(),
+            Some(b"12345".to_vec())
+        );
+        assert_eq!(
+            read_input_chunk(&mut io::Cursor::new(b"id\r\n"), 255).unwrap(),
+            Some(b"id\r".to_vec())
+        );
+        assert_eq!(
+            read_input_chunk(&mut io::Cursor::new(b"abc"), 255).unwrap(),
+            Some(b"ab".to_vec())
+        );
+        assert_eq!(
+            read_input_chunk(&mut io::Cursor::new(b""), 255).unwrap(),
+            None
+        );
+    }
+    #[test]
+    fn cluster_call_prints_binary_bytes_and_c_nul_termination() {
+        assert_eq!(
+            call_reply_line(
+                "h:1",
+                &Reply::Bulk(vec![255, b'a', 0, b'b']),
+                &Config::default()
+            ),
+            vec![b'h', b':', b'1', b':', b' ', 255, b'a', b'\n']
+        );
+        assert_eq!(
+            call_reply_line(
+                "h:1",
+                &Reply::Error(b"ERR bad".to_vec()),
+                &Config::default()
+            ),
+            b"h:1: ERR bad\n\n"
         );
     }
 }
