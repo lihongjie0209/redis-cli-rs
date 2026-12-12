@@ -206,3 +206,23 @@ Initial all-mode commit26f39064e29639fe4a3f492877848b925734df2b delivered; paren
 15 standalone extra unit tests pass. Standalone clippy-driver --test -D warnings, cargo test --locked, cargo clippy --all-targets --all-features --locked -- -D warnings and cargo fmt --check pass. The prior20controlled runtime comparisons and stat reconnect fixture still pass after buffering/raw-write changes. Existing15full formatter/RNG/compute comparisons remain source-provenanced unit/oracle evidence; no normalization or omission of failing bytes used.
 
 No requested extra mode/flag omitted. Residual hostile malformed reply assertions/null-pointer crashes remain explicit compatibility gaps; enormous adversarial hexadecimal-to-f64 double-subnormal rounding is not claimed exhaustively equivalent (the observable FP32 conversion paths received316bit comparisons). Existing protocol caps remain ledger defects unchanged. Ready for parent integration/dedicated tester follow-ups and next ownership while fullCLI goal continues.
+
+## Inherited SIGPIPE integration correction and concrete residual audit
+
+Parent integrated26f3906+ee37f92 and added runtime_signals::restore_inherited_sigpipe plus send(flags=0) transport. Synced main to review that interaction. Removed extras' forced SIG_DFL guard and redundant manual network raise: they would clobber inherited SIG_IGN and now duplicate parent transport behavior. Source modes ignore printf/fprintf/fflush failures, so local stdout buffering and stderr writes now likewise ignore write errors under SIG_IGN instead of inventing an I/O diagnostic/exit1. Minimal isolated writer unit failed before fix.
+
+Validation:4 closed-stdout subprocess cases across source/candidate and inherited DEFAULT/IGNORE policies match: default ->-SIGPIPE,empty stderr;ignore ->exit0,empty stderr for intrinsic0.3 closed-stderr+SIG_IGN stat/vector cases match full stdout/status/wire. C++ wrappers are NOT used; temporary Rust test entry calls parent's existing restore_inherited_sigpipe before parsing, as main does.
+
+Residual audit found another DEFINED type fallback (now CLOSED): vset truth/approximate result entries with NULL r->str are passed to sdsnew(NULL), which creates EMPTY strings. Old filter_map incorrectly skipped those results. Added failing overlap regression (truth Nil;approxInteger+emptyBulk=>2), then changed both lists to empty-string conversion. A full non-string-result recall fixture now matches exact report/status/query wire.
+
+17 extra unit tests pass; standalone clippy -D warnings, registered cargo test --locked, cargo clippy --all-targets --all-features --locked -- -D warnings and cargo fmt --check pass.
+
+Concrete remaining differences/private bounds (no implicit acceptance):
+- CONFIG GET databases: source asserts exact expected ARRAY2/MAP1 shape; Rust returns Invalid CONFIG GET databases response on unsupported/value shape and currently takes the first usable value from oversized ARRAY/MAP replies. No fallback database-count cap:16 only on source-defined ERROR response.
+- INFO non-string reply: source dereferences NULL r->str; Rust returns Invalid INFO response. Missing fields and signed/extreme memory formatting are now reproduced, not defaulted to arbitrary zero.
+- VRANDMEMBER non-string child: source hiredis %s consumes a NULL pointer; Rust skips that member. VEMB ARRAY with matching dimension but non-string child: source atof(NULL) crashes; Rust skips that vector. Outer nonARRAY/wrong-dimension VEMB skipping is source-defined and reproduced. No-valid-vectors retry and no sample-count/runtime/iteration/dimension limit added.
+- VSIM non-string result fallback is now exactly source sdsnew(NULL)->empty, no remaining dropped-result filter.
+- Hexadecimal numeric parser retains128mantissa bits plus sticky state, reads the ENTIRE input, and scales IEEE754 exponents. This is a bounded numeric representation strategy, not an input-length rejection or vector/query cap.316 atof->FP32 bit cases and4 end-to-end exotic-component fixtures match; exhaustive double-subnormal rounding equivalence is not claimed.
+- HDR bound1..10001/significant2,31latency buckets,1000intrinsic compute steps,250LRU batch size,glibc31word RNG,nonpositive vset tuning->1 are ALL SOURCE limits/constants. COutput8192max/fstatblock size matches pinned libc stdio allocation, not a private output truncation. No mode loop/query/key/dimension cap exists.
+
+Earlier report's nondefault inheritedSIGPIPE gap is CLOSED for inherited default/ignore dispositions after parent's runtime capture. Hostile assertion/null-pointer cases above remain OPEN parity defects, not acceptable final alternatives. Existing protocol caps remain outside this ownership and unchanged.

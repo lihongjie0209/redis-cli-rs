@@ -188,7 +188,7 @@ fn reconnecting(
 ) -> Result<Reply> {
     let mut tries = 0u64;
     loop {
-        match pipe_result(session.command(command)) {
+        match session.command(command) {
             Ok(reply) => {
                 if tries > 0 {
                     out.write_all(b"\r\x1b[0K")?;
@@ -236,37 +236,19 @@ impl Write for RawOutput {
         Ok(())
     }
 }
-struct PipeGuard {
-    previous: libc::sighandler_t,
-}
-impl PipeGuard {
-    fn new() -> Self {
-        // SAFETY: noninteractive upstream modes retain SIGPIPE's default action.
-        Self {
-            previous: unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) },
-        }
+// These source modes ignore printf/fprintf/fflush return values. Inherited
+// SIGPIPE policy is restored by main; a default signal still terminates in
+// the underlying write, while SIG_IGN must not become a new exit1 diagnostic.
+struct IgnoredWrites<W: Write>(W);
+impl<W: Write> Write for IgnoredWrites<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let _ = self.0.write_all(bytes);
+        Ok(bytes.len())
     }
-}
-impl Drop for PipeGuard {
-    fn drop(&mut self) {
-        // SAFETY: restore the handler saved at mode entry.
-        unsafe {
-            libc::signal(libc::SIGPIPE, self.previous);
-        }
+    fn flush(&mut self) -> io::Result<()> {
+        let _ = self.0.flush();
+        Ok(())
     }
-}
-fn pipe_result<T>(result: io::Result<T>) -> io::Result<T> {
-    if result
-        .as_ref()
-        .is_err_and(|error| error.kind() == io::ErrorKind::BrokenPipe)
-    {
-        // SAFETY: std TCP writes suppress SIGPIPE; hiredis send(flags=0) does
-        // not. Raise its equivalent while the mode's default guard is active.
-        unsafe {
-            libc::raise(libc::SIGPIPE);
-        }
-    }
-    result
 }
 struct COutput<'a, W: Write> {
     writer: &'a mut W,
@@ -306,9 +288,10 @@ impl<W: Write> Write for COutput<'_, W> {
         Ok(bytes.len())
     }
     fn flush(&mut self) -> io::Result<()> {
-        self.writer.write_all(&self.pending)?;
+        let _ = self.writer.write_all(&self.pending);
         self.pending.clear();
-        self.writer.flush()
+        let _ = self.writer.flush();
+        Ok(())
     }
 }
 fn stdout_buffer_size() -> usize {
@@ -332,11 +315,10 @@ pub fn run(
     config: &Config,
     options: &ExtraOptions,
 ) -> io::Result<u8> {
-    let _pipe = PipeGuard::new();
     let terminal = io::stdout().is_terminal();
     let mut raw_output = RawOutput;
     let mut out = COutput::new(&mut raw_output, terminal, stdout_buffer_size());
-    let mut err = io::stderr().lock();
+    let mut err = IgnoredWrites(io::stderr().lock());
     let result = if options.latency_dist {
         match session {
             Some(s) => latency_dist(s, config, options, &mut out),
@@ -537,7 +519,7 @@ fn stat_row(info: &[u8], databases: i32, requests: &mut i64) -> Vec<u8> {
     .into_bytes()
 }
 fn databases(session: &mut Session, err: &mut impl Write) -> Result<i32> {
-    let reply = pipe_result(session.command(&args(&[b"CONFIG", b"GET", b"databases"])))?;
+    let reply = session.command(&args(&[b"CONFIG", b"GET", b"databases"]))?;
     match reply {
         Reply::Error(e) => {
             err.write_all(
@@ -684,7 +666,8 @@ fn lru(session: &mut Session, size: i64, out: &mut impl Write, err: &mut impl Wr
                 let key = lru_key(size, &mut rng);
                 crate::resp::write_command(&mut batch, &args(&[b"SET", &key, &value]))?;
             }
-            pipe_result(session.write_raw(&batch))
+            session
+                .write_raw(&batch)
                 .map_err(|_| failure(&[b"I/O error during LRU test\n"]))?;
             for _ in 0..250 {
                 let _reply = session
@@ -696,7 +679,8 @@ fn lru(session: &mut Session, size: i64, out: &mut impl Write, err: &mut impl Wr
                 let key = lru_key(size, &mut rng);
                 crate::resp::write_command(&mut batch, &args(&[b"GET", &key]))?;
             }
-            pipe_result(session.write_raw(&batch))
+            session
+                .write_raw(&batch)
                 .map_err(|_| failure(&[b"I/O error during LRU test\n"]))?;
             for _ in 0..250 {
                 match session
@@ -1061,10 +1045,13 @@ fn mixed_query(vectors: &[Vec<f64>], dim: usize, rng: &mut Random) -> Vec<u8> {
     query
 }
 fn overlap(approximate: &[Reply], truth: &[Reply]) -> u64 {
-    let set: HashSet<&[u8]> = truth.iter().filter_map(reply_string).collect();
+    let set: HashSet<&[u8]> = truth
+        .iter()
+        .map(|reply| reply_string(reply).unwrap_or(b""))
+        .collect();
     approximate
         .iter()
-        .filter_map(reply_string)
+        .map(|reply| reply_string(reply).unwrap_or(b""))
         .filter(|item| set.contains(item))
         .count() as u64
 }
@@ -1215,6 +1202,24 @@ mod tests {
         assert_eq!(out.writer, b"a\nbcz");
     }
     #[test]
+    fn ignored_stdio_write_failure_does_not_change_mode_exit() {
+        // With inherited SIGPIPE ignored, C printf/fflush failures are ignored
+        // by these modes. They must not become an I/O diagnostic or exit1.
+        struct Reject;
+        impl Write for Reject {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+        }
+        let mut writer = Reject;
+        let mut out = COutput::new(&mut writer, false, 4);
+        out.write_all(b"x").unwrap();
+        assert!(out.flush().is_ok());
+    }
+    #[test]
     fn flags_defaults_and_independent_tunings() {
         let mut o = ExtraOptions::default();
         assert!(!o.enabled());
@@ -1328,6 +1333,15 @@ mod tests {
         );
         assert_eq!((float_value(b"0x1p-149") as f32).to_bits(), 1);
         assert_eq!(float_value(b"-0x0p99999").to_bits(), (-0.0f64).to_bits());
+    }
+    #[test]
+    fn recall_non_string_results_use_sds_null_empty_string_behavior() {
+        // sdsnew(NULL) is an empty string, not a skipped result. Both truth
+        // and approximate lists use this conversion in pinned vsetRecallMode.
+        assert_eq!(
+            overlap(&[Reply::Integer(1), Reply::Bulk(Vec::new())], &[Reply::Nil]),
+            2
+        );
     }
     #[test]
     fn mixed_fp32_query_and_c_string_overlap() {
