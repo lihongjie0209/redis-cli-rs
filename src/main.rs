@@ -966,11 +966,14 @@ fn execute(
         count += 1;
         let micros = repeat_delay_micros(config.interval);
         if micros != 0 {
+            #[cfg(unix)]
             // SAFETY: usleep accepts the source's wrapping useconds_t value;
             // interrupted sleeps are deliberately not resumed.
             unsafe {
                 libc::usleep(micros);
             }
+            #[cfg(not(unix))]
+            std::thread::sleep(std::time::Duration::from_micros(u64::from(micros)));
         }
     }
     if !interactive && session.subscribed {
