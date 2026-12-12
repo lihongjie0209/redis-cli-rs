@@ -339,3 +339,74 @@ class ManagerHostIsolationTests(unittest.TestCase):
         self.assertTrue(module.namespace_contained_nss([b'files', b'dns']))
         self.assertFalse(module.namespace_contained_nss([b'files', b'mdns4_minimal', b'dns', b'mymachines']))
         self.assertFalse(module.namespace_contained_nss([]))
+
+class PrivateNssMountGuardTests(unittest.TestCase):
+    def module(self):
+        path = pathlib.Path(__file__).resolve().parents[1] / 'tools/cluster-host-bytes.py'
+        spec = importlib.util.spec_from_file_location('private_nss_host', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_files_only_changes_exactly_one_hosts_line(self):
+        module = self.module()
+        original = b'passwd: files systemd\r\nhosts: files dns\r\nnetworks: files\r\n'
+        self.assertEqual(module.files_only_nss(original), b'passwd: files systemd\r\nhosts: files\r\nnetworks: files\r\n')
+        with self.assertRaises(RuntimeError):
+            module.files_only_nss(b'hosts: files\nhosts: dns\n')
+
+    def test_shared_descendant_blocks_before_any_bind(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        import tempfile
+        module = self.module()
+        mountinfo = b'1 0 8:1 / / rw - ext4 /dev/root rw\n2 1 0:2 / /run rw shared:9 - tmpfs tmpfs rw\n'
+        with tempfile.TemporaryDirectory() as tmp, patch.object(module.os, 'readlink', return_value='mnt:new'), patch.object(module.Path, 'read_bytes', return_value=mountinfo), patch.object(module.subprocess, 'run') as run:
+            with self.assertRaises(RuntimeError):
+                module.prepare_private_nss(SimpleNamespace(origin_mntns='mnt:old'), pathlib.Path(tmp))
+            self.assertEqual([call.args[0] for call in run.call_args_list], [['mount', '--make-rprivate', '/']])
+
+    def test_unchanged_mount_namespace_blocks_all_mounts(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        import tempfile
+        module = self.module()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(module.os, 'readlink', return_value='mnt:same'), patch.object(module.subprocess, 'run') as run:
+            with self.assertRaises(RuntimeError):
+                module.prepare_private_nss(SimpleNamespace(origin_mntns='mnt:same'), pathlib.Path(tmp))
+            run.assert_not_called()
+
+    def test_dangling_nscd_socket_symlink_is_not_absent(self):
+        import tempfile
+        module = self.module()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / 'socket'
+            self.assertEqual(module.path_status(path)['status'], 'absent')
+            path.symlink_to(pathlib.Path(tmp) / 'missing-target')
+            self.assertEqual(module.path_status(path)['status'], 'present')
+
+    def test_readonly_command_success_is_not_proof_of_readonly_mount(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        import tempfile
+        module = self.module()
+        mountinfo = b'1 0 8:1 / / rw - ext4 /dev/root rw\n'
+        original = b'passwd: files\nhosts: files dns\n'
+        def read(path):
+            if str(path) == '/proc/self/mountinfo':
+                return mountinfo
+            if str(path) == '/etc/nsswitch.conf':
+                return original if run.call_count < 2 else module.files_only_nss(original)
+            raise AssertionError(str(path))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(module.os, 'readlink', return_value='mnt:new'), patch.object(module.subprocess, 'run') as run, patch.object(module.Path, 'read_bytes', read), patch.object(module.os, 'statvfs', return_value=SimpleNamespace(f_flag=0)):
+            with self.assertRaises(RuntimeError):
+                module.prepare_private_nss(SimpleNamespace(origin_mntns='mnt:old'), pathlib.Path(tmp))
+            self.assertEqual(len(run.call_args_list), 3)
+
+    def test_nscd_failure_prevents_cli_spawn(self):
+        from unittest.mock import patch
+        module = self.module()
+        with patch.object(module, 'check_nscd', side_effect=RuntimeError('socket present')), patch.object(module.subprocess, 'Popen') as spawn:
+            with self.assertRaises(RuntimeError):
+                module.execute('/unused', b'h-\xff:1', 1, pathlib.Path('/unused/case'), 'reference')
+            spawn.assert_not_called()

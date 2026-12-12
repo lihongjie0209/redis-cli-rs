@@ -1715,3 +1715,45 @@ missingguard_only AttributeError beforeCLI excluded. Theseare PARENTexecutions,
 not transferred todefaultguard. Approved opt-in privateNSS persistence follows
 SEPARATEcommit; defaultblocked behavior remains. No newbehaviorrerun authorized
 untilunit/persistence reviewed. No ordinaryenvironment DNScoverage claimed.
+
+
+### Separate approved opt-in private files-only NSS persistence (no behavior rerun)
+
+Defaultblockedguard atomiccommit126dfa3965c4b4cd2182afe262f70ddef221ca72 first.
+THEN persisted --files-only-nss mode in ownhosttool, based onparent-reviewed
+/tmp/rcli-host-files-only.py. NEWmount+netNS checked againstoutside namespaceIDs;
+FIRSTmountoperation --make-rprivate / recursively, verifies no shared/master/
+propagate_from tags acrossrootANDdescendants beforeanybind. Retained NSSsnapshot
+changes ONLYsinglehostsline tohosts:files (lineendings preserved); privatebind to
+/etc/nsswitch.conf remountbindro, actualbytes/hash and kernelST_RDONLY verified.
+Retainsoriginal/privateNSS, before/private/aftermountinfo andhosts.snapshot,
+assertsh-rawFF absent. No /etc/hosts edits/globalfilechanges/preload/DNSserver.
+Parent NSS/hosts beforehashes verifiedunchanged afterchildexit. Manifestpolicy
+explicitprivateNSSscope, not incorrectno-mounts orordinaryDNScoverage.
+
+Nscdguardrecords lstat BOTH/run/nscd/socket and/var/run/nscd/socket plusdirs,
+requiresabsence atsetup ANDbefore/afterEVERYCLI. Any leafobject/danglingsymlink
+blocks; noresolverdaemonaccess silentlyallowed. Source/candidate assertions and
+twoaddresses unchanged. Default currentNSSmdns/mymachines stillBLOCKED. Mount/
+namespace/NSS/readonly/nscd failures BLOCKED/nocoverage. Guard-only returnsbefore
+closedportcontrol/CLI/resolver calls. No hostbehaviorrerun beforethiscommit.
+
+Meaningfulunit-first4RED→GREEN plus2additionalguard tests: exactsinglehostsline,
+sharedchild blocksbind, unchangedmountNS blocksallmounts, danglingnscdsymlink
+isNOTabsent, mountcommand0 doesnotreplacekernelreadonlyproof, nscdfailureblocks
+Popen. Python36tests PASS, pycompile/diffcheck PASS. ONLYguard-onlyvalidation:
+artifacts/cluster-host-private-nss-guard-only exits0/NO_BEHAVIOR_COVERAGE;
+net4026532716≠origin4026531833, mnt4026532715≠origin4026532215, ONLYlo,
+recursiveprivate+bindrotrue, actual/privateNSSSHA256both
+8c1dc1745c970dc9b84dc5c5f24daf7305e3e0bcb3de2d7a35a214c620fceea0,
+NSCDsocketpaths/dirsabsent, parentfilesunchanged, source/candidatecases0 and
+resolver_or_cli_started=false. Defaultguard-only cluster-host-default-guard-preserved
+stillBLOCKEDexit2; no source/candidatecase launched bytester.
+
+Read-onlyinspected PARENTbehavior receipts separately: /tmp/rcli-host-files-source-
+corrected/summary.json source4valid; /tmp/rcli-host-files-candidates/summary.json
+4rawstderr mismatches(old/current xfeatures) and4ASCIIexact, allsourcevalid.
+Initialdriver missingguard_only AttributeError beforeCLI remains excluded. These
+are parentexperiment evidence, not executionofthispersistedopt-in mode. Source
+andfixacceptance awaitparentreview/authorization; no ordinaryenvironmentDNSclaim
+or productioncode changes. Existingconnection-audit/otherowner tools untouched.
