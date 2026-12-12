@@ -169,6 +169,25 @@ pub fn parse_option(
     Ok(Some(next))
 }
 
+fn preflight(options: &ClusterOptions, command: &str) -> Option<Vec<u8>> {
+    if command == "set-timeout" && options.args.get(1).is_some_and(|v| atoi(v) < 100) {
+        return Some(
+            b"Setting a node timeout of less than 100 milliseconds is a bad idea.\n".to_vec(),
+        );
+    }
+    if command == "import" {
+        let Some(from) = &options.from else {
+            return Some(
+                b"[ERR] Option '--cluster-from' is required for subcommand 'import'.\n".to_vec(),
+            );
+        };
+        if address(from).is_none_or(|(_, port, _)| port == 0) {
+            return Some(b"[ERR] Invalid --cluster-from host. You need to pass a valid address (ie. 120.0.0.1:7000).\n".to_vec());
+        }
+    }
+    None
+}
+
 const INVALID_HOST: &str = "[ERR] Invalid arguments: you need to pass either a valid address (ie. 120.0.0.1:7000 or [::1]:7000) or space separated IP and port (ie. 120.0.0.1 7000)\n";
 const COMMANDS: &[(&str, i32, &str, &str)] = &[
     (
@@ -266,6 +285,7 @@ fn words(values: &[&str]) -> Vec<Vec<u8>> {
 }
 #[derive(Clone, Debug, Default)]
 struct NodeInfo {
+    dirty: bool,
     id: String,
     host: String,
     port: u16,
@@ -421,6 +441,7 @@ struct Manager<'a> {
     config: &'a Config,
     nodes: Vec<Node>,
     unreachable: usize,
+    errors_count: usize,
 }
 impl<'a> Manager<'a> {
     fn command(&mut self, node: usize, args: &[Vec<u8>]) -> io::Result<Reply> {
@@ -524,6 +545,16 @@ impl<'a> Manager<'a> {
     fn node_info(&self, i: usize, indent: usize) -> String {
         let n = &self.nodes[i].info;
         let spaces = " ".repeat(indent);
+        if n.dirty
+            && let Some(replica) = &n.replica
+        {
+            return format!(
+                "{spaces}S: {} {}\n{spaces}   replicates {replica}",
+                n.id,
+                n.address()
+            );
+        }
+
         let flags = n
             .flags
             .iter()
@@ -624,11 +655,13 @@ impl<'a> Manager<'a> {
         if !quiet {
             self.show_nodes();
         }
+        self.errors_count = 0;
         let mut success = self.consistent()?;
         if success {
             println!("[OK] All nodes agree about slots configuration.");
         } else {
             println!("[ERR] Nodes don't agree about configuration!");
+            self.errors_count += 1;
         }
         println!(">>> Check for open slots...");
         let mut open = BTreeSet::new();
@@ -649,6 +682,7 @@ impl<'a> Manager<'a> {
                     "[WARNING] Node {} has slots in {kind} state {ids}.",
                     node.info.address()
                 );
+                self.errors_count += 1;
                 open.extend(slots.keys().copied());
             }
         }
@@ -679,10 +713,10 @@ impl<'a> Manager<'a> {
             println!("[OK] All 16384 slots covered.");
         } else {
             println!("[ERR] Not all 16384 slots are covered by nodes.\n");
+            self.errors_count += 1;
             success = false;
             if fix {
-                self.fix_coverage(&covered)?;
-                success = true;
+                success = self.fix_coverage(&covered)?;
             }
         }
         if self.options.search_multiple_owners {
@@ -712,6 +746,84 @@ fn confirm(prompt: &str, yes: bool) -> io::Result<bool> {
     io::stdin().read_line(&mut answer)?;
     Ok(answer.trim_end() == "yes")
 }
+/// Same-host affinity scoring from clusterManagerGetAntiAffinityScore.
+fn affinity_score(nodes: &[NodeInfo]) -> (i32, Vec<usize>) {
+    let mut related: BTreeMap<(&str, &str), (bool, Vec<usize>)> = BTreeMap::new();
+    for (i, node) in nodes.iter().enumerate() {
+        let master = node.replica.as_deref().unwrap_or(&node.id);
+        let entry = related.entry((&node.host, master)).or_default();
+        if node.replica.is_some() {
+            entry.1.push(i);
+        } else {
+            entry.0 = true;
+        }
+    }
+    let mut score = 0;
+    let mut offenders = vec![];
+    for (_, (master, replicas)) in related {
+        if replicas.is_empty() || (!master && replicas.len() < 2) {
+            continue;
+        }
+        score += if master {
+            10000 * replicas.len() as i32
+        } else {
+            replicas.len() as i32
+        };
+        offenders.push(replicas[0]);
+    }
+    (score, offenders)
+}
+fn optimize_anti_affinity(nodes: &mut [NodeInfo]) {
+    if affinity_score(nodes).0 == 0 {
+        return;
+    }
+    println!(">>> Trying to optimize slaves allocation for anti-affinity");
+    let mut seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let mut random = |limit: usize| {
+        seed ^= seed.wrapping_shl(13);
+        seed ^= seed.wrapping_shr(7);
+        seed ^= seed.wrapping_shl(17);
+        (seed as usize) % limit
+    };
+    for _ in 0..500 * nodes.len() {
+        let (score, offenders) = affinity_score(nodes);
+        if score == 0 || offenders.is_empty() {
+            break;
+        }
+        let first = offenders[random(offenders.len())];
+        let others: Vec<_> = nodes
+            .iter()
+            .enumerate()
+            .filter(|(i, n)| *i != first && n.replica.is_some())
+            .map(|(i, _)| i)
+            .collect();
+        if others.is_empty() {
+            break;
+        }
+        let second = others[random(others.len())];
+        let a = nodes[first].replica.clone();
+        let b = nodes[second].replica.clone();
+        nodes[first].replica = b;
+        nodes[second].replica = a;
+        if affinity_score(nodes).0 > score {
+            let a = nodes[first].replica.take();
+            nodes[first].replica = nodes[second].replica.take();
+            nodes[second].replica = a;
+        }
+    }
+    let score = affinity_score(nodes).0;
+    if score == 0 {
+        println!("[OK] Perfect anti-affinity obtained!");
+    } else if score >= 10000 {
+        println!("[WARNING] Some slaves are in the same host as their master");
+    } else {
+        println!("[WARNING] Some slaves of the same master are in the same host");
+    }
+}
+
 fn resolve(host: &str, port: u16, config: &Config) -> io::Result<String> {
     let addresses: Vec<_> = (host, port).to_socket_addrs()?.collect();
     addresses
@@ -824,23 +936,30 @@ impl Manager<'_> {
         for &(replica, master) in &assignments {
             let id = self.nodes[master].info.id.clone();
             self.nodes[replica].info.replica = Some(id);
+            self.nodes[replica].info.dirty = true;
             println!(
                 "Adding replica {} to {}",
                 self.nodes[replica].info.address(),
                 self.nodes[master].info.address()
             );
         }
-        if !assignments.is_empty() {
-            println!(">>> Trying to optimize slaves allocation for anti-affinity");
-            if assignments
-                .iter()
-                .any(|&(r, m)| self.nodes[r].info.host == self.nodes[m].info.host)
-            {
-                println!("[WARNING] Some slaves are in the same host as their master");
-            } else {
-                println!("[OK] Perfect anti-affinity obtained!");
-            }
+        let mut layout: Vec<_> = self.nodes.iter().map(|n| n.info.clone()).collect();
+        optimize_anti_affinity(&mut layout);
+        for (node, info) in self.nodes.iter_mut().zip(layout) {
+            node.info = info;
         }
+        assignments = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(replica, node)| {
+                node.info
+                    .replica
+                    .as_ref()
+                    .and_then(|id| self.nodes.iter().position(|n| &n.info.id == id))
+                    .map(|master| (replica, master))
+            })
+            .collect();
         self.show_nodes();
         let yes =
             self.options.yes || std::env::var_os("REDISCLI_CLUSTER_YES").is_some_and(|v| v == "1");
@@ -1198,24 +1317,65 @@ impl Manager<'_> {
             if keys.is_empty() {
                 break;
             }
-            let mut cmd = words(&[
-                "MIGRATE",
-                &target.host,
-                &target.port.to_string(),
-                "",
-                "0",
-                &self.options.timeout.to_string(),
-            ]);
-            self.migration_auth(&mut cmd);
-            if self.options.replace {
-                cmd.push(b"REPLACE".to_vec());
-            }
-            cmd.push(b"KEYS".to_vec());
+            let keys: Vec<Vec<u8>> = keys.into_iter().map(payload).collect::<io::Result<_>>()?;
             let count = keys.len();
-            for key in keys {
-                cmd.push(payload(key)?);
+            let cmd =
+                migrate_keys_command(self.config, &target, self.options.timeout, false, &keys);
+            let mut reply = self.nodes[src].session.command(&cmd)?;
+            if let Reply::Error(error) = &reply {
+                let busy = error.windows(7).any(|v| v == b"BUSYKEY");
+                if busy {
+                    println!("\n*** Target key exists");
+                    if !self.options.replace {
+                        println!("*** Checking key values on both nodes...");
+                        let mut digest = words(&["DEBUG", "DIGEST-VALUE"]);
+                        digest.extend(keys.clone());
+                        let a = self.command(src, &digest)?;
+                        let b = self.command(dst, &digest)?;
+                        let diffs = different_digest_keys(&keys, a, b)?;
+                        if !diffs.is_empty() {
+                            println!(
+                                "*** Found {} key(s) in both source node and target node having different values.\n    Source node: {}\n    Target node: {}\n    Keys(s):",
+                                diffs.len(),
+                                source.address(),
+                                target.address()
+                            );
+                            for key in diffs {
+                                println!("    - {}", text(&key));
+                            }
+                            println!(
+                                "Please fix the above key(s) manually and try again or relaunch the command \nwith --cluster-replace option to force key overriding."
+                            );
+                            return Err(fail("MIGRATE aborted due to conflicting key values"));
+                        }
+                    }
+                    println!("*** Replacing target keys...");
+                    reply = self.nodes[src].session.command(&migrate_keys_command(
+                        self.config,
+                        &target,
+                        self.options.timeout,
+                        true,
+                        &keys,
+                    ))?;
+                } else if self.options.command.as_deref() == Some(b"fix")
+                    && !self.slot_served(src, slot)?
+                {
+                    println!(
+                        "*** Slot was not served, setting owner to node {}.",
+                        target.address()
+                    );
+                    self.cmd(src, &["CLUSTER", "SETSLOT", &s, "NODE", &target.id])?;
+                    reply = self.nodes[src].session.command(&cmd)?;
+                }
             }
-            self.command(src, &cmd)?;
+            if let Reply::Error(error) = reply {
+                println!();
+                return Err(fail(format!(
+                    "Node {} replied with error:\n{}",
+                    source.address(),
+                    text(&error)
+                )));
+            }
             if !quiet {
                 print!("{}", ".".repeat(count));
                 io::stdout().flush()?;
@@ -1223,7 +1383,13 @@ impl Manager<'_> {
         }
         if !cold {
             self.cmd(dst, &["CLUSTER", "SETSLOT", &s, "NODE", &target.id])?;
-            self.cmd(src, &["CLUSTER", "SETSLOT", &s, "NODE", &target.id])?;
+            if let Err(error) = self.cmd(src, &["CLUSTER", "SETSLOT", &s, "NODE", &target.id])
+                && !error
+                    .to_string()
+                    .contains("ERR Please use SETSLOT only with masters.")
+            {
+                return Err(error);
+            }
             for i in 0..self.nodes.len() {
                 if i != src && i != dst && self.nodes[i].info.master() {
                     self.cmd(i, &["CLUSTER", "SETSLOT", &s, "NODE", &target.id])?;
@@ -1236,6 +1402,12 @@ impl Manager<'_> {
             println!();
         }
         Ok(())
+    }
+    fn slot_served(&mut self, node: usize, slot: u16) -> io::Result<bool> {
+        let Reply::Array(entries) = self.cmd(node, &["CLUSTER", "SLOTS"])? else {
+            return Err(fail("Unexpected CLUSTER SLOTS reply"));
+        };
+        Ok(entries.iter().any(|entry|match entry{Reply::Array(fields) if fields.len()>=2=>matches!((&fields[0],&fields[1]),(Reply::Integer(first),Reply::Integer(last)) if i64::from(slot)>=*first&&i64::from(slot)<=*last),_=>false}))
     }
     fn reshard_table(&self, sources: &[usize], count: usize) -> Vec<(usize, u16)> {
         let mut sources = sources.to_vec();
@@ -1623,87 +1795,331 @@ impl Manager<'_> {
         }
         Ok(owners)
     }
-    fn assign_owner(&mut self, slot: u16, owner: usize) -> io::Result<()> {
-        let id = self.nodes[owner].info.id.clone();
+    fn set_owner(&mut self, slot: u16, owner: usize, clear: bool) -> io::Result<()> {
         let s = slot.to_string();
-        let _ = self.cmd(owner, &["CLUSTER", "DELSLOTS", &s]);
+        self.cmd(owner, &["MULTI"])?;
+        self.cmd(owner, &["CLUSTER", "DELSLOTS", &s])?;
         self.cmd(owner, &["CLUSTER", "ADDSLOTS", &s])?;
-        self.cmd(owner, &["CLUSTER", "SETSLOT", &s, "STABLE"])?;
+        if clear {
+            self.cmd(owner, &["CLUSTER", "SETSLOT", &s, "STABLE"])?;
+        }
         self.cmd(owner, &["CLUSTER", "BUMPEPOCH"])?;
-        for i in 0..self.nodes.len() {
-            if !self.nodes[i].info.master() {
-                continue;
-            }
-            if i != owner {
-                self.cmd(i, &["CLUSTER", "SETSLOT", &s, "NODE", &id])?;
-            }
-            self.nodes[i].info.slots.remove(&slot);
+        let Reply::Array(results) = self.cmd(owner, &["EXEC"])? else {
+            return Err(fail("Unexpected slot owner EXEC reply"));
+        };
+        if let Some(Reply::Error(error)) = results.get(1) {
+            return Err(fail(format!(
+                "Node {} replied with error:\n{}",
+                self.nodes[owner].info.address(),
+                text(error)
+            )));
         }
         self.nodes[owner].info.slots.insert(slot);
+        Ok(())
+    }
+    fn clear_slot(&mut self, node: usize, slot: u16) -> io::Result<()> {
+        self.cmd(node, &["CLUSTER", "SETSLOT", &slot.to_string(), "STABLE"])?;
+        self.nodes[node].info.migrating.remove(&slot);
+        self.nodes[node].info.importing.remove(&slot);
         Ok(())
     }
     fn fix_open(&mut self, slot: u16) -> io::Result<()> {
         self.check_fix_danger("open slots")?;
         println!(">>> Fixing open slot {slot}");
         let owners = self.owners(slot)?;
-        let migrating: Vec<_> = (0..self.nodes.len())
-            .filter(|&i| self.nodes[i].info.migrating.contains_key(&slot))
-            .collect();
-        let importing: Vec<_> = (0..self.nodes.len())
-            .filter(|&i| self.nodes[i].info.importing.contains_key(&slot))
-            .collect();
-        if migrating.len() == 1 && importing.len() == 1 {
-            println!(
-                ">>> Case 1: Moving slot {slot} from {} to {}",
-                self.nodes[migrating[0]].info.address(),
-                self.nodes[importing[0]].info.address()
-            );
-            self.move_slot(migrating[0], importing[0], slot, false, false)?;
-            return Ok(());
-        }
-        let Some(&(owner, _)) = owners.iter().max_by_key(|(_, count)| *count) else {
-            return Err(fail(format!("[ERR] No owner found for slot {slot}")));
-        };
-        for &(i, count) in &owners {
-            if i != owner && count > 0 {
-                self.move_slot(i, owner, slot, false, true)?;
+        for &(i, _) in &owners {
+            if !self.nodes[i].info.slots.contains(&slot) {
+                println!(
+                    "*** Found keys about slot {slot} in non-owner node {}!",
+                    self.nodes[i].info.address()
+                );
             }
         }
-        for i in migrating.into_iter().chain(importing) {
-            self.cmd(i, &["CLUSTER", "SETSLOT", &slot.to_string(), "STABLE"])?;
+        let mut owner = if owners.len() == 1 {
+            Some(owners[0].0)
+        } else {
+            None
+        };
+        let mut migrating = vec![];
+        let mut importing = vec![];
+        for i in 0..self.nodes.len() {
+            if !self.nodes[i].info.master() {
+                continue;
+            }
+            if self.nodes[i].info.migrating.contains_key(&slot) {
+                migrating.push(i);
+            } else if self.nodes[i].info.importing.contains_key(&slot) {
+                importing.push(i);
+            } else if Some(i) != owner
+                && number(self.cmd(i, &["CLUSTER", "COUNTKEYSINSLOT", &slot.to_string()])?)? > 0
+            {
+                println!(
+                    "*** Found keys about slot {slot} in node {}!",
+                    self.nodes[i].info.address()
+                );
+                importing.push(i);
+            }
         }
-        self.assign_owner(slot, owner)
+        let migrating_str = migrating
+            .iter()
+            .map(|&i| self.nodes[i].info.address())
+            .collect::<Vec<_>>()
+            .join(",");
+        let importing_str = importing
+            .iter()
+            .map(|&i| self.nodes[i].info.address())
+            .collect::<Vec<_>>()
+            .join(",");
+        if !migrating_str.is_empty() {
+            println!("Set as migrating in: {migrating_str}");
+        }
+        if !importing_str.is_empty() {
+            println!("Set as importing in: {importing_str}");
+        }
+        if owner.is_none() {
+            println!(">>> No single clear owner for the slot, selecting an owner by # of keys...");
+            let mut counts = vec![];
+            for i in 0..self.nodes.len() {
+                if self.nodes[i].info.master() {
+                    counts.push((
+                        i,
+                        number(self.cmd(i, &["CLUSTER", "COUNTKEYSINSLOT", &slot.to_string()])?)?,
+                    ));
+                }
+            }
+            let Some(selected) = most_keys(&counts) else {
+                return Err(fail("[ERR] Can't select a slot owner. Impossible to fix."));
+            };
+            println!(
+                "*** Configuring {} as the slot owner",
+                self.nodes[selected].info.address()
+            );
+            self.clear_slot(selected, slot)?;
+            self.set_owner(slot, selected, false)?;
+            owner = Some(selected);
+            migrating.retain(|i| *i != selected);
+            importing.retain(|i| *i != selected);
+        }
+        let owner =
+            owner.ok_or_else(|| fail("[ERR] Can't select a slot owner. Impossible to fix."))?;
+        let id = self.nodes[owner].info.id.clone();
+        let s = slot.to_string();
+        if owners.len() > 1 {
+            for &(i, _) in &owners {
+                if i == owner {
+                    continue;
+                }
+                let _ = self.cmd(i, &["CLUSTER", "DELSLOTS", &s]);
+                self.nodes[i].info.slots.remove(&slot);
+                self.cmd(i, &["CLUSTER", "SETSLOT", &s, "NODE", &id])?;
+                self.cmd(i, &["CLUSTER", "SETSLOT", &s, "IMPORTING", &id])?;
+                importing.retain(|n| *n != i);
+                importing.push(i);
+                migrating.retain(|n| *n != i);
+            }
+        }
+        if migrating.len() == 1 && importing.len() == 1 {
+            let (src, dst) = (migrating[0], importing[0]);
+            println!(
+                ">>> Case 1: Moving slot {slot} from {} to {}",
+                self.nodes[src].info.address(),
+                self.nodes[dst].info.address()
+            );
+            self.move_slot(src, dst, slot, false, false)?;
+            return Ok(());
+        }
+        if migrating.is_empty() && !importing.is_empty() {
+            println!(
+                ">>> Case 2: Moving all the {slot} slot keys to its owner {}",
+                self.nodes[owner].info.address()
+            );
+            for i in importing {
+                if i == owner {
+                    continue;
+                }
+                self.move_slot(i, owner, slot, false, true)?;
+                println!(
+                    ">>> Setting {slot} as STABLE in {}",
+                    self.nodes[i].info.address()
+                );
+                self.clear_slot(i, slot)?;
+            }
+            for i in 0..self.nodes.len() {
+                if i != owner && self.nodes[i].info.master() {
+                    self.cmd(i, &["CLUSTER", "SETSLOT", &s, "NODE", &id])?;
+                }
+            }
+            return Ok(());
+        }
+        if migrating.len() == 1 && importing.len() > 1 {
+            let src = migrating[0];
+            let target = self.nodes[src].info.migrating.get(&slot).cloned();
+            let mut dst = None;
+            let mut can_fix = true;
+            for &i in &importing {
+                if number(self.cmd(i, &["CLUSTER", "COUNTKEYSINSLOT", &s])?)? > 0 {
+                    can_fix = false;
+                    break;
+                }
+                if target.as_deref() == Some(&self.nodes[i].info.id) {
+                    dst = Some(i);
+                }
+            }
+            if can_fix {
+                if let Some(dst) = dst {
+                    println!(
+                        ">>> Case 3: Moving slot {slot} from {} to {} and closing it on all the other importing nodes.",
+                        self.nodes[src].info.address(),
+                        self.nodes[dst].info.address()
+                    );
+                    self.move_slot(src, dst, slot, false, false)?;
+                    for i in importing {
+                        if i != dst {
+                            self.clear_slot(i, slot)?;
+                        }
+                    }
+                } else {
+                    println!(
+                        ">>> Case 3: Closing slot {slot} on both migrating and importing nodes."
+                    );
+                    self.clear_slot(src, slot)?;
+                    for i in importing {
+                        self.clear_slot(i, slot)?;
+                    }
+                }
+                return Ok(());
+            }
+        }
+        if importing.is_empty() && migrating.len() == 1 {
+            let src = migrating[0];
+            let empty = if src == owner {
+                true
+            } else {
+                matches!(self.cmd(src,&["CLUSTER","GETKEYSINSLOT",&s,"10"])?,Reply::Array(keys)if keys.is_empty())
+            };
+            if empty {
+                println!(
+                    ">>> Case 4: Closing slot {slot} on {}",
+                    self.nodes[src].info.address()
+                );
+                self.clear_slot(src, slot)?;
+                return Ok(());
+            }
+        }
+        Err(fail(format!(
+            "[ERR] Sorry, redis-cli can't fix this slot yet (work in progress). Slot is set as migrating in {migrating_str}, as importing in {importing_str}, owner is {}",
+            self.nodes[owner].info.address()
+        )))
     }
-    fn fix_coverage(&mut self, covered: &BTreeSet<u16>) -> io::Result<()> {
+    fn fix_coverage(&mut self, covered: &BTreeSet<u16>) -> io::Result<bool> {
         self.check_fix_danger("slots coverage")?;
         println!(">>> Fixing slots coverage...");
-        let mut repairs = vec![];
+        let mut groups: [Vec<(u16, Vec<usize>)>; 3] = Default::default();
         for slot in 0..16384u16 {
             if covered.contains(&slot) {
                 continue;
             }
-            let owners = self.owners(slot)?;
-            let owner = owners
-                .iter()
-                .max_by_key(|(_, n)| *n)
-                .map(|(i, _)| *i)
-                .or_else(|| self.nodes.iter().position(|n| n.info.master()))
-                .ok_or_else(|| fail("No master available for uncovered slot"))?;
-            repairs.push((slot, owner, owners));
-        }
-        // Upstream explicitly requires manual confirmation even with --cluster-yes.
-        if !confirm("Fix these slots by covering with a random node?", false)? {
-            return Err(fail("Slots coverage repair aborted"));
-        }
-        for (slot, owner, owners) in repairs {
-            for (src, count) in owners {
-                if src != owner && count > 0 {
-                    self.move_slot(src, owner, slot, false, true)?;
+            let mut holders = vec![];
+            for i in 0..self.nodes.len() {
+                if !self.nodes[i].info.master() {
+                    continue;
+                }
+                if let Reply::Array(keys) =
+                    self.cmd(i, &["CLUSTER", "GETKEYSINSLOT", &slot.to_string(), "1"])?
+                    && !keys.is_empty()
+                {
+                    holders.push(i);
                 }
             }
-            self.assign_owner(slot, owner)?;
+            groups[holders.len().min(2)].push((slot, holders));
         }
-        Ok(())
+        let mut fixed = 0;
+        for (kind, group) in groups.into_iter().enumerate() {
+            if group.is_empty() {
+                continue;
+            }
+            let (desc, prompt) = match kind {
+                0 => (
+                    "no keys across the cluster",
+                    "Fix these slots by covering with a random node?",
+                ),
+                1 => (
+                    "keys in just one node",
+                    "Fix these slots by covering with those nodes?",
+                ),
+                _ => (
+                    "keys in multiple nodes",
+                    "Fix these slots by moving keys into a single node?",
+                ),
+            };
+            println!("The following uncovered slots have {desc}:");
+            println!(
+                "{}",
+                slots_string(&group.iter().map(|(slot, _)| *slot).collect())
+            );
+            // Source intentionally ignores --cluster-yes for every coverage fix prompt.
+            if !confirm(prompt, false)? {
+                continue;
+            }
+            for (slot, holders) in group {
+                let owner = if kind == 0 {
+                    let masters: Vec<_> = (0..self.nodes.len())
+                        .filter(|&i| self.nodes[i].info.master())
+                        .collect();
+                    if masters.is_empty() {
+                        return Err(fail("No master available for uncovered slot"));
+                    }
+                    let seed = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_nanos();
+                    masters[(seed as usize) % masters.len()]
+                } else if kind == 1 {
+                    holders[0]
+                } else {
+                    let mut counts = vec![];
+                    for &i in &holders {
+                        counts.push((
+                            i,
+                            number(
+                                self.cmd(i, &["CLUSTER", "COUNTKEYSINSLOT", &slot.to_string()])?,
+                            )?,
+                        ));
+                    }
+                    most_keys(&counts)
+                        .ok_or_else(|| fail("No owner selected for uncovered slot"))?
+                };
+                if kind == 2 {
+                    println!(
+                        ">>> Covering slot {slot} moving keys to {}",
+                        self.nodes[owner].info.address()
+                    );
+                } else {
+                    println!(
+                        ">>> Covering slot {slot} with {}",
+                        self.nodes[owner].info.address()
+                    );
+                }
+                self.set_owner(slot, owner, kind == 2)?;
+                fixed += 1;
+                if kind == 2 {
+                    let id = self.nodes[owner].info.id.clone();
+                    for src in holders {
+                        if src == owner {
+                            continue;
+                        }
+                        self.cmd(src, &["CLUSTER", "SETSLOT", &slot.to_string(), "NODE", &id])?;
+                        self.cmd(
+                            src,
+                            &["CLUSTER", "SETSLOT", &slot.to_string(), "IMPORTING", &id],
+                        )?;
+                        self.move_slot(src, owner, slot, false, true)?;
+                        self.clear_slot(src, slot)?;
+                    }
+                }
+            }
+        }
+        Ok(fixed > 0)
     }
     fn multiple_owners(&mut self, fix: bool) -> io::Result<bool> {
         println!(">>> Check for multiple slot owners...");
@@ -1729,7 +2145,15 @@ impl Manager<'_> {
                         self.move_slot(src, owner, slot, false, true)?;
                     }
                 }
-                self.assign_owner(slot, owner)?;
+                self.set_owner(slot, owner, false)?;
+                let id = self.nodes[owner].info.id.clone();
+                for i in 0..self.nodes.len() {
+                    if i != owner && self.nodes[i].info.master() {
+                        let _ = self.cmd(i, &["CLUSTER", "DELSLOTS", &slot.to_string()]);
+                        self.cmd(i, &["CLUSTER", "SETSLOT", &slot.to_string(), "NODE", &id])?;
+                        self.nodes[i].info.slots.remove(&slot);
+                    }
+                }
                 errors -= 1;
             }
         }
@@ -1749,10 +2173,7 @@ impl Manager<'_> {
             );
             return Ok(false);
         };
-        println!(
-            ">>> Importing data from {host}:{port} to cluster {}",
-            self.nodes[0].info.address()
-        );
+
         if !self.check(false, false)? {
             return Ok(false);
         }
@@ -1863,7 +2284,10 @@ impl Manager<'_> {
             if i > 0 {
                 json.push_str(",\n");
             }
-            json.push_str(&node_json(&self.nodes[i].info, if healthy { 0 } else { 1 }));
+            json.push_str(&node_json(
+                &self.nodes[i].info,
+                if healthy { 0 } else { self.errors_count },
+            ));
             if !self.nodes[i].info.master() {
                 continue;
             }
@@ -1902,6 +2326,69 @@ impl Manager<'_> {
         Ok(true)
     }
 }
+fn most_keys(counts: &[(usize, i64)]) -> Option<usize> {
+    let mut best = None;
+    for &(i, count) in counts {
+        if best.is_none_or(|(_, max)| count > max) {
+            best = Some((i, count));
+        }
+    }
+    best.map(|(i, _)| i)
+}
+fn migrate_keys_command(
+    config: &Config,
+    target: &NodeInfo,
+    timeout: i32,
+    replace: bool,
+    keys: &[Vec<u8>],
+) -> Vec<Vec<u8>> {
+    let mut cmd = words(&[
+        "MIGRATE",
+        &target.host,
+        &target.port.to_string(),
+        "",
+        "0",
+        &timeout.to_string(),
+    ]);
+    if replace {
+        cmd.push(b"REPLACE".to_vec());
+    }
+    if let Some(auth) = &config.auth {
+        if let Some(user) = &config.user {
+            cmd.push(b"AUTH2".to_vec());
+            cmd.push(c_string(user).to_vec());
+        } else {
+            cmd.push(b"AUTH".to_vec());
+        }
+        cmd.push(c_string(auth).to_vec());
+    }
+    cmd.push(b"KEYS".to_vec());
+    cmd.extend_from_slice(keys);
+    cmd
+}
+fn different_digest_keys(keys: &[Vec<u8>], a: Reply, b: Reply) -> io::Result<Vec<Vec<u8>>> {
+    let (Reply::Array(a), Reply::Array(b)) = (a, b) else {
+        return Err(fail("*** Value check failed!"));
+    };
+    if a.len() != keys.len() || b.len() != keys.len() {
+        return Err(fail("*** Value check failed!"));
+    }
+    let mut different = vec![];
+    for ((key, a), b) in keys.iter().zip(a).zip(b) {
+        let a = payload(a)?;
+        let b = payload(b)?;
+        if a == b"0000000000000000000000000000000000000000"
+            || b == b"0000000000000000000000000000000000000000"
+        {
+            continue;
+        }
+        if c_string(&a) != c_string(&b) {
+            different.push(key.clone());
+        }
+    }
+    Ok(different)
+}
+
 fn key_slot(key: &[u8]) -> u16 {
     let mut bytes = key;
     if let Some(open) = key.iter().position(|&c| c == b'{')
@@ -2008,6 +2495,7 @@ pub fn run(options: &ClusterOptions, config: &Config) -> io::Result<u8> {
         config,
         nodes: vec![],
         unreachable: 0,
+        errors_count: 0,
     };
     let outcome = (|| -> io::Result<bool> {
         match *name {
@@ -2025,6 +2513,18 @@ pub fn run(options: &ClusterOptions, config: &Config) -> io::Result<u8> {
                     eprint!("{INVALID_HOST}");
                     return Ok(false);
                 };
+                if let Some(error) = preflight(&options, name) {
+                    io::stderr().write_all(&error)?;
+                    return Ok(false);
+                }
+                if name == "import"
+                    && let Some((source, source_port, _)) =
+                        options.from.as_deref().and_then(address)
+                {
+                    println!(
+                        ">>> Importing data from {source}:{source_port} to cluster {host}:{port}"
+                    );
+                }
                 manager.load(host, port)?;
                 match name {
                     "info" => {
@@ -2157,5 +2657,104 @@ mod tests {
             vec![(0, 0), (2, 3), (16383, 16383)]
         );
         assert_eq!(ranges(&(0..16384).collect()), vec![(0, 16383)]);
+    }
+    #[test]
+    fn cluster_preflight_rejects_invalid_import_and_timeout_before_connect() {
+        let mut options = ClusterOptions {
+            args: words(&["127.0.0.1:1", "99"]),
+            ..ClusterOptions::default()
+        };
+        assert_eq!(
+            preflight(&options, "set-timeout"),
+            Some(b"Setting a node timeout of less than 100 milliseconds is a bad idea.\n".to_vec())
+        );
+        assert_eq!(
+            preflight(&options, "import"),
+            Some(b"[ERR] Option '--cluster-from' is required for subcommand 'import'.\n".to_vec())
+        );
+        options.from = Some(b"bad".to_vec());
+        assert_eq!(preflight(&options,"import"),Some(b"[ERR] Invalid --cluster-from host. You need to pass a valid address (ie. 120.0.0.1:7000).\n".to_vec()));
+        options.from = Some(b"h:2".to_vec());
+        assert_eq!(preflight(&options, "import"), None);
+    }
+    // Original tests/unit/cluster/cli.tcl rebalance tests have three auth cases.
+    #[test]
+    fn migrate_auth_options_require_password_and_preserve_binary_keys() {
+        let target = NodeInfo {
+            host: "127.0.0.1".into(),
+            port: 7001,
+            ..NodeInfo::default()
+        };
+        let mut config = Config {
+            user: Some(b"testuser".to_vec()),
+            ..Config::default()
+        };
+        let keys = vec![b"k\0\xff".to_vec()];
+        assert_eq!(
+            migrate_keys_command(&config, &target, 10000, false, &keys),
+            vec![
+                b"MIGRATE".to_vec(),
+                b"127.0.0.1".to_vec(),
+                b"7001".to_vec(),
+                vec![],
+                b"0".to_vec(),
+                b"10000".to_vec(),
+                b"KEYS".to_vec(),
+                keys[0].clone()
+            ]
+        );
+        config.auth = Some(b"pw\0suffix".to_vec());
+        let cmd = migrate_keys_command(&config, &target, 10000, true, &keys);
+        assert_eq!(&cmd[6..10], words(&["REPLACE", "AUTH2", "testuser", "pw"]));
+        config.user = None;
+        assert_eq!(
+            &migrate_keys_command(&config, &target, 10000, false, &keys)[6..9],
+            words(&["AUTH", "pw", "KEYS"])
+        );
+    }
+    #[test]
+    fn busykey_digest_comparison_ignores_missing_values_and_detects_binary_key() {
+        let keys = vec![
+            b"same".to_vec(),
+            b"missing".to_vec(),
+            b"different\0\xff".to_vec(),
+        ];
+        let a = Reply::Array(
+            ["abc", "0000000000000000000000000000000000000000", "abc"]
+                .map(|v| Reply::Bulk(v.as_bytes().to_vec()))
+                .to_vec(),
+        );
+        let b = Reply::Array(
+            ["abc", "xyz", "def"]
+                .map(|v| Reply::Bulk(v.as_bytes().to_vec()))
+                .to_vec(),
+        );
+        assert_eq!(
+            different_digest_keys(&keys, a, b).unwrap(),
+            vec![keys[2].clone()]
+        );
+        assert!(different_digest_keys(&keys, Reply::Array(vec![]), Reply::Array(vec![])).is_err());
+    }
+    #[test]
+    fn anti_affinity_score_matches_same_master_and_sibling_costs() {
+        let master = NodeInfo {
+            id: "a".into(),
+            host: "h1".into(),
+            ..NodeInfo::default()
+        };
+        let replica = NodeInfo {
+            id: "b".into(),
+            host: "h1".into(),
+            replica: Some("a".into()),
+            ..NodeInfo::default()
+        };
+        assert_eq!(affinity_score(&[master.clone(), replica.clone()]).0, 10000);
+        let mut other = replica.clone();
+        other.host = "h2".into();
+        assert_eq!(affinity_score(&[master.clone(), other.clone()]).0, 0);
+        let mut sibling = other.clone();
+        sibling.id = "c".into();
+        assert_eq!(affinity_score(&[master, other, sibling]).0, 2);
+        assert_eq!(most_keys(&[(0, 5), (1, 5)]), Some(0));
     }
 }
