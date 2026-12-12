@@ -14,6 +14,18 @@ class ClassificationTests(unittest.TestCase):
         result.update(changes)
         return result
 
+    def test_undefined_cases_are_opt_in_and_use_owned_unix_peer(self):
+        self.assertEqual(len(audit.cases()), 18)
+        cases = [row for row in audit.cases(True) if row[0].startswith('undefined-timeout/')]
+        self.assertEqual(len(cases), 2)
+        for _, kind, make, expected in cases:
+            self.assertEqual(kind, 'unix')
+            self.assertEqual(expected, 0)
+            argv = make({'path': b'/owned/socket'})
+            self.assertEqual(argv[:3], [b'-s', b'/owned/socket', b'-t'])
+            self.assertIn(argv[3], (b'inf', b'1e100'))
+            self.assertEqual(argv[4:], [b'PING'])
+
     def test_equal_timeout_is_held(self):
         row = self.record(timeout=True)
         self.assertEqual(audit.classify(row, row, 1), 'held-reference-exception')

@@ -161,7 +161,7 @@ def fixture(kind, root):
                 Path(os.fsdecode(path)).unlink(missing_ok=True)
 
 
-def cases():
+def cases(include_undefined_timeouts=False):
     rows = []
     def add(name, kind, make, status=1):
         rows.append((name, kind, make, status))
@@ -181,6 +181,10 @@ def cases():
     add('state/flags-then-uri', 'tcp', lambda s: [b'-p', b'1', b'-n', b'3', b'-u', b'redis://127.0.0.1:'+s['port']+b'/2', b'PING'], 0)
     add('state/unix-over-host', 'unix', lambda s: [b'-h', b'bad host', b'-s', s['path'], b'PING'], 0)
     add('state/unix-truncated-suffix', 'unix-long', lambda s: [b'-s', s['path']+b'ignored', b'PING'], 0)
+    if include_undefined_timeouts:
+        for value in (b'inf', b'1e100'):
+            add('undefined-timeout/unix-live-'+value.decode(), 'unix',
+                lambda s, v=value: [b'-s', s['path'], b'-t', v, b'PING'], 0)
     return rows
 
 
@@ -191,6 +195,8 @@ def main():
     parser.add_argument('--artifacts', type=Path, required=True)
     parser.add_argument('--timeout', type=float, default=2)
     parser.add_argument('--only')
+    parser.add_argument('--include-undefined-timeouts', action='store_true',
+                        help='retain inf/1e100 Unix live probes as held cast-UB records')
     parser.add_argument('--isolated', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not args.isolated:
@@ -217,7 +223,7 @@ def main():
     manifest['tool_sha256'] = hashlib.sha256(data).hexdigest()
     (args.artifacts/'manifest.json').write_text(json.dumps(manifest, indent=2))
     results = []
-    for name, kind, make, expected in cases():
+    for name, kind, make, expected in cases(args.include_undefined_timeouts):
         if args.only and not re.search(args.only, name):
             continue
         folder = args.artifacts/name.replace('/', '--')
@@ -250,6 +256,12 @@ def main():
                     row['classification'] = classify(row['reference'], row['candidate'], expected)
         except Exception as error:
             row.update(classification='held-fixture-exception', error=repr(error))
+        if name.startswith('undefined-timeout/'):
+            row['raw_classification'] = row['classification']
+            row['classification'] = 'held-undefined-float-cast'
+            row['source_caveat'] = ('parseOptions casts out-of-range double seconds and microseconds '
+                                    'to signed long long: C UB, pinned x86 observed separately; '
+                                    'raw tuple is retained without normalization or healthy promotion')
         (folder/'result.json').write_text(json.dumps(row, indent=2))
         results.append(row)
         print(name, row['classification'], flush=True)
