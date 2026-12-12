@@ -410,3 +410,48 @@ class PrivateNssMountGuardTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 module.execute('/unused', b'h-\xff:1', 1, pathlib.Path('/unused/case'), 'reference')
             spawn.assert_not_called()
+
+class PrivateHostsBackupGuardTests(unittest.TestCase):
+    def module(self):
+        path = pathlib.Path(__file__).resolve().parents[1] / 'tools/cluster-host-backup.py'
+        spec = importlib.util.spec_from_file_location('private_hosts_backup', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_mapping_preserves_original_and_rejects_alias_or_unsafe_label(self):
+        module = self.module()
+        original = b'127.0.0.1 localhost'
+        self.assertEqual(module.private_hosts(original), original + b'\n127.0.0.1 h-\xff\n')
+        for label in (b'h\0x', b'h/x', b'h x'):
+            with self.assertRaises(RuntimeError):
+                module.private_hosts(original, label)
+        with self.assertRaises(RuntimeError):
+            module.private_hosts(b'127.0.0.1 h-\xff\n')
+
+    def test_second_bind_requires_private_propagation(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        import tempfile
+        module = self.module()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(module.Path, 'read_bytes', return_value=b'shared'), patch.object(module.subprocess, 'run') as run:
+            with self.assertRaises(RuntimeError):
+                module.bind_hosts(pathlib.Path(tmp), SimpleNamespace(private_mounts=lambda value: False))
+            run.assert_not_called()
+
+    def test_second_bind_requires_kernel_readonly_proof(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        import tempfile
+        module = self.module()
+        original = b'127.0.0.1 localhost\n'
+        def read(path):
+            if str(path) == '/proc/self/mountinfo':
+                return b'private'
+            if str(path) == '/etc/hosts':
+                return original if run.call_count == 0 else module.private_hosts(original)
+            raise AssertionError(str(path))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(module.Path, 'read_bytes', read), patch.object(module.subprocess, 'run') as run, patch.object(module.os, 'statvfs', return_value=SimpleNamespace(f_flag=0)):
+            with self.assertRaises(RuntimeError):
+                module.bind_hosts(pathlib.Path(tmp), SimpleNamespace(private_mounts=lambda value: True))
+            self.assertEqual(len(run.call_args_list), 2)

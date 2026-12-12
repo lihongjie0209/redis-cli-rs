@@ -1757,3 +1757,35 @@ Initialdriver missingguard_only AttributeError beforeCLI remains excluded. These
 are parentexperiment evidence, not executionofthispersistedopt-in mode. Source
 andfixacceptance awaitparentreview/authorization; no ordinaryenvironmentDNSclaim
 or productioncode changes. Existingconnection-audit/otherowner tools untouched.
+
+
+### NEW private mapped manager-host backup source baseline BEFOREcandidates
+
+Approved separate tools/cluster-host-backup.py; existinghostdiagtool unchanged.
+Explicit --private-hosts requires NEWmount/netNS, readonlyhashed47db isolation
+helper snapshot andinputFixture/file_state snapshot. RecursiveprivateFIRST then
+NSSfiles-only RO bind, SECONDRO/etc/hosts bindretainsoriginalbytes plusONLYowned
+127.0.0.1 h-rawFF mapping. LABELrejectsNUL/slash/ASCIIspace, originalmustnotalready
+containrawhost. BothkernelRO/actualbytes/hash+privatepropagation verified;
+ONLYlo/routeslo, nscd2socketpaths absentsetup+before/aftereachCLI. Parentglobal
+NSS/hosts unchanged; noDNS/preload/ordinaryenvironmentcoverage. Originalhosts
+snapshot rawhostabsence refers BEFOREauthorizedmapped snapshot, explicitlyscoped.
+
+New meaningfulguards mappingretainsoriginal/rejectsaliasunsafe labels, secondbind
+blockedifpropagationnotprivate andkernelROflagrequired evenmountcommand0.
+Python39tests/pycompile/diffcheck PASS; guard-only0 at
+artifacts/cluster-host-backup-guard-only, source/candidatecases0. No infoblocker:
+source-onlystartedhandle92248 afterguards andcompletedEXIT0. Sourcebaseline
+SENTparent/accepted BEFOREanycandidate at artifacts/cluster-host-backup-source:
+8/8sourcevalid+8/8reference-self exact (noTLS/TLSreference xraw/ASCII xTERMdumb/
+xterm),16sourceCLIstatus0/no timeouts/fixtureerrors,candidate0. ActualfilesNSS
+acceptsrawhFF, sourcekeepsARGVhost AFTERcanonical127advertisedself metadata in
+display/JSONhost/exactRDBfilename. Fullstdout/stderr/status/INFO,NODES,SYNC+31B
+syntheticfileeffects strictsourceassertionspass; no realRDBengine/advertisedfriend/
+MIGRATE/MEET inference. RawJSONnotUTF8parsed ornormalized. Bothbindings/global
+unchanged proof retainedmanifests/hostssnapshots/mountinfo/NSCDlogs/sourcefiles.
+
+Parent nextauthorized separateold693/currente305debug BEFOREroot and reviewed
+host780pre-comma ownerAFTERroot, unchangedcases/expectations. Thiscommitcontains
+ONLYsource/harnessreadiness, notcandidateacceptance; no source/prodcode edits.
+Commafollowup a3ebfab and grammarselector queue remain separate fromthisbaseline.
