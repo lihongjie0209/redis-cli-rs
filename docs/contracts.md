@@ -34,3 +34,13 @@ Test agent owns tests/, tools/, docs/coverage.md, tasks/testing-report.md. Pytho
 - input::c_string returns a C-string byte view; input::repeat_prefix returns Option<Result<i64, RepeatError>> matching strtol REPL recognition. Apply only with more than one token.
 - output::try_format_reply and format_push_reply return Result<Vec<u8>, &'static str>. Use the fallible entry points; unknown BigNumber rendering is exact upstream exit1 behavior. Spontaneous pushes never inherit command-specific verbatim output overrides.
 - Parent transport tracks successful selected_db separately from desired Config.db so manual AUTH can retry a rejected SELECT.
+
+## Current integrated API notes
+
+The declarations above describe the initial handoff, not the complete current Config.
+
+- `Config.port` is now `i32`. Explicit `-p` and `-u` validate the upstream range; CONNECT and redirect parsing retain signed C integer semantics through `args::atoi`.
+- Session exposes `disconnect` and an optional PUSH callback. `command` consumes PUSH frames before returning an in-band reply; raw `read` does not. Initial handshake callbacks default to discard. Fatal transport/parser errors remain sticky until reconnect.
+- Native Linux stdio shares libc FILE buffering across normal command and diagnostic output. Raw terminal and RDB payload writes retain their distinct upstream paths. Explicit flush points are behavioral contracts, covered by visibility tests.
+- `replication::send_sync` supplies the common replication header parser. Standalone RDB downloads perform REPLCONF before the shared body; cluster `modes::backup_rdb` directly starts synchronization without those CLI-only preliminaries.
+- Defined upstream assertions use static assertion metadata and libc `__assert_fail`; undefined pointer and allocator faults remain documented gaps.
