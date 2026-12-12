@@ -20,10 +20,17 @@ Parent adds module declarations after integration. Formatting function includes 
 Input agent owns src/args.rs, src/input.rs only. Export:
 ```rust
 pub struct Config { pub host: String, pub port: u16, pub socket: Option<String>, pub user: Option<Vec<u8>>, pub auth: Option<Vec<u8>>, pub db: i64, pub resp3: bool, pub output: Option<String>, pub delimiter: Vec<u8>, pub bulk_delimiter: Vec<u8>, pub stdin_last: bool, pub stdin_tag: Option<Vec<u8>>, pub quoted_input: bool, pub repeat: i64, pub interval: f64, pub cluster: bool, pub exit_on_error: bool, pub no_auth_warning: bool, pub command: Vec<Vec<u8>> }
-pub enum Action { Run(Config), Help, Version }
+pub enum Action { Run(Box<Config>), Help, Version }
 pub fn parse(args: Vec<std::ffi::OsString>) -> Result<Action, Vec<u8>>; // argv excluding executable
 pub fn split_args(line: &[u8]) -> Result<Vec<Vec<u8>>, Vec<u8>>; // input.rs
 ```
 Config::parse reads REDISCLI_AUTH, handles -u URI, and reports exact upstream diagnostics. Help/version rendering is parent responsibility. Do not introduce synthetic unsupported messages as accepted compatibility; record missing options. Consider exposing additional fields if parent approves.
 
 Test agent owns tests/, tools/, docs/coverage.md, tasks/testing-report.md. Python stdlib subprocess/socket/pty harness permitted. Build upstream in .reference/ isolated source copy, binaries in artifacts/reference/. Pin full SHA and build flags. Candidate path supplied via --candidate. Byte-compare stdout, stderr, exit status with explicit deadlines. Controlled fake RESP fixtures cover all reply types independent of server nondeterminism. Real isolated server covers commands and state. Retain per-case artifacts. Enumerate all upstream options/modes, including unimplemented, in coverage ledger; no misleading coverage percentage.
+
+## Integrated API updates
+
+- Config additionally exports authoritative host_bytes/socket_bytes, resp2/resp3_explicit and warnings: Vec<u8>. Emit warnings once. `delimiter` is -d (aggregate element delimiter), `bulk_delimiter` is -D (command delimiter); output functions receive command delimiter first.
+- input::c_string returns a C-string byte view; input::repeat_prefix returns Option<Result<i64, RepeatError>> matching strtol REPL recognition. Apply only with more than one token.
+- output::try_format_reply and format_push_reply return Result<Vec<u8>, &'static str>. Use the fallible entry points; unknown BigNumber rendering is exact upstream exit1 behavior. Spontaneous pushes never inherit command-specific verbatim output overrides.
+- Parent transport tracks successful selected_db separately from desired Config.db so manual AUTH can retry a rejected SELECT.
