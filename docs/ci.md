@@ -18,6 +18,13 @@ behavior. Cross-platform rendering, signals, assertions, paths and network
 errors remain subject to the compatibility ledger. Windows GNU has separate
 local execution evidence; it does not establish MSVC behavior.
 
+Checkout must preserve byte oracles. `.gitattributes` keeps source/lock text
+on LF and disables conversion for embedded data and original notices. A real
+Git fixture with `core.autocrlf=true` reproduced changes to help output,
+Cargo.lock and license bytes before this policy; its two checkout regressions
+now preserve all payloads, including a binary/NUL control. This prevents a
+Windows checkout setting from silently invalidating source hashes or CLI output.
+
 Every native job also runs the five-case executable smoke under native Python:
 exact pinned version/help, PING, quoted binary ECHO and binary stdin ECHO.
 These verify complete plaintext loopback requests and raw output/status; the

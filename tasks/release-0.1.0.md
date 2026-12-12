@@ -97,3 +97,15 @@ project Git/lock/compiler/target/feature/binary/smoke hashes, actual imported
 libraries, and OpenSSL header/archive versions/hashes. Python's SSL version
 does not identify the candidate's linked OpenSSL. Until that collector and
 archive validation are integrated, native binary packaging remains incomplete.
+
+## Checkout byte policy
+
+Parent found and reproduced a cross-platform checkout hazard before hosted CI:
+with core.autocrlf=true and no attributes, both embedded help files, Cargo.lock,
+root LICENSE and the linenoise notice changed bytes. Actual Git recheckout
+regression produced five assertion failures (artifacts/checkout-bytes-red.log),
+while input-mode and binary controls passed. `.gitattributes` now enforces LF
+for source/lock text and no conversion for data/original notices. Both real-Git
+checkout regressions pass; original payloads and tracked object hashes remain
+unchanged. This is a reproduced configuration hazard, not a claim that a hosted
+Windows run has already failed or passed.

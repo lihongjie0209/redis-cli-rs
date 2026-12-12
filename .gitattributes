@@ -1,0 +1,7 @@
+* text=auto eol=lf
+
+# Embedded byte oracles and original notices must retain their Git blob bytes.
+/data/** -text
+/licenses/** -text
+/LICENSE -text
+/NOTICE -text
