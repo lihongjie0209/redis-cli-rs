@@ -125,6 +125,16 @@ impl Transport {
             Self::Tls(stream) => stream.get_ref().raw_fd(),
         }
     }
+    #[cfg(windows)]
+    fn raw_socket(&self) -> std::os::windows::io::RawSocket {
+        use std::os::windows::io::AsRawSocket;
+        match self {
+            Self::Closed => usize::MAX as std::os::windows::io::RawSocket,
+            Self::Tcp(stream) => stream.as_raw_socket(),
+            #[cfg(feature = "tls")]
+            Self::Tls(stream) => stream.get_ref().raw_socket(),
+        }
+    }
     fn set_nonblocking(&self, enabled: bool) -> io::Result<()> {
         match self {
             Self::Closed => Err(io::ErrorKind::NotConnected.into()),
@@ -215,6 +225,11 @@ impl Session {
     #[cfg(unix)]
     pub fn raw_fd(&self) -> std::os::fd::RawFd {
         self.stream.raw_fd()
+    }
+    /// Borrow the underlying socket for Windows readiness polling.
+    #[cfg(windows)]
+    pub fn raw_socket(&self) -> std::os::windows::io::RawSocket {
+        self.stream.raw_socket()
     }
     pub fn buffered_reply(&mut self) -> io::Result<Option<Reply>> {
         let mut cursor = io::Cursor::new(self.pending.as_slice());
@@ -766,7 +781,7 @@ mod tests {
     use std::net::TcpListener;
     use std::thread;
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn pipe_drains_buffered_replies_after_transport_eof() {
         let (mut session, worker) = push_peer(Vec::new());
@@ -794,7 +809,40 @@ mod tests {
         assert_eq!(session.buffered_command_reply().unwrap(), None);
     }
 
-    #[cfg(unix)]
+    #[cfg(windows)]
+    #[test]
+    fn pipe_drains_complete_frames_and_retains_partial_trailer_after_eof() {
+        let (mut session, worker) = push_peer(Vec::new());
+        session.send(&[b"PING".to_vec()]).unwrap();
+        worker.join().unwrap();
+        session
+            .pending
+            .extend_from_slice(b"-ERR before EOF\r\n+OK\r\n$5\r\nhe");
+        assert_eq!(
+            session.read_buffer_once().unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            session.buffered_command_reply().unwrap(),
+            Some(Reply::Error(b"ERR before EOF".to_vec()))
+        );
+        assert_eq!(
+            session.buffered_command_reply().unwrap(),
+            Some(Reply::Simple(b"OK".to_vec()))
+        );
+        assert_eq!(session.buffered_command_reply().unwrap(), None);
+        assert_eq!(session.pending, b"$5\r\nhe");
+        assert_eq!(
+            session.last_error().unwrap().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            session.read().unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+    }
+
+    #[cfg(any(unix, windows))]
     #[test]
     fn pipe_nonblocking_empty_read_does_not_poison_context() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1383,5 +1431,34 @@ mod tests {
             )),
             "Server closed the connection"
         );
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_pipe_port_regressions {
+    use super::*;
+    use std::os::windows::io::AsRawSocket;
+
+    #[test]
+    fn pipe_socket_accessor_borrows_the_live_tcp_socket() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut session = Session::connect(&Config {
+            port: i32::from(listener.local_addr().unwrap().port()),
+            connect_timeout: 0.5,
+            ..Config::default()
+        })
+        .unwrap();
+        let (mut peer, _) = listener.accept().unwrap();
+        peer.set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
+        let expected = match &session.stream {
+            Transport::Tcp(stream) => stream.as_raw_socket(),
+            _ => unreachable!(),
+        };
+        assert_eq!(session.raw_socket(), expected);
+        session.send(&[b"PING".to_vec()]).unwrap();
+        let mut bytes = [0; 14];
+        peer.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, b"*1\r\n$4\r\nPING\r\n");
     }
 }

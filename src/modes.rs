@@ -7,7 +7,7 @@ use crate::session::{Session, error_text};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::time::Duration;
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 use std::time::Instant;
 
 pub fn path(bytes: &[u8]) -> PathBuf {
@@ -126,7 +126,7 @@ fn scan_page(reply: Reply) -> Result<(u64, Vec<Vec<u8>>), Vec<u8>> {
     Ok((next, keys))
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 trait PipeIo {
     fn wait(&mut self, writable: bool) -> i32;
     fn read_buffer(&mut self) -> io::Result<()>;
@@ -154,10 +154,56 @@ fn pipe_ready(result: i32, events: i16) -> i32 {
     mask
 }
 
-#[cfg(unix)]
+// winsock2.h WSAPOLLFD/WSAPoll; this is a standard ws2_32 API, not
+// a cloned blocking transport or a private socket-layout dependency.
+#[cfg(windows)]
+mod windows_pipe {
+    use std::os::windows::io::RawSocket;
+    const POLLIN: i16 = 0x0300;
+    const POLLOUT: i16 = 0x0010;
+    const POLLERR: i16 = 0x0001;
+    const POLLHUP: i16 = 0x0002;
+    #[repr(C)]
+    pub(super) struct PollFd {
+        socket: usize,
+        pub(super) events: i16,
+        pub(super) revents: i16,
+    }
+    #[link(name = "ws2_32")]
+    unsafe extern "system" {
+        fn WSAPoll(events: *mut PollFd, count: u32, timeout: i32) -> i32;
+    }
+    pub(super) fn ready(result: i32, events: i16) -> i32 {
+        if result != 1 {
+            return result;
+        }
+        let mut mask = 0;
+        if events & POLLIN != 0 {
+            mask |= 1;
+        }
+        if events & (POLLOUT | POLLERR | POLLHUP) != 0 {
+            mask |= 2;
+        }
+        mask
+    }
+    pub(super) fn wait(socket: RawSocket, writable: bool) -> i32 {
+        let mut event = PollFd {
+            socket: socket as usize,
+            events: POLLIN | if writable { POLLOUT } else { 0 },
+            revents: 0,
+        };
+        // SAFETY: the initialized record has the SDK layout; Session owns and
+        // keeps the socket live for this borrowed, single-record poll.
+        let result = unsafe { WSAPoll(&mut event, 1, 1000) };
+        ready(result, event.revents)
+    }
+}
+
+#[cfg(any(unix, windows))]
 struct LivePipe<'a>(&'a mut Session);
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 impl PipeIo for LivePipe<'_> {
+    #[cfg(unix)]
     fn wait(&mut self, writable: bool) -> i32 {
         let mut event = libc::pollfd {
             fd: self.0.raw_fd(),
@@ -167,6 +213,10 @@ impl PipeIo for LivePipe<'_> {
         // SAFETY: event is initialized and the session owns this descriptor.
         let result = unsafe { libc::poll(&mut event, 1, 1000) };
         pipe_ready(result, event.revents)
+    }
+    #[cfg(windows)]
+    fn wait(&mut self, writable: bool) -> i32 {
+        windows_pipe::wait(self.0.raw_socket(), writable)
     }
     fn read_buffer(&mut self) -> io::Result<()> {
         self.0.read_buffer_once()
@@ -197,7 +247,7 @@ impl PipeIo for LivePipe<'_> {
     }
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
     // Source records the timeout epoch, seeds rand, then makes the socket nonblocking.
     // SAFETY: NULL requests no output storage; srand has no pointer arguments.
@@ -220,7 +270,7 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
     )
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn pipe_loop(
     io: &mut impl PipeIo,
     timeout: i64,
@@ -326,7 +376,7 @@ fn pipe_loop(
     Ok(u8::from(errors != 0))
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
     let mut writer = session.writer_clone()?;
     let (done_tx, done_rx) = std::sync::mpsc::channel();
@@ -846,7 +896,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod pipe_source_tests {
     use super::*;
     use std::collections::VecDeque;
@@ -904,6 +954,7 @@ mod pipe_source_tests {
             seconds: 0,
         }
     }
+    #[cfg(unix)]
     #[test]
     fn source_poll_error_and_hangup_are_writable_only() {
         assert_eq!(pipe_ready(1, libc::POLLERR | libc::POLLHUP), 2);
@@ -975,5 +1026,40 @@ mod pipe_source_tests {
         assert_eq!(pipe_loop(&mut io, 2, 0, &mut out, &mut err).unwrap(), 1);
         assert!(err.ends_with(b"No replies for 2 seconds: exiting.\n"));
         assert!(out.ends_with(b"errors: 1, replies: 0\n"));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_pipe_port_regressions {
+    use super::windows_pipe::{PollFd, ready};
+
+    #[test]
+    fn winsock_ready_masks_match_source_read_first_contract() {
+        assert_eq!(ready(1, 0x0300), 1);
+        assert_eq!(ready(1, 0x0010), 2);
+        assert_eq!(ready(1, 0x0001 | 0x0002), 2);
+        assert_eq!(ready(1, 0x0100 | 0x0002), 3);
+        assert_eq!(ready(1, 0x0004), 0);
+        assert_eq!(ready(0, 0x0313), 0);
+        assert_eq!(ready(-1, 0), -1);
+    }
+    #[test]
+    fn wsapoll_record_uses_socket_word_and_two_signed_shorts() {
+        assert_eq!(
+            std::mem::size_of::<PollFd>(),
+            2 * std::mem::size_of::<usize>()
+        );
+        assert_eq!(
+            std::mem::align_of::<PollFd>(),
+            std::mem::align_of::<usize>()
+        );
+        assert_eq!(
+            std::mem::offset_of!(PollFd, events),
+            std::mem::size_of::<usize>()
+        );
+        assert_eq!(
+            std::mem::offset_of!(PollFd, revents),
+            std::mem::size_of::<usize>() + 2
+        );
     }
 }
