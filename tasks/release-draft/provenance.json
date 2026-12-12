@@ -1,0 +1,51 @@
+{
+  "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+  "status": "review draft; no project-wide license selected",
+  "files": [
+    {
+      "file": "Redis-LICENSE.txt",
+      "source": "LICENSE.txt",
+      "sha256": "4a0e416b9537688f30dfe69ddaceb2ca64d96b7df02a0a6760d376890ddc4e40"
+    },
+    {
+      "file": "Redis-CONTRIBUTIONS.txt",
+      "source": "REDISCONTRIBUTIONS.txt",
+      "sha256": "aa6a56234e5ca27f09010693d1c31ca83988d7a0dc80fb253603e052d1d7f0d1"
+    },
+    {
+      "file": "hiredis-COPYING.txt",
+      "source": "deps/hiredis/COPYING",
+      "sha256": "dca05ce8fc87a8261783b4aed0deef8becc9350b6aa770bc714d0c1833b896eb"
+    },
+    {
+      "file": "HDR-LICENSE.txt",
+      "source": "deps/hdr_histogram/LICENSE.txt",
+      "sha256": "93a583ec58cd981232ec6fab797ff6f17f350c97b83ae0700b2d9350c91028af"
+    },
+    {
+      "file": "HDR-CC0.txt",
+      "source": "deps/hdr_histogram/COPYING.txt",
+      "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+    },
+    {
+      "file": "linenoise-NOTICE.txt",
+      "source": "deps/linenoise/linenoise.c initial notice comment",
+      "sha256": "6ce6dbedc022bda4c3b1064fbe5d1344df8aa20e8a69d47aea9c53298da70989"
+    },
+    {
+      "file": "CRC16-NOTICE.txt",
+      "source": "src/crc16.c initial notice comment",
+      "sha256": "690c1813d996a7ec079bde8f3f6da6d4b256beb783c9411f315cb09d53a442fc"
+    },
+    {
+      "file": "SipHash-NOTICE.txt",
+      "source": "src/siphash.c initial notice comment",
+      "sha256": "b08cc3b92d5cddbbd29698ac461ed16da87265593f9fd83094c32664bf05e712"
+    },
+    {
+      "file": "dictionary-NOTICE.txt",
+      "source": "src/dict.c initial notice comment",
+      "sha256": "dce94aea50b3bd6a6cc25a03a874509631c62e9b5ca72a7527c3ea4fd99aa43b"
+    }
+  ]
+}
