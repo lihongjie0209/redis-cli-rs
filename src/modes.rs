@@ -357,11 +357,27 @@ fn sleep_interval(seconds: f64) {
     }
 }
 
-pub fn replconf(session: &mut Session, key: &[u8], value: &[u8]) -> io::Result<bool> {
-    io::stderr().write_all(&[b"sending REPLCONF ".as_slice(), key, b" ", value, b"\n"].concat())?;
-    match session.command(&[b"REPLCONF".to_vec(), key.to_vec(), value.to_vec()])? {
+#[derive(Debug, PartialEq, Eq)]
+enum Replconf {
+    Accepted,
+    Unsupported,
+    Failed,
+}
+fn replconf_reply(
+    reply: io::Result<Reply>,
+    key: &[u8],
+    err: &mut impl Write,
+) -> io::Result<Replconf> {
+    let reply = match reply {
+        Ok(reply) => reply,
+        Err(_) => {
+            err.write_all(b"\nI/O error\n")?;
+            return Ok(Replconf::Failed);
+        }
+    };
+    match reply {
         Reply::Error(error) => {
-            io::stderr().write_all(
+            err.write_all(
                 &[
                     b"REPLCONF ".as_slice(),
                     key,
@@ -371,10 +387,18 @@ pub fn replconf(session: &mut Session, key: &[u8], value: &[u8]) -> io::Result<b
                 ]
                 .concat(),
             )?;
-            Ok(false)
+            Ok(Replconf::Unsupported)
         }
-        _ => Ok(true),
+        _ => Ok(Replconf::Accepted),
     }
+}
+fn replconf(session: &mut Session, key: &[u8], value: &[u8]) -> io::Result<Replconf> {
+    io::stderr().write_all(&[b"sending REPLCONF ".as_slice(), key, b" ", value, b"\n"].concat())?;
+    replconf_reply(
+        session.command(&[b"REPLCONF".to_vec(), key.to_vec(), value.to_vec()]),
+        key,
+        &mut io::stderr(),
+    )
 }
 
 fn rdb_started(filename: &[u8], length: Option<u64>) -> Vec<u8> {
@@ -408,11 +432,21 @@ fn rdb_file_error(prefix: &[u8], filename: &[u8], error: &io::Error) -> Vec<u8> 
 }
 
 pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
-    replconf(session, b"capa", b"eof")?;
-    replconf(session, b"rdb-only", b"1")?;
-    if config.functions_rdb && !replconf(session, b"rdb-filter-only", b"functions")? {
-        eprintln!("Failed requesting functions only RDB from server, aborting");
+    if replconf(session, b"capa", b"eof")? == Replconf::Failed {
         return Ok(1);
+    }
+    if replconf(session, b"rdb-only", b"1")? == Replconf::Failed {
+        return Ok(1);
+    }
+    if config.functions_rdb {
+        match replconf(session, b"rdb-filter-only", b"functions")? {
+            Replconf::Accepted => {}
+            Replconf::Failed => return Ok(1),
+            Replconf::Unsupported => {
+                eprintln!("Failed requesting functions only RDB from server, aborting");
+                return Ok(1);
+            }
+        }
     }
     let filename = config.rdb.as_deref().unwrap_or(b"-");
     let header = match crate::replication::send_sync(session, true, &mut io::stderr()) {
@@ -529,8 +563,12 @@ fn write_rdb(file: &mut Option<std::fs::File>, bytes: &[u8]) -> io::Result<bool>
 /// Consume the replication snapshot then display the master's command stream.
 pub fn replica(session: &mut Session, setup: bool, send_sync: bool) -> io::Result<u8> {
     if setup {
-        replconf(session, b"capa", b"eof")?;
-        replconf(session, b"rdb-filter-only", b"")?;
+        if replconf(session, b"capa", b"eof")? == Replconf::Failed {
+            return Ok(1);
+        }
+        if replconf(session, b"rdb-filter-only", b"")? == Replconf::Failed {
+            return Ok(1);
+        }
     }
     let header = match crate::replication::send_sync(session, send_sync, &mut io::stderr()) {
         Ok(header) => header,
@@ -586,7 +624,9 @@ pub fn replica(session: &mut Session, setup: bool, send_sync: bool) -> io::Resul
     if marker.is_some() {
         eprintln!("{kind} done after {count} bytes. Logging commands from master.");
         std::thread::sleep(Duration::from_secs(1));
-        replconf(session, b"ACK", b"0")?;
+        if replconf(session, b"ACK", b"0")? == Replconf::Failed {
+            return Ok(1);
+        }
     } else {
         eprintln!("{kind} done. Logging commands from master.");
     }
@@ -634,6 +674,20 @@ mod tests {
             .unwrap(),
             (12, vec![b"a\0b".to_vec()])
         );
+    }
+    #[test]
+    fn replconf_eof_uses_upstream_io_diagnostic_and_fatal_status() {
+        let mut errors = Vec::new();
+        assert_eq!(
+            replconf_reply(
+                Err(io::ErrorKind::UnexpectedEof.into()),
+                b"capa",
+                &mut errors
+            )
+            .unwrap(),
+            Replconf::Failed
+        );
+        assert_eq!(errors, b"\nI/O error\n");
     }
     #[test]
     fn rdb_fixed_length_and_marker_diagnostics_preserve_filename_bytes() {
