@@ -807,3 +807,23 @@ These fixtures use plain loopback TCP despite TLS-enabled builds; encrypted
 transport is not claimed here. Initial PUSH handling is a known pending fix,
 so no full original suite rerun was started. Parent separately owns integrated
 HELLO18 expected-assertion/healthy checks. No production edits or assertion changes.
+
+
+### Initial HELLO PUSH retained before callback integration
+
+Added fixture-initial-hello-push to differential.py (baseline grows149→150 when
+run fully; previous149 evidence remains scoped to its original fixture set).
+Complete RESP Push foo:1 precedes valid HELLO map with bulk proto key, thenPING
+getsPONG. Explicit-3/show-pushesyes/FAKETTY requires stdoutPONGLF, empty stderr,
+exit0 and HELLO→PING wire. Reference-self1/1 passes
+/tmp/rcli-initial-push-self-final. Frozen pre-integration candidate fails at
+artifacts/initial-push-before-fix-retained: status0/empty stderr but prints HELLO
+map as the PING reply (1# "proto" => (integer)3), leaves truePONG unread and resets
+peer. No crash was observed. Parent callback integration readiness pending.
+
+Unit-first fixture HELLO-prefix support verifies bulk-key map remains intact.
+Peer reset exposed harness artifact-loss defect: raising fixtureerrors before
+writing child stdout/stderr/status. Added RED/GREEN persistence regression;
+now fixtureerrors are retained in role.json and force unhealthy/FAIL while child
+diagnostics survive. They are not suppressed or normalized. Python24 pass;
+diff-check pass. No broad original rerun and no source edits.

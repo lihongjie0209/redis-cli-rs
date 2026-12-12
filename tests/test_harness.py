@@ -252,3 +252,30 @@ class HandshakeTests(unittest.TestCase):
         module_spec.loader.exec_module(module)
         self.assertEqual(module.tool_requests('scan', b''), [[b'SCAN', b'0', b'COUNT', b'10']])
         self.assertEqual(module.tool_requests('stat', b''), [[b'CONFIG', b'GET', b'databases'], [b'INFO']])
+
+
+class InitialPushTests(unittest.TestCase):
+    def test_fixture_push_precedes_bulk_key_hello_map(self):
+        push = b'>2\r\n$3\r\nfoo\r\n:1\r\n'
+        fixture = diff.Fixture(b'+PONG\r\n', hello_prefix=push)
+        try:
+            with socket.create_connection(('127.0.0.1', fixture.port), timeout=1) as conn:
+                diff.command(conn, [b'HELLO', b'3'])
+                stream = conn.makefile('rb')
+                expected = push + b'%1\r\n$5\r\nproto\r\n:3\r\n'
+                self.assertEqual(stream.read(len(expected)), expected)
+        finally:
+            fixture.close()
+        self.assertEqual(fixture.errors, [])
+
+class FailureArtifactTests(unittest.TestCase):
+    def test_fixture_reset_preserves_child_diagnostics(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            diff.persist_observation(root, 'candidate', (b'', b'assertion\n', -6, False), [], ['connection reset'])
+            self.assertEqual((root / 'candidate.stderr').read_bytes(), b'assertion\n')
+            record = json.loads((root / 'candidate.json').read_text())
+            self.assertEqual(record['status'], -6)
+            self.assertEqual(record['fixture_errors'], ['connection reset'])

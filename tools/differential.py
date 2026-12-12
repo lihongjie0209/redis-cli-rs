@@ -39,7 +39,8 @@ def request(stream):
 
 
 class Fixture:
-    def __init__(self, reply, auth_eof=False, close_after_reply=False, idle_timeout=1):
+    def __init__(self, reply, auth_eof=False, close_after_reply=False, idle_timeout=1, hello_prefix=b''):
+        self.hello_prefix = hello_prefix
         self.idle_timeout = idle_timeout
         self.auth_eof = auth_eof
         self.close_after_reply = close_after_reply
@@ -78,7 +79,7 @@ class Fixture:
                             stream.read()
                             break
                         if verb == b'HELLO':
-                            conn.sendall(b'%1\r\n$5\r\nproto\r\n:3\r\n')
+                            conn.sendall(self.hello_prefix + b'%1\r\n$5\r\nproto\r\n:3\r\n')
                         elif verb in (b'AUTH', b'SELECT', b'CLIENT'):
                             conn.sendall(b'+OK\r\n')
                         else:
@@ -207,6 +208,12 @@ def known_bignum_failure(outputs):
 
 
 
+def persist_observation(directory, label, output, transcript, fixture_errors):
+    for channel, value in zip(('stdout', 'stderr'), output[:2]):
+        (directory / (label + '.' + channel)).write_bytes(value)
+    (directory / (label + '.json')).write_text(json.dumps({'status': output[2], 'timeout': output[3], 'commands_or_state': transcript, 'fixture_errors': fixture_errors}, indent=2))
+
+
 def freeze_inputs(opts, root):
     """Repoint every executable to one opened-inode snapshot for this run."""
     root = pathlib.Path(root).resolve()
@@ -247,23 +254,24 @@ def main():
     freeze_inputs(opts, root)
     results = []
 
-    def compare(name, args, data=b'', reply=None, real=False, password=None, expected=None, contains=None, expected_status=0, extra_env=None, exact=None):
+    def compare(name, args, data=b'', reply=None, real=False, password=None, expected=None, contains=None, expected_status=0, extra_env=None, exact=None, hello_prefix=b''):
         if opts.filter not in name:
             return
         directory = root / name
         directory.mkdir(exist_ok=True)
         outputs = []
+        fixture_failures = []
         for label, binary in [('reference', opts.reference), ('candidate', opts.candidate)]:
             transcript = []
+            fixture_errors = []
             if reply is not None:
-                fixture = Fixture(reply)
+                fixture = Fixture(reply, hello_prefix=hello_prefix)
                 try:
                     output = run(binary, ['-h', '127.0.0.1', '-p', str(fixture.port), *args], data, opts.timeout, opts.pty, extra_env)
                 finally:
                     fixture.close()
                 transcript = fixture.commands
-                if fixture.errors:
-                    raise RuntimeError(fixture.errors)
+                fixture_errors = fixture.errors
             elif real:
                 with redis_server(opts.server) as path:
                     if password is not None:
@@ -285,11 +293,10 @@ def main():
                         transcript = read_resp(conn.makefile('rb'))
             else:
                 output = run(binary, args, data, opts.timeout, opts.pty, extra_env)
-            for channel, value in zip(('stdout', 'stderr'), output[:2]):
-                (directory / (label + '.' + channel)).write_bytes(value)
-            (directory / (label + '.json')).write_text(json.dumps({'status': output[2], 'timeout': output[3], 'commands_or_state': transcript}, indent=2))
+            persist_observation(directory, label, output, transcript, fixture_errors)
+            fixture_failures.extend(fixture_errors)
             outputs.append((output, transcript))
-        healthy = reply is None or healthy_fixture(outputs, expected_status)
+        healthy = not fixture_failures and (reply is None or healthy_fixture(outputs, expected_status))
         if reply is not None and expected_status == 1:
             healthy = healthy and known_bignum_failure(outputs)
         passed = healthy and outputs[0] == outputs[1] and not outputs[0][0][3] and not outputs[1][0][3]
@@ -304,6 +311,7 @@ def main():
         for mode, args in MODES.items():
             compare('fixture-' + reply_name + '-' + mode, [*args, 'TEST'], reply=reply, expected_status=1 if reply_name == 'bignum' else 0, contains=b'Unknown reply type: 13' if reply_name == 'bignum' else None)
     compare('fixture-invalidation-faketty', ['GET', 'k'], reply=b'>2\r\n$10\r\ninvalidate\r\n*1\r\n$1\r\nk\r\n$1\r\nv\r\n', extra_env={'FAKETTY': '1'}, exact=(b'-> invalidate: \'k\'\n"v"\n', b'', 0))
+    compare('fixture-initial-hello-push', ['-3', '--show-pushes', 'yes', 'PING'], reply=b'+PONG\r\n', hello_prefix=b'>2\r\n$3\r\nfoo\r\n:1\r\n', extra_env={'FAKETTY': '1'}, exact=(b'PONG\n', b'', 0))
     compare('fixture-info-push-faketty', ['INFO'], reply=b'>2\r\n$3\r\nfoo\r\n:1\r\n$3\r\nabc\r\n', extra_env={'FAKETTY': '1'}, exact=(b'1) "foo"\n2) (integer) 1\nabc', b'', 0))
     for name, args in [('help', ['--help']), ('version', ['--version']), ('unknown', ['--definitely-unknown']), ('missing-port', ['-p']), ('missing-tag', ['-X', 'tag', 'PING']), ('invalid-quoted', ['--quoted-input', 'ECHO', '"bad'])]:
         compare('args-' + name, args)
