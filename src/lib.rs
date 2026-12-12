@@ -1,5 +1,7 @@
 //! Redis CLI compatibility implementation.
 pub mod args;
+pub mod help;
+pub mod hints;
 pub mod input;
 pub mod modes;
 pub mod output;

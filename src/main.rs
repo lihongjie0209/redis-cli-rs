@@ -1,4 +1,5 @@
 use redis_cli_rs::args::{self, Action, Config};
+use redis_cli_rs::help::{Help, HelpError};
 use redis_cli_rs::input::{c_string, repeat_prefix, split_args};
 use redis_cli_rs::modes;
 use redis_cli_rs::output::{OutputMode, format_push_reply, try_format_reply};
@@ -87,6 +88,21 @@ fn run() -> io::Result<u8> {
         };
         return execute(&mut session, &mut config, &command, false);
     }
+    if config.test_hint.is_some() || config.test_hint_file.is_some() {
+        let mut session = connect(&config, true)?;
+        if let Some(session) = &mut session {
+            let _ = initialize(session, &config);
+        }
+        let help = load_help(session.as_mut());
+        if let Some(input) = &config.test_hint {
+            io::stdout().write_all(help.hint(input).as_deref().unwrap_or(b"(null)"))?;
+            println!();
+            return Ok(0);
+        }
+        if let Some(filename) = &config.test_hint_file {
+            return hint_suite(&help, filename, config.verbose);
+        }
+    }
     if config.command.is_empty() {
         return repl(config);
     }
@@ -140,6 +156,14 @@ fn run() -> io::Result<u8> {
     }
     if let Some(help) = local_help(&command) {
         io::stdout().write_all(help)?;
+        return Ok(0);
+    }
+    if command
+        .first()
+        .is_some_and(|name| equal(name, b"HELP") || equal(name, b"?"))
+    {
+        let help = load_help(session.as_mut());
+        io::stdout().write_all(&help.help(&command[1..]))?;
         return Ok(0);
     }
     if session.is_none() {
@@ -219,11 +243,12 @@ fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<()> {
             b"CLIENT".to_vec(),
             b"SETNAME".to_vec(),
             c_string(name).to_vec(),
-        ])? {
-            io::stderr().write_all(b"CLIENT SETNAME failed: ")?;
-            io::stderr().write_all(c_string(&error))?;
-            io::stderr().write_all(b"\n")?;
-        }
+        ])?
+    {
+        io::stderr().write_all(b"CLIENT SETNAME failed: ")?;
+        io::stderr().write_all(c_string(&error))?;
+        io::stderr().write_all(b"\n")?;
+    }
     Ok(())
 }
 
@@ -249,6 +274,124 @@ fn mode(config: &Config) -> OutputMode {
         }
         _ => OutputMode::Raw,
     }
+}
+
+fn load_help(session: Option<&mut Session>) -> Help {
+    let Some(session) = session else {
+        return Help::builtin();
+    };
+    if let Some(help) = &session.help {
+        return help.clone();
+    }
+    let reply = session.command(&[b"COMMAND".to_vec(), b"DOCS".to_vec()]);
+    let help = match reply {
+        Ok(reply) => match Help::from_reply(&reply) {
+            Ok(help) => help,
+            Err(HelpError::Unsupported) => {
+                let version = match session.command(&[b"INFO".to_vec(), b"SERVER".to_vec()]) {
+                    Ok(Reply::Bulk(info)) => info.split(|b| *b == b'\n').find_map(|line| {
+                        line.strip_prefix(b"redis_version:")
+                            .map(|v| v.strip_suffix(b"\r").unwrap_or(v).to_vec())
+                    }),
+                    _ => None,
+                };
+                let mut help = Help::builtin_for_version(version.as_deref());
+                if let Ok(reply) = session.command(&[b"COMMAND".to_vec()]) {
+                    help.integrate_legacy(&reply);
+                }
+                help
+            }
+            Err(_) => Help::default(),
+        },
+        Err(_) => Help::builtin(),
+    };
+    session.help = Some(help.clone());
+    help
+}
+
+fn hint_suite(help: &Help, filename: &[u8], verbose: bool) -> io::Result<u8> {
+    let data = match std::fs::read(modes::path(filename)) {
+        Ok(data) => data,
+        Err(error) => {
+            write!(io::stderr(), "Can't open file '")?;
+            io::stderr().write_all(c_string(filename))?;
+            writeln!(io::stderr(), "': {}", error_text(&error))?;
+            return Ok(255);
+        }
+    };
+    let mut passed = 0u32;
+    let mut failed = 0u32;
+    // fgets uses a 256-byte array, preserving oversized-line fragmentation.
+    for raw in data.split_inclusive(|byte| *byte == b'\n') {
+        for chunk in raw.chunks(255) {
+            if chunk.first() == Some(&b'#') {
+                continue;
+            }
+            let line = chunk.strip_suffix(b"\n").unwrap_or(chunk);
+            let Ok(words) = split_args(line) else {
+                continue;
+            };
+            if words.is_empty() {
+                continue;
+            }
+            if words.len() == 1 {
+                io::stderr().write_all(
+                    &[
+                        b"Missing expected hint for input '".as_slice(),
+                        c_string(&words[0]),
+                        b"'\n",
+                    ]
+                    .concat(),
+                )?;
+                return Ok(255);
+            }
+            let hint = help.hint(&words[0]);
+            if verbose {
+                io::stdout().write_all(
+                    &[
+                        b"Input: '".as_slice(),
+                        c_string(&words[0]),
+                        b"', Expected: '",
+                        c_string(&words[1]),
+                        b"', Hint: '",
+                        hint.as_deref().unwrap_or(b"(null)"),
+                        b"'\n",
+                    ]
+                    .concat(),
+                )?;
+            }
+            let hint = hint.map(|mut hint| {
+                while hint.last() == Some(&b' ') {
+                    hint.pop();
+                }
+                hint
+            });
+            if hint.as_deref() == Some(c_string(&words[1])) {
+                passed += 1;
+            } else {
+                failed += 1;
+                io::stderr().write_all(
+                    &[
+                        b"Test case '".as_slice(),
+                        c_string(&words[0]),
+                        b"' FAILED: expected '",
+                        c_string(&words[1]),
+                        b"', got '",
+                        hint.as_deref().unwrap_or(b"(null)"),
+                        b"'\n",
+                    ]
+                    .concat(),
+                )?;
+            }
+        }
+    }
+    println!(
+        "{}: {}/{} passed",
+        if failed == 0 { "SUCCESS" } else { "FAILURE" },
+        passed,
+        passed + failed
+    );
+    Ok(failed as u8)
 }
 
 fn local_help(command: &[Vec<u8>]) -> Option<&'static [u8]> {
@@ -321,6 +464,10 @@ fn execute(
     let Some(name) = command.first() else {
         return Ok(0);
     };
+    if equal(name, b"HELP") || equal(name, b"?") {
+        io::stdout().write_all(&load_help(Some(session)).help(&command[1..]))?;
+        return Ok(0);
+    }
     let mut count = 0i64;
     while config.repeat < 0 || count < config.repeat {
         session.send(command)?;
@@ -508,6 +655,10 @@ fn repl(mut config: Config) -> io::Result<u8> {
         }
         if let Some(help) = local_help(&command) {
             io::stdout().write_all(help)?;
+            continue;
+        }
+        if equal(&command[0], b"HELP") || equal(&command[0], b"?") {
+            io::stdout().write_all(&load_help(session.as_mut()).help(&command[1..]))?;
             continue;
         }
         if session.is_none() {

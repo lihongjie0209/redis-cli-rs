@@ -41,6 +41,7 @@ pub struct Session {
     stream: Transport,
     pending: Vec<u8>,
     pub selected_db: i64,
+    pub help: Option<crate::help::Help>,
 }
 
 impl Session {
@@ -58,6 +59,7 @@ impl Session {
             stream,
             pending: Vec::new(),
             selected_db: 0,
+            help: None,
         })
     }
 
