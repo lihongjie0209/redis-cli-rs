@@ -138,3 +138,26 @@ Implemented pipelines and reports: DBSIZE, READONLY with exact ignored-error cas
 84 deterministic fake-server comparisons against pinned reference redis-cli ALL match exact stdout/stderr/status AND received command sequence: 7 fixtures (empty,zero-string,nativebitmap0/2/5,all native types including NUL/nonUTF8 key and NO-TOUCH denial,40-sample HDR distribution,module-defined types,deleted keys) x6 mode/options selections xTTY/redirected. Initial module-type ordering mismatch first received minimal failing unit, then fixed by simulating Redis7-slot bucket dictionary insertion/expansion/incremental rehash with zero-seed SipHash1-2; all84 pass after correction. Hash algorithm provenance noted in source; no reference subprocess in implementation.
 
 Tester supplied unchanged reference selection18/18ok exit0, immutable evidence /root/code/redis-cli-rs/artifacts/upstream-key-analysis-reference/run-2g9j481c/{stdout.log,result.json}, selectors /^key.*analysis /^keystats /^bigkeys. Candidate integration run pending parent. Continuing direct signal/interruption/live report and binary diagnostic verification; this commit is reviewable implementation, not a full CLI parity claim. Remaining malformed server response behavior avoids upstream assertion crashes; diagnostic byte/error paths and large module-type sets still under active verification. Existing parser safety caps remain open defects untouched by this ownership.
+
+## Key-analysis integrated acceptance and follow-up
+
+Initial all-four-mode implementation commit:17d70a1620924ba9e4e537fd99ab5c64f710f4b0. Tester confirms integrated immutable candidate selection18/18 original cases PASS; evidence under /root/code/redis-cli-rs/artifacts/upstream-key-analysis-ready/run-*/result.json. The unchanged selection includes all original LRU/LFU/NO-TOUCH fallback, native bitmap/zero-cardinality, empty/no-match/interruption/resume cases. Parent running broader integration separately.
+
+Follow-up source/fixture fixes, each with a minimal unit observed failing first:
+- Size warnings and TYPE/SCAN/DBSIZE/READONLY/server error diagnostics now preserve raw C-string bytes instead of UTF8 replacement; embedded NUL terminates `%s` views while request arguments remain binary-safe.
+- Live refresh clock now begins at mode entry, including a slow initial DBSIZE/READONLY/NO-TOUCH. A350ms delayed-DBSIZE regression requires first sample live refresh plus final refresh.
+- DBSIZE0 followed by newly inserted SCAN keys now prints exact C `[ -nan%]` progress (and space-padded inf if sampled>0 at next page), not Rust00NaN.
+- SCAN cursor accepts C strtoull numeric prefixes, full C whitespace and one leading sign, including `1-2`->1; option numbers still require full conversion as upstream.
+- Size warnings write before later failing queries. Keystats MEMORY USAGE nil followed by TYPE error retains both exact stderr messages; warning no longer lost in a deferred buffer.
+
+17 standalone analysis unit tests now pass; standalone clippy-driver -D warnings passes; cargo fmt --check passes; cargo test/clippy --locked passed at this follow-up (registered baseline87lib+7bin tests, analysis still separately tested in this worktree).
+
+Additional exact differential evidence:
+-36 live/signal comparisons: all modes TTY/nonTTY, regular/resumed/no-match keystats, completed/interrupted scans; fake server delays first SCAN or DBSIZE360ms and signals the owned CLI PID before its second page, with4s deadlines. Exact stdout/stderr/status AND command sequences matched, including shorter no-match report erasure and resume cursor.
+-36 type-dictionary comparisons:1/7/8/16/40/100 distinct module types across bigkeys/memkeys/keystats xTTY/nonTTY, all exact outputs/wire matched; expansion/incremental ordering behavior exercised beyond native7types.
+-72 error/warning/EOF comparisons: binary error payloads, binary/NUL key diagnostics, DBSIZE/READONLY/SCAN/TYPE error/types/count, size nil, OBJECT FREQ nil/error, connection closure at each stage. All exact stdout/stderr/status/wire matched after byte-preservation fix.
+-3 concurrent-insert-after-DBSIZE0 cases (bigkeys/memkeys/hotkeys) now byte-identical.
+-1 combined warning-before-later-TYPE-failure fixture matches exact stderr ordering.
+-30 flag precedence/numeric diagnostic comparisons matched, including multiple modes, samples reset, negative zero, unsigned leading-whitespace sign, overflow, empty and malformed numbers. Parse-error cases intentionally have no accepted connection; temporary helper listener threads timed out noisily after the child exits, so no claim is made about thread output as CLI output. Captured child status/stdout/stderr/wire is the equality evidence.
+
+No modes/options intentionally omitted. Residual hostile-response gaps: malformed SCAN child types return a Rust diagnostic where upstream asserts; unknown nonUTF8 TYPE names are safely stored but report labels currently use UTF8-lossy formatting (real module type names are constrained ASCII). bytesToHuman behavior outside its defined positive<1PiB range and C allocation/overflow undefined behavior are not claimed reproduced. These remain explicit gaps, not accepted parity alternatives. Existing parser caps remain open unchanged.

@@ -155,6 +155,15 @@ fn repr(key: &[u8]) -> String {
 fn name(bytes: &[u8]) -> String {
     String::from_utf8_lossy(cstr(bytes)).into_owned()
 }
+fn percent(value: f64) -> String {
+    if value.is_nan() {
+        " -nan".to_owned()
+    } else if value == f64::INFINITY {
+        "  inf".to_owned()
+    } else {
+        format!("{value:05.2}")
+    }
+}
 fn human(n: u64) -> String {
     match n {
         0..1024 => format!("{n}B"),
@@ -172,6 +181,9 @@ impl From<io::Error> for Failure {
     fn from(_: io::Error) -> Self {
         Self(b"\nI/O error\n".to_vec())
     }
+}
+fn parts(parts: &[&[u8]]) -> Vec<u8> {
+    parts.concat()
 }
 fn fail(message: impl Into<Vec<u8>>) -> Failure {
     Failure(message.into())
@@ -198,7 +210,11 @@ fn args(parts: &[&[u8]]) -> Vec<Vec<u8>> {
 fn dbsize<C: Commands>(session: &mut C) -> Result<u64> {
     match session.command(&args(&[b"DBSIZE"]))? {
         Reply::Integer(n) => Ok((n as i32) as u64),
-        Reply::Error(e) => Err(fail(format!("Couldn't determine DBSIZE: {}\n", name(&e)))),
+        Reply::Error(e) => Err(fail(parts(&[
+            b"Couldn't determine DBSIZE: ",
+            cstr(&e),
+            b"\n",
+        ]))),
         _ => Err(fail(b"Non INTEGER response from DBSIZE!\n".to_vec())),
     }
 }
@@ -208,7 +224,7 @@ fn readonly<C: Commands>(session: &mut C) -> Result<()> {
         if e != b"ERR This instance has cluster support disabled"
             && !e.starts_with(b"ERR unknown command")
         {
-            return Err(fail(format!("Error: {}\n", name(e))));
+            return Err(fail(parts(&[b"Error: ", e, b"\n"])));
         }
     }
     Ok(())
@@ -217,6 +233,21 @@ fn no_touch<C: Commands>(session: &mut C) -> Result<()> {
     let _ = session.command(&args(&[b"CLIENT", b"NO-TOUCH", b"ON"]))?;
     Ok(())
 }
+fn scan_cursor(position: &[u8]) -> u64 {
+    let prefix = cstr(position);
+    let mut end = 0;
+    while end < prefix.len() && matches!(prefix[end], b' ' | b'\t' | b'\r' | b'\n' | 11 | 12) {
+        end += 1;
+    }
+    if matches!(prefix.get(end), Some(b'+' | b'-')) {
+        end += 1;
+    }
+    while end < prefix.len() && prefix[end].is_ascii_digit() {
+        end += 1;
+    }
+    number(&prefix[..end], true).unwrap_or(0)
+}
+
 fn scan<C: Commands>(session: &mut C, config: &Config, cursor: &mut u64) -> Result<Vec<Vec<u8>>> {
     let mut command = args(&[b"SCAN", cursor.to_string().as_bytes()]);
     if let Some(pattern) = &config.pattern {
@@ -225,7 +256,7 @@ fn scan<C: Commands>(session: &mut C, config: &Config, cursor: &mut u64) -> Resu
     command.extend(args(&[b"COUNT", config.count.to_string().as_bytes()]));
     let reply = session.command(&command)?;
     match reply {
-        Reply::Error(e) => Err(fail(format!("SCAN error: {}\n", name(&e)))),
+        Reply::Error(e) => Err(fail(parts(&[b"SCAN error: ", cstr(&e), b"\n"]))),
         Reply::Array(mut entries) => {
             if entries.len() != 2 {
                 return Err(fail(b"Invalid element count from SCAN!\n".to_vec()));
@@ -235,16 +266,7 @@ fn scan<C: Commands>(session: &mut C, config: &Config, cursor: &mut u64) -> Resu
             let (Some(Reply::Bulk(position)), Some(Reply::Array(keys))) = (position, keys) else {
                 return Err(fail(b"Invalid response types from SCAN!\n".to_vec()));
             };
-            // strtoull accepts a numeric prefix without validating the end pointer.
-            let prefix = cstr(&position);
-            let mut end = 0;
-            while end < prefix.len()
-                && (prefix[end].is_ascii_digit()
-                    || matches!(prefix[end], b' ' | b'\t' | b'-' | b'+'))
-            {
-                end += 1;
-            }
-            *cursor = number(&prefix[..end], true).unwrap_or(0);
+            *cursor = scan_cursor(&position);
             keys.into_iter()
                 .map(|key| match key {
                     Reply::Bulk(key) => Ok(key),
@@ -456,20 +478,27 @@ fn key_types<C: Commands>(
     for key in keys {
         let reply = session.read().map_err(|e| {
             let (code, message) = context_error(&e);
-            fail(format!(
-                "Error getting type for key '{}' ({code}: {message})\n",
-                name(key)
-            ))
+            fail(parts(&[
+                b"Error getting type for key '",
+                cstr(key),
+                format!("' ({code}: {message})\n").as_bytes(),
+            ]))
         })?;
         result.push(match reply {
             Reply::Simple(kind) => types.find(&kind),
-            Reply::Error(e) => return Err(fail(format!("TYPE returned an error: {}\n", name(&e)))),
+            Reply::Error(e) => {
+                return Err(fail(parts(&[b"TYPE returned an error: ", cstr(&e), b"\n"])));
+            }
             other => {
-                return Err(fail(format!(
-                    "Invalid reply type ({}) for TYPE on key '{}'!\n",
-                    reply_type(&other),
-                    name(key)
-                )));
+                return Err(fail(parts(&[
+                    format!(
+                        "Invalid reply type ({}) for TYPE on key '",
+                        reply_type(&other)
+                    )
+                    .as_bytes(),
+                    cstr(key),
+                    b"'!\n",
+                ])));
             }
         });
     }
@@ -492,14 +521,14 @@ fn reply_type(reply: &Reply) -> u8 {
         Reply::BigNumber(_) => 13,
     }
 }
-fn key_sizes<C: Commands>(
+fn key_sizes<C: Commands, E: Write>(
     session: &mut C,
     keys: &[Vec<u8>],
     kinds: &[Option<usize>],
     types: &Types,
     memory: bool,
     samples: i64,
-    err: &mut Vec<u8>,
+    err: &mut E,
 ) -> Result<Vec<u64>> {
     for (key, kind) in keys.iter().zip(kinds) {
         if let Some(kind) = kind {
@@ -528,27 +557,27 @@ fn key_sizes<C: Commands>(
         }
         let reply = session.read().map_err(|e| {
             let (code, message) = context_error(&e);
-            fail(format!(
-                "Error getting size for key '{}' ({code}: {message})\n",
-                name(key)
-            ))
+            fail(parts(&[
+                b"Error getting size for key '",
+                cstr(key),
+                format!("' ({code}: {message})\n").as_bytes(),
+            ]))
         })?;
         if let Reply::Integer(size) = reply {
             sizes.push(size as u64)
         } else {
             sizes.push(0);
-            err.extend_from_slice(
-                format!(
-                    "Warning:  {} on '{}' failed (may have changed type)\n",
-                    if memory {
-                        "MEMORY USAGE".to_owned()
-                    } else {
-                        name(info.command.unwrap_or(b""))
-                    },
-                    name(key)
-                )
-                .as_bytes(),
-            );
+            err.write_all(&parts(&[
+                b"Warning:  ",
+                if memory {
+                    b"MEMORY USAGE"
+                } else {
+                    info.command.unwrap_or(b"")
+                },
+                b" on '",
+                cstr(key),
+                b"' failed (may have changed type)\n",
+            ]))?;
         }
     }
     Ok(sizes)
@@ -703,6 +732,7 @@ fn big_keys<C: Commands, W: Write, E: Write>(
     out: &mut W,
     err: &mut E,
 ) -> Result<()> {
+    let mut refresh = Instant::now();
     let _guard = InterruptGuard::new();
     let mut types = Types::new();
     let total = dbsize(session)?;
@@ -713,24 +743,13 @@ fn big_keys<C: Commands, W: Write, E: Write>(
     let mut totlen = 0u64;
     let mut cursor = 0;
     let mut loops = 0;
-    let mut refresh = Instant::now();
     let mut pct;
     loop {
-        pct = 100.0 * sampled as f64 / total as f64;
+        pct = percent(100.0 * sampled as f64 / total as f64);
         let keys = scan(session, config, &mut cursor)?;
         loops += 1;
         let kinds = key_types(session, &keys, &mut types)?;
-        let mut warnings = Vec::new();
-        let sizes = key_sizes(
-            session,
-            &keys,
-            &kinds,
-            &types,
-            memory,
-            samples,
-            &mut warnings,
-        )?;
-        err.write_all(&warnings)?;
+        let sizes = key_sizes(session, &keys, &kinds, &types, memory, samples, err)?;
         for ((key, kind), size) in keys.iter().zip(kinds).zip(sizes) {
             let Some(kind) = kind else { continue };
             let info = &mut types.entries[kind];
@@ -739,14 +758,14 @@ fn big_keys<C: Commands, W: Write, E: Write>(
             if info.update(key, size) && !tty {
                 writeln!(
                     out,
-                    "[{pct:05.2}%] Biggest {:<6} found so far {} with {size} {}",
+                    "[{pct}%] Biggest {:<6} found so far {} with {size} {}",
                     name(&info.name),
                     info.key.as_deref().unwrap_or(""),
                     if memory { "bytes" } else { info.unit }
                 )?;
             }
             if sampled.is_multiple_of(1_000_000) && !tty {
-                writeln!(out, "[{pct:05.2}%] Sampled {sampled} keys so far")?;
+                writeln!(out, "[{pct}%] Sampled {sampled} keys so far")?;
             }
             if tty && refresh.elapsed() > Duration::from_millis(300) {
                 refresh = Instant::now();
@@ -787,7 +806,7 @@ fn big_keys<C: Commands, W: Write, E: Write>(
     out.write_all(b"\n-------- summary -------\n\n")?;
     if !tty {
         if CANCELLED.load(Ordering::Relaxed) {
-            write!(out, "[{pct:05.2}%] ")?;
+            write!(out, "[{pct}%] ")?;
         }
         writeln!(out, "Sampled {sampled} keys in the keyspace!")?;
     }
@@ -1059,6 +1078,7 @@ fn key_stats<C: Commands, W: Write, E: Write>(
     out: &mut W,
     err: &mut E,
 ) -> Result<()> {
+    let mut refresh = Instant::now();
     let total = dbsize(session)?;
     if total == 0 {
         out.write_all(b"The database is empty.\n")?;
@@ -1071,11 +1091,9 @@ fn key_stats<C: Commands, W: Write, E: Write>(
     no_touch(session)?;
     let mut cursor = options.cursor;
     let mut loops = 0;
-    let mut refresh = Instant::now();
     loop {
         let keys = scan(session, config, &mut cursor)?;
         loops += 1;
-        let mut warnings = Vec::new();
         let mem_kinds = key_types(session, &keys, &mut stats.mem)?;
         let mem_sizes = key_sizes(
             session,
@@ -1084,7 +1102,7 @@ fn key_stats<C: Commands, W: Write, E: Write>(
             &stats.mem,
             true,
             options.samples,
-            &mut warnings,
+            err,
         )?;
         let big_kinds = key_types(session, &keys, &mut stats.big)?;
         let big_sizes = key_sizes(
@@ -1094,9 +1112,8 @@ fn key_stats<C: Commands, W: Write, E: Write>(
             &stats.big,
             false,
             options.samples,
-            &mut warnings,
+            err,
         )?;
-        err.write_all(&warnings)?;
         for i in 0..keys.len() {
             let (Some(mem), Some(big)) = (mem_kinds[i], big_kinds[i]) else {
                 continue;
@@ -1185,6 +1202,7 @@ fn hot_keys<C: Commands, W: Write, E: Write>(
     out: &mut W,
     err: &mut E,
 ) -> Result<()> {
+    let mut refresh = Instant::now();
     let _guard = InterruptGuard::new();
     let total = dbsize(session)?;
     out.write_all(HOT_HEADER.as_bytes())?;
@@ -1193,10 +1211,9 @@ fn hot_keys<C: Commands, W: Write, E: Write>(
     let mut sampled = 0u64;
     let mut cursor = 0;
     let mut loops = 0;
-    let mut refresh = Instant::now();
     let mut pct;
     loop {
-        pct = 100.0 * sampled as f64 / total as f64;
+        pct = percent(100.0 * sampled as f64 / total as f64);
         let keys = scan(session, config, &mut cursor)?;
         loops += 1;
         for key in &keys {
@@ -1213,7 +1230,7 @@ fn hot_keys<C: Commands, W: Write, E: Write>(
             })?;
             match reply {
                 Reply::Integer(f) => frequencies.push(f as u64),
-                Reply::Error(e) => return Err(fail(format!("Error: {}\n", name(&e)))),
+                Reply::Error(e) => return Err(fail(parts(&[b"Error: ", cstr(&e), b"\n"]))),
                 _ => {
                     writeln!(
                         err,
@@ -1227,14 +1244,14 @@ fn hot_keys<C: Commands, W: Write, E: Write>(
         for (key, frequency) in keys.iter().zip(frequencies) {
             sampled += 1;
             if !tty && sampled.is_multiple_of(1_000_000) {
-                writeln!(out, "[{pct:05.2}%] Sampled {sampled} keys so far")?;
+                writeln!(out, "[{pct}%] Sampled {sampled} keys so far")?;
             }
             if let Some(i) = update_hot(&mut pool, frequency, key)
                 && !tty
             {
                 writeln!(
                     out,
-                    "[{pct:05.2}%] Hot key {} found so far with counter {frequency}",
+                    "[{pct}%] Hot key {} found so far with counter {frequency}",
                     pool[i].as_ref().map_or("", |e| e.1.as_str())
                 )?;
             }
@@ -1271,7 +1288,7 @@ fn hot_keys<C: Commands, W: Write, E: Write>(
     out.write_all(b"\n-------- summary -------\n\n")?;
     if !tty {
         if CANCELLED.load(Ordering::Relaxed) {
-            write!(out, "[{pct:05.2}%] ")?;
+            write!(out, "[{pct}%] ")?;
         }
         writeln!(out, "Sampled {sampled} keys in the keyspace!")?;
     }
@@ -1384,6 +1401,138 @@ mod tests {
         let mut text = Text::new(false);
         dist.report(&mut text);
         assert_eq!(text.bytes,b"Key name length Percentile Total keys\n--------------- ---------- -----------\n            32B   50.0000%           1\n            40B  100.0000%           2\nTotal key length is 41B (20B avg)\n");
+    }
+    static MODE_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    #[test]
+    fn memory_warning_survives_later_type_failure() {
+        let _lock = MODE_TEST.lock().unwrap();
+        let mut fixture = Fixture {
+            replies: [
+                Reply::Integer(1),
+                Reply::Error(b"ERR This instance has cluster support disabled".to_vec()),
+                Reply::Simple(b"OK".to_vec()),
+                Reply::Array(vec![
+                    Reply::Bulk(b"0".to_vec()),
+                    Reply::Array(vec![Reply::Bulk(b"k".to_vec())]),
+                ]),
+                Reply::Simple(b"string".to_vec()),
+                Reply::Nil,
+                Reply::Error(b"ERR denied".to_vec()),
+            ]
+            .into(),
+            ..Fixture::default()
+        };
+        let mut err = Vec::new();
+        let result = key_stats(
+            &mut fixture,
+            &Config::default(),
+            &AnalysisOptions::default(),
+            false,
+            &mut Vec::new(),
+            &mut err,
+        );
+        assert!(result.is_err());
+        assert_eq!(
+            err,
+            b"Warning:  MEMORY USAGE on 'k' failed (may have changed type)\n"
+        );
+    }
+    #[test]
+    fn scan_cursor_matches_strtoull_prefix_rules() {
+        assert_eq!(scan_cursor(b"1-2"), 1);
+        assert_eq!(scan_cursor(b"\x0b +12suffix"), 12);
+        assert_eq!(scan_cursor(b"-1suffix"), u64::MAX);
+    }
+    #[test]
+    fn zero_dbsize_concurrent_insert_progress_matches_c_nan() {
+        // Exact fake-server regression: DBSIZE 0, then SCAN ["k"].
+        // Pinned printf emits a space-padded negative nan, not Rust 00NaN.
+        assert_eq!(percent(f64::NAN), " -nan");
+        assert_eq!(percent(f64::INFINITY), "  inf");
+        assert_eq!(percent(0.0), "00.00");
+    }
+    #[test]
+    fn binary_size_warning_uses_c_string_bytes() {
+        let keys = vec![b"k\xff\0ignored".to_vec()];
+        let mut fixture = Fixture {
+            replies: [Reply::Nil].into(),
+            ..Fixture::default()
+        };
+        let mut warnings = Vec::new();
+        assert_eq!(
+            key_sizes(
+                &mut fixture,
+                &keys,
+                &[Some(0)],
+                &Types::new(),
+                false,
+                -1,
+                &mut warnings
+            )
+            .unwrap(),
+            vec![0]
+        );
+        assert_eq!(
+            warnings,
+            b"Warning:  STRLEN on 'k\xff' failed (may have changed type)\n"
+        );
+    }
+    #[test]
+    fn live_refresh_clock_includes_initial_dbsize_time() {
+        let _lock = MODE_TEST.lock().unwrap();
+        // Regression fixture: initial DBSIZE takes >300ms. Upstream starts
+        // refresh_time at entry, so the very first sampled key refreshes live.
+        struct Delayed {
+            fixture: Fixture,
+            first: bool,
+        }
+        impl Commands for Delayed {
+            fn send(&mut self, args: &[Vec<u8>]) -> io::Result<()> {
+                self.fixture.send(args)
+            }
+            fn read(&mut self) -> io::Result<Reply> {
+                if self.first {
+                    self.first = false;
+                    std::thread::sleep(Duration::from_millis(350));
+                }
+                self.fixture.read()
+            }
+        }
+        let mut fixture = Delayed {
+            first: true,
+            fixture: Fixture {
+                replies: [
+                    Reply::Integer(1),
+                    Reply::Error(b"ERR This instance has cluster support disabled".to_vec()),
+                    Reply::Simple(b"OK".to_vec()),
+                    Reply::Array(vec![
+                        Reply::Bulk(b"0".to_vec()),
+                        Reply::Array(vec![Reply::Bulk(b"k".to_vec())]),
+                    ]),
+                    Reply::Simple(b"string".to_vec()),
+                    Reply::Integer(7),
+                ]
+                .into(),
+                ..Fixture::default()
+            },
+        };
+        let mut out = Vec::new();
+        big_keys(
+            &mut fixture,
+            &Config::default(),
+            false,
+            -1,
+            true,
+            &mut out,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(
+            out.windows(b"Keys sampled: 1".len())
+                .filter(|w| *w == b"Keys sampled: 1")
+                .count(),
+            2
+        );
     }
     #[test]
     fn module_type_iteration_matches_reference_dictionary() {
