@@ -350,21 +350,22 @@ fn number(reply: Reply) -> io::Result<i64> {
 fn words(values: &[&str]) -> Vec<Vec<u8>> {
     values.iter().map(|v| v.as_bytes().to_vec()).collect()
 }
-type RawSlotPairs = Vec<(Vec<u8>, Vec<u8>)>;
+type NodeId = Vec<u8>;
+type RawSlotPairs = Vec<(Vec<u8>, NodeId)>;
 #[derive(Clone, Debug, Default)]
 struct NodeInfo {
     dirty: bool,
-    id: String,
+    id: NodeId,
     host: String,
     port: i32,
     bus: i32,
     flags: Vec<String>,
     // Source flags_str snapshot; None retains flags fallback for constructed nodes.
     flags_raw: Option<Vec<Vec<u8>>>,
-    replica: Option<String>,
+    replica: Option<NodeId>,
     slots: BTreeSet<u16>,
-    migrating: BTreeMap<u16, String>,
-    importing: BTreeMap<u16, String>,
+    migrating: BTreeMap<u16, NodeId>,
+    importing: BTreeMap<u16, NodeId>,
     // Ordered snapshot text for display/serialization; repair maps stay numeric.
     migrating_raw: RawSlotPairs,
     importing_raw: RawSlotPairs,
@@ -392,6 +393,38 @@ fn split_node_flags(value: &[u8]) -> Vec<Vec<u8>> {
     }
     flags
 }
+fn lower_id_query(value: &[u8]) -> Vec<u8> {
+    c_string(value).to_ascii_lowercase()
+}
+fn backup_node_filename(node: &NodeInfo) -> Vec<u8> {
+    let mut out = format!("redis-node-{}-{}-", node.host, node.port).into_bytes();
+    out.extend_from_slice(c_string(&node.id));
+    out.extend_from_slice(b".rdb");
+    out
+}
+fn id_command(prefix: &[&str], id: &[u8]) -> Vec<Vec<u8>> {
+    let mut args = words(prefix);
+    args.push(c_string(id).to_vec());
+    args
+}
+fn id_message(prefix: &[u8], id: &[u8], suffix: &[u8]) -> Vec<u8> {
+    [prefix, c_string(id), suffix].concat()
+}
+fn log_id(level: u8, prefix: &[u8], id: &[u8], suffix: &[u8]) {
+    let body = id_message(prefix, id, suffix);
+    let _ = crate::stdio::stdout().write_all(&raw_log_bytes(level, &body, color_term()));
+}
+fn replica_matches_delete_query(replica: &[u8], query: &[u8]) -> bool {
+    c_string(replica).eq_ignore_ascii_case(c_string(query))
+}
+
+fn id_matches_lowered_query(stored: &[u8], query: &[u8]) -> bool {
+    stored == lower_id_query(query)
+}
+fn id_has_lowered_prefix(stored: &[u8], query: &[u8]) -> bool {
+    stored.starts_with(&lower_id_query(query))
+}
+
 fn node_flag_bytes(node: &NodeInfo) -> Vec<u8> {
     let flags: Vec<&[u8]> = match &node.flags_raw {
         Some(flags) => flags.iter().map(Vec::as_slice).collect(),
@@ -413,28 +446,29 @@ fn node_flag_bytes(node: &NodeInfo) -> Vec<u8> {
 
 fn node_info_bytes(n: &NodeInfo, indent: usize, replicas_count: usize) -> Vec<u8> {
     let spaces = " ".repeat(indent);
-    if n.dirty
-        && let Some(replica) = &n.replica
-    {
-        return format!(
-            "{spaces}S: {} {}\n{spaces}   replicates {replica}",
-            n.id,
-            n.address()
-        )
-        .into_bytes();
+    let dirty_replica = n.dirty && n.replica.is_some();
+    let role = if dirty_replica || !n.master() {
+        "S"
+    } else {
+        "M"
+    };
+    let mut out = format!("{spaces}{role}: ").into_bytes();
+    out.extend_from_slice(c_string(&n.id));
+    out.extend_from_slice(format!(" {}", n.address()).as_bytes());
+    if !dirty_replica {
+        out.extend_from_slice(
+            format!(
+                "\n{spaces}   slots:{} ({} slots) ",
+                slots_string(&n.slots),
+                n.slots.len()
+            )
+            .as_bytes(),
+        );
+        out.extend_from_slice(&node_flag_bytes(n));
     }
-    let mut out = format!(
-        "{spaces}{}: {} {}\n{spaces}   slots:{} ({} slots) ",
-        if n.master() { "M" } else { "S" },
-        n.id,
-        n.address(),
-        slots_string(&n.slots),
-        n.slots.len()
-    )
-    .into_bytes();
-    out.extend_from_slice(&node_flag_bytes(n));
     if let Some(replica) = &n.replica {
-        out.extend_from_slice(format!("\n{spaces}   replicates {replica}").as_bytes());
+        out.extend_from_slice(format!("\n{spaces}   replicates ").as_bytes());
+        out.extend_from_slice(c_string(replica));
     } else if replicas_count > 0 {
         out.extend_from_slice(
             format!("\n{spaces}   {replicas_count} additional replica(s)").as_bytes(),
@@ -535,13 +569,13 @@ enum MoveSlotState {
     Migrating,
     Node,
 }
-fn move_slot_setslot_args<'a>(slot: &'a str, state: MoveSlotState, peer: &'a str) -> [&'a str; 5] {
+fn move_slot_setslot_args(slot: &str, state: MoveSlotState, peer: &[u8]) -> Vec<Vec<u8>> {
     let state = match state {
         MoveSlotState::Importing => "importing",
         MoveSlotState::Migrating => "migrating",
         MoveSlotState::Node => "node",
     };
-    ["CLUSTER", "SETSLOT", slot, state, peer]
+    id_command(&["CLUSTER", "SETSLOT", slot, state], peer)
 }
 
 struct Node {
@@ -569,50 +603,69 @@ fn host_args(args: &[Vec<u8>]) -> Option<(String, i32, i32)> {
     }
 }
 fn parse_nodes(value: &[u8]) -> io::Result<Vec<NodeInfo>> {
-    let input = String::from_utf8_lossy(value);
     let mut nodes = vec![];
-    for (line, raw_line) in input.lines().zip(value.split(|&byte| byte == b'\n')) {
-        let p: Vec<&str> = line.split_whitespace().collect();
-        if p.len() < 8 {
+    for raw_line in value.split_inclusive(|&byte| byte == b'\n') {
+        let raw_line = raw_line.strip_suffix(b"\n").unwrap_or(raw_line);
+        // Identity slices are taken from original bytes before any text decode.
+        let raw_fields: Vec<&[u8]> = c_string(raw_line).split(|&byte| byte == b' ').collect();
+        if raw_fields.len() < 8 {
             return Err(fail("invalid CLUSTER NODES reply"));
         }
         let (host, port, bus) =
-            address(p[1].as_bytes()).ok_or_else(|| fail("invalid CLUSTER NODES reply"))?;
+            address(raw_fields[1]).ok_or_else(|| fail("invalid CLUSTER NODES reply"))?;
+        let flags = String::from_utf8_lossy(raw_fields[2]);
         let mut node = NodeInfo {
-            id: p[0].to_owned(),
+            id: raw_fields[0].to_vec(),
             host,
             port,
             bus,
-            flags: p[2].split(',').map(str::to_owned).collect(),
-            // Capture only the source single-space flags field; other metadata
-            // parsing and operational known-flag checks remain unchanged.
-            flags_raw: raw_line
-                .split(|&byte| byte == b' ')
-                .nth(2)
-                .map(split_node_flags),
-            replica: p[2]
+            flags: flags.split(',').map(str::to_owned).collect(),
+            // Flags and identity fields retain raw source bytes. Host/numeric
+            // decoding and operational known-flag checks remain unchanged.
+            flags_raw: Some(split_node_flags(raw_fields[2])),
+            replica: flags
                 .split(',')
                 .any(|flag| flag == "slave")
-                .then(|| p[3].to_owned()),
-            epoch: node_epoch(p[6].as_bytes()),
+                .then(|| raw_fields[3].to_vec()),
+            epoch: node_epoch(raw_fields[6]),
             ..NodeInfo::default()
         };
-        for token in &p[8..] {
-            if let Some(raw) = token.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-                if let Some((s, id)) = raw.split_once("->-") {
-                    node.migrating_raw
-                        .push((s.as_bytes().to_vec(), id.as_bytes().to_vec()));
-                    if let Ok(s) = s.parse::<u16>() {
-                        node.migrating.insert(s, id.to_owned());
-                    }
-                } else if let Some((s, id)) = raw.split_once("-<-") {
-                    node.importing_raw
-                        .push((s.as_bytes().to_vec(), id.as_bytes().to_vec()));
-                    if let Ok(s) = s.parse::<u16>() {
-                        node.importing.insert(s, id.to_owned());
+        for &raw_token in &raw_fields[8..] {
+            if let Some(raw) = raw_token.strip_prefix(b"[") {
+                for (separator, importing) in
+                    [(b"->-".as_slice(), false), (b"-<-".as_slice(), true)]
+                {
+                    if let Some(split) = raw
+                        .windows(separator.len())
+                        .position(|part| part == separator)
+                    {
+                        let (slot, peer) = (&raw[..split], &raw[split + separator.len()..]);
+                        let peer = peer.split(|&byte| byte == b']').next().unwrap_or(peer);
+                        let pairs = if importing {
+                            &mut node.importing_raw
+                        } else {
+                            &mut node.migrating_raw
+                        };
+                        pairs.push((slot.to_vec(), peer.to_vec()));
+                        if let Some(slot) = std::str::from_utf8(slot)
+                            .ok()
+                            .and_then(|slot| slot.parse::<u16>().ok())
+                        {
+                            let map = if importing {
+                                &mut node.importing
+                            } else {
+                                &mut node.migrating
+                            };
+                            map.insert(slot, peer.to_vec());
+                        }
+                        break;
                     }
                 }
             } else {
+                // Preserve accepted CRLF numeric ranges without extending slot grammar.
+                let raw_token = raw_token.strip_suffix(b"\r").unwrap_or(raw_token);
+                let token = std::str::from_utf8(raw_token)
+                    .map_err(|_| fail("invalid CLUSTER NODES slot"))?;
                 let (first, last) = token.split_once('-').unwrap_or((token, token));
                 let (Ok(first), Ok(last)) = (first.parse::<u16>(), last.parse::<u16>()) else {
                     return Err(fail("invalid CLUSTER NODES slot"));
@@ -830,12 +883,17 @@ impl<'a> Manager<'a> {
         }
         for node in &self.nodes {
             if let Some(id) = &node.info.replica
-                && !self.nodes.iter().any(|master| &master.info.id == id)
+                && self.find_id(id).is_none()
             {
-                logln!(
+                log_id(
                     1,
-                    "*** WARNING: {} claims to be slave of unknown node ID {id}.",
-                    node.info.address()
+                    format!(
+                        "*** WARNING: {} claims to be slave of unknown node ID ",
+                        node.info.address()
+                    )
+                    .as_bytes(),
+                    id,
+                    b".\n",
                 );
             }
         }
@@ -846,7 +904,7 @@ impl<'a> Manager<'a> {
         let count = self
             .nodes
             .iter()
-            .filter(|x| x.info.replica.as_deref() == Some(&n.id))
+            .filter(|x| x.info.replica.as_deref() == Some(n.id.as_slice()))
             .count();
         node_info_bytes(n, indent, count)
     }
@@ -871,16 +929,20 @@ impl<'a> Manager<'a> {
             let replicas = self
                 .nodes
                 .iter()
-                .filter(|x| x.info.replica.as_deref() == Some(&n.id))
+                .filter(|x| x.info.replica.as_deref() == Some(n.id.as_slice()))
                 .count();
-            crate::cli_println!(
-                "{} ({}...) -> {} keys | {} slots | {} slaves.",
-                n.address(),
-                n.id.get(..8).unwrap_or(&n.id),
-                size,
-                n.slots.len(),
-                replicas
+            let mut line = format!("{} (", n.address()).into_bytes();
+            line.extend_from_slice(&n.id[..n.id.len().min(8)]);
+            line.extend_from_slice(
+                format!(
+                    "...) -> {} keys | {} slots | {} slaves.\n",
+                    size,
+                    n.slots.len(),
+                    replicas
+                )
+                .as_bytes(),
             );
+            let _ = crate::stdio::stdout().write_all(&line);
             masters += 1;
             keys += size;
         }
@@ -1150,9 +1212,10 @@ fn read_input_chunk<R: Read>(reader: &mut R, limit: usize) -> io::Result<Option<
 }
 /// Same-host affinity scoring from clusterManagerGetAntiAffinityScore.
 fn affinity_score(nodes: &[NodeInfo]) -> (i32, Vec<usize>) {
-    let mut related: BTreeMap<(&str, &str), (bool, Vec<usize>)> = BTreeMap::new();
+    type AffinityGroups<'a> = BTreeMap<(&'a str, &'a [u8]), (bool, Vec<usize>)>;
+    let mut related: AffinityGroups<'_> = BTreeMap::new();
     for (i, node) in nodes.iter().enumerate() {
-        let master = node.replica.as_deref().unwrap_or(&node.id);
+        let master = node.replica.as_deref().unwrap_or(node.id.as_slice());
         let entry = related.entry((&node.host, master)).or_default();
         if node.replica.is_some() {
             entry.1.push(i);
@@ -1414,7 +1477,7 @@ impl Manager<'_> {
         self.wait_join()?;
         for (replica, master) in assignments {
             let id = self.nodes[master].info.id.clone();
-            self.cmd(replica, &["CLUSTER", "REPLICATE", &id])?;
+            self.command(replica, &id_command(&["CLUSTER", "REPLICATE"], &id))?;
         }
         let host = self.nodes[0].info.host.clone();
         let port = self.nodes[0].info.port;
@@ -1442,7 +1505,7 @@ impl Manager<'_> {
         let master = if self.options.slave {
             if let Some(id) = &self.options.master_id {
                 let Some(i) = self.find_id(id) else {
-                    logln!(2, "[ERR] No such master ID {}", text(id));
+                    log_id(2, b"[ERR] No such master ID ", id, b"\n");
                     return Ok(false);
                 };
                 Some(i)
@@ -1514,15 +1577,16 @@ impl Manager<'_> {
                 self.nodes[master].info.address()
             );
             let id = self.nodes[master].info.id.clone();
-            self.cmd(new, &["CLUSTER", "REPLICATE", &id])?;
+            self.command(new, &id_command(&["CLUSTER", "REPLICATE"], &id))?;
         }
         logln!(3, "[OK] New node added correctly.");
         Ok(true)
     }
     fn find_id(&self, id: &[u8]) -> Option<usize> {
         // Source lowercases the query only, then compares unchanged stored IDs.
-        let id = text(id).to_ascii_lowercase();
-        self.nodes.iter().position(|n| n.info.id == id)
+        self.nodes
+            .iter()
+            .position(|n| id_matches_lowered_query(&n.info.id, id))
     }
     fn least_replicas(&self, exclude: Option<usize>) -> Option<usize> {
         self.nodes
@@ -1532,7 +1596,7 @@ impl Manager<'_> {
             .min_by_key(|(_, n)| {
                 self.nodes
                     .iter()
-                    .filter(|r| r.info.replica.as_deref() == Some(&n.info.id))
+                    .filter(|r| r.info.replica.as_deref() == Some(n.info.id.as_slice()))
                     .count()
             })
             .map(|(i, _)| i)
@@ -1542,11 +1606,16 @@ impl Manager<'_> {
             crate::cli_eprint!("{INVALID_HOST}");
             return Ok(false);
         };
-        let id = text(&self.options.args[1]);
-        logln!(0, ">>> Removing node {id} from cluster {host}:{port}");
+        let id = c_string(&self.options.args[1]).to_vec();
+        log_id(
+            0,
+            b">>> Removing node ",
+            &id,
+            format!(" from cluster {host}:{port}\n").as_bytes(),
+        );
         self.load(host, port)?;
-        let Some(deleted) = self.find_id(id.as_bytes()) else {
-            logln!(2, "[ERR] No such node ID {id}");
+        let Some(deleted) = self.find_id(&id) else {
+            log_id(2, b"[ERR] No such node ID ", &id, b"\n");
             return Ok(false);
         };
         if !self.nodes[deleted].info.slots.is_empty() {
@@ -1562,7 +1631,12 @@ impl Manager<'_> {
             if i == deleted {
                 continue;
             }
-            if self.nodes[i].info.replica.as_deref() == Some(&id) {
+            if self.nodes[i]
+                .info
+                .replica
+                .as_ref()
+                .is_some_and(|replica| replica_matches_delete_query(replica, &id))
+            {
                 let master = self
                     .least_replicas(Some(deleted))
                     .ok_or_else(|| fail("No replacement master"))?;
@@ -1573,9 +1647,9 @@ impl Manager<'_> {
                     self.nodes[master].info.address()
                 );
                 let mid = self.nodes[master].info.id.clone();
-                self.cmd(i, &["CLUSTER", "REPLICATE", &mid])?;
+                self.command(i, &id_command(&["CLUSTER", "REPLICATE"], &mid))?;
             }
-            self.cmd(i, &["CLUSTER", "FORGET", &id])?;
+            self.command(i, &id_command(&["CLUSTER", "FORGET"], &id))?;
         }
         logln!(0, ">>> Sending CLUSTER RESET SOFT to the deleted node.");
         self.cmd(deleted, &["CLUSTER", "RESET", "SOFT"])?;
@@ -1728,11 +1802,11 @@ impl Manager<'_> {
             crate::stdio::stdout().flush()?;
         }
         if !cold {
-            self.cmd(
+            self.command(
                 dst,
                 &move_slot_setslot_args(&s, MoveSlotState::Importing, &source.id),
             )?;
-            self.cmd(
+            self.command(
                 src,
                 &move_slot_setslot_args(&s, MoveSlotState::Migrating, &target.id),
             )?;
@@ -1812,7 +1886,7 @@ impl Manager<'_> {
                             "*** Slot was not served, setting owner to node {}.",
                             target.address()
                         );
-                        self.cmd(
+                        self.command(
                             src,
                             &move_slot_setslot_args(&s, MoveSlotState::Node, &target.id),
                         )?;
@@ -1834,11 +1908,11 @@ impl Manager<'_> {
             }
         }
         if !cold {
-            self.cmd(
+            self.command(
                 dst,
                 &move_slot_setslot_args(&s, MoveSlotState::Node, &target.id),
             )?;
-            if let Err(error) = self.cmd(
+            if let Err(error) = self.command(
                 src,
                 &move_slot_setslot_args(&s, MoveSlotState::Node, &target.id),
             ) && !error
@@ -1849,7 +1923,7 @@ impl Manager<'_> {
             }
             for i in 0..self.nodes.len() {
                 if i != src && i != dst && self.nodes[i].info.master() {
-                    self.cmd(
+                    self.command(
                         i,
                         &move_slot_setslot_args(&s, MoveSlotState::Node, &target.id),
                     )?;
@@ -1926,10 +2000,11 @@ impl Manager<'_> {
             }
         };
         let Some(dst) = self.find_id(&to).filter(|&i| self.nodes[i].info.master()) else {
-            logln!(
+            log_id(
                 2,
-                "*** The specified node ({}) is not known or not a master, please retry.",
-                text(&to)
+                b"*** The specified node (",
+                &to,
+                b") is not known or not a master, please retry.\n",
             );
             return Ok(false);
         };
@@ -1950,10 +2025,11 @@ impl Manager<'_> {
                     break;
                 }
                 let Some(src) = self.find_id(&id).filter(|&i| self.nodes[i].info.master()) else {
-                    logln!(
+                    log_id(
                         2,
-                        "*** The specified node ({}) is not known or not a master, please retry.",
-                        text(&id)
+                        b"*** The specified node (",
+                        &id,
+                        b") is not known or not a master, please retry.\n",
                     );
                     return Ok(false);
                 };
@@ -1986,10 +2062,11 @@ impl Manager<'_> {
                 continue;
             }
             let Some(src) = self.find_id(id).filter(|&i| self.nodes[i].info.master()) else {
-                logln!(
+                log_id(
                     2,
-                    "*** The specified node ({}) is not known or not a master, please retry.",
-                    text(id)
+                    b"*** The specified node (",
+                    id,
+                    b") is not known or not a master, please retry.\n",
                 );
                 return Ok(false);
             };
@@ -2017,7 +2094,11 @@ impl Manager<'_> {
         crate::cli_println!("  Resharding plan:");
         let table = self.reshard_table(&sources, usize::try_from(count).unwrap_or_default());
         for &(src, slot) in &table {
-            crate::cli_println!("    Moving slot {slot} from {}", self.nodes[src].info.id);
+            let _ = crate::stdio::stdout().write_all(&id_message(
+                format!("    Moving slot {slot} from ").as_bytes(),
+                &self.nodes[src].info.id,
+                b"\n",
+            ));
         }
         if !self.options.yes && !confirm_reshard()? {
             return Ok(false);
@@ -2067,16 +2148,16 @@ impl Manager<'_> {
         let mut weights = vec![1.0f32; self.nodes.len()];
         for raw in &self.options.weights {
             let Some(eq) = raw.iter().position(|&c| c == b'=') else {
-                logln!(2, "*** invalid input {}", text(raw));
+                log_id(2, b"*** invalid input ", raw, b"\n");
                 return Ok(false);
             };
-            let prefix = text(&raw[..eq]).to_lowercase();
+            let prefix = lower_id_query(&raw[..eq]);
             let Some(i) = self
                 .nodes
                 .iter()
-                .position(|n| n.info.id.starts_with(&prefix))
+                .position(|n| id_has_lowered_prefix(&n.info.id, &raw[..eq]))
             else {
-                logln!(2, "*** No such master node {prefix}");
+                log_id(2, b"*** No such master node ", &prefix, b"\n");
                 return Ok(false);
             };
             weights[i] = atof(&raw[eq + 1..]) as f32;
@@ -2446,8 +2527,11 @@ impl Manager<'_> {
                 }
                 let _ = self.cmd(i, &["CLUSTER", "DELSLOTS", &s]);
                 self.nodes[i].info.slots.remove(&slot);
-                self.cmd(i, &["CLUSTER", "SETSLOT", &s, "NODE", &id])?;
-                self.cmd(i, &["CLUSTER", "SETSLOT", &s, "IMPORTING", &id])?;
+                self.command(i, &id_command(&["CLUSTER", "SETSLOT", &s, "NODE"], &id))?;
+                self.command(
+                    i,
+                    &id_command(&["CLUSTER", "SETSLOT", &s, "IMPORTING"], &id),
+                )?;
                 importing.retain(|n| *n != i);
                 importing.push(i);
                 migrating.retain(|n| *n != i);
@@ -2502,7 +2586,7 @@ impl Manager<'_> {
             }
             for i in 0..self.nodes.len() {
                 if i != owner && self.nodes[i].info.master() {
-                    self.cmd(i, &["CLUSTER", "SETSLOT", &s, "NODE", &id])?;
+                    self.command(i, &id_command(&["CLUSTER", "SETSLOT", &s, "NODE"], &id))?;
                 }
             }
             return Ok(());
@@ -2518,7 +2602,7 @@ impl Manager<'_> {
                     can_fix = false;
                     break;
                 }
-                if target.as_deref() == Some(self.nodes[i].info.id.as_bytes()) {
+                if target.as_deref() == Some(self.nodes[i].info.id.as_slice()) {
                     dst = Some(i);
                 }
             }
@@ -2679,10 +2763,16 @@ impl Manager<'_> {
                         if src == owner {
                             continue;
                         }
-                        self.cmd(src, &["CLUSTER", "SETSLOT", &slot.to_string(), "NODE", &id])?;
-                        self.cmd(
+                        self.command(
                             src,
-                            &["CLUSTER", "SETSLOT", &slot.to_string(), "IMPORTING", &id],
+                            &id_command(&["CLUSTER", "SETSLOT", &slot.to_string(), "NODE"], &id),
+                        )?;
+                        self.command(
+                            src,
+                            &id_command(
+                                &["CLUSTER", "SETSLOT", &slot.to_string(), "IMPORTING"],
+                                &id,
+                            ),
                         )?;
                         self.move_slot(
                             src,
@@ -2731,7 +2821,10 @@ impl Manager<'_> {
                     let count =
                         number(self.cmd(i, &["CLUSTER", "COUNTKEYSINSLOT", &slot.to_string()])?)?;
                     let _ = self.cmd(i, &["CLUSTER", "DELSLOTS", &slot.to_string()]);
-                    self.cmd(i, &["CLUSTER", "SETSLOT", &slot.to_string(), "NODE", &id])?;
+                    self.command(
+                        i,
+                        &id_command(&["CLUSTER", "SETSLOT", &slot.to_string(), "NODE"], &id),
+                    )?;
                     self.nodes[i].info.slots.remove(&slot);
                     if count > 0 {
                         self.move_slot(
@@ -2911,10 +3004,7 @@ impl Manager<'_> {
             let node = &self.nodes[i].info;
             logln!(0, ">>> Node {} -> Saving RDB...", node.address());
             crate::stdio::stdout().flush()?;
-            let filename = dir.join(format!(
-                "redis-node-{}-{}-{}.rdb",
-                node.host, node.port, node.id
-            ));
+            let filename = dir.join(crate::modes::path(&backup_node_filename(node)));
             let mut config = self.config.clone();
             #[cfg(unix)]
             {
@@ -3107,15 +3197,31 @@ fn key_slot(key: &[u8]) -> u16 {
     crc & 16383
 }
 fn node_json(node: &NodeInfo, errors: usize) -> Vec<u8> {
-    let replica = node
-        .replica
-        .as_ref()
-        .map_or("null".to_owned(), |id| format!("\"{id}\""));
     let slots = slots_string(&node.slots).replace('-', ",");
-    let mut out = format!(
-        "  {{\n    \"name\": \"{}\",\n    \"host\": \"{}\",\n    \"port\": {},\n    \"replicate\": {},\n    \"slots\": [{}],\n    \"slots_count\": {},\n    \"flags\": \"",
-        node.id, node.host, node.port, replica, slots, node.slots.len()
-    ).into_bytes();
+    let mut out = b"  {\n    \"name\": \"".to_vec();
+    out.extend_from_slice(c_string(&node.id));
+    out.extend_from_slice(
+        format!(
+            "\",\n    \"host\": \"{}\",\n    \"port\": {},\n    \"replicate\": ",
+            node.host, node.port
+        )
+        .as_bytes(),
+    );
+    if let Some(replica) = &node.replica {
+        out.push(b'"');
+        out.extend_from_slice(c_string(replica));
+        out.push(b'"');
+    } else {
+        out.extend_from_slice(b"null");
+    }
+    out.extend_from_slice(
+        format!(
+            ",\n    \"slots\": [{}],\n    \"slots_count\": {},\n    \"flags\": \"",
+            slots,
+            node.slots.len()
+        )
+        .as_bytes(),
+    );
     out.extend_from_slice(&node_flag_bytes(node));
     out.extend_from_slice(format!("\",\n    \"current_epoch\": {}", node.epoch).as_bytes());
     if errors > 0 {
@@ -3318,8 +3424,14 @@ mod tests {
         let n = &parsed[0];
         assert_eq!(n.slots, [0, 1, 2, 4].into_iter().collect());
         assert_eq!(slots_string(&n.slots), "[0-2],[4]");
-        assert_eq!(n.migrating.get(&5).map(String::as_str), Some("other"));
-        assert_eq!(n.importing.get(&6).map(String::as_str), Some("source"));
+        assert_eq!(
+            n.migrating.get(&5).map(Vec::as_slice),
+            Some(b"other".as_slice())
+        );
+        assert_eq!(
+            n.importing.get(&6).map(Vec::as_slice),
+            Some(b"source".as_slice())
+        );
         for invalid in [
             b"bad".as_slice(),
             b"id h:1 master - 0 0 0 connected 16384\n",
@@ -3543,9 +3655,9 @@ mod tests {
             (MoveSlotState::Migrating, b"*5\r\n$7\r\nCLUSTER\r\n$7\r\nSETSLOT\r\n$1\r\n2\r\n$9\r\nmigrating\r\n$4\r\npeer\r\n".as_slice()),
             (MoveSlotState::Node, b"*5\r\n$7\r\nCLUSTER\r\n$7\r\nSETSLOT\r\n$1\r\n2\r\n$4\r\nnode\r\n$4\r\npeer\r\n".as_slice()),
         ] {
-            let args = move_slot_setslot_args("2", state, "peer");
+            let args = move_slot_setslot_args("2", state, b"peer");
             let mut wire = Vec::new();
-            crate::resp::write_command(&mut wire, &words(&args)).unwrap();
+            crate::resp::write_command(&mut wire, &args).unwrap();
             assert_eq!(wire, expected);
         }
     }
@@ -3635,7 +3747,7 @@ mod tests {
     #[test]
     fn raw_flag_snapshot_survives_planned_replica_and_dirty_clear_until_reload() {
         let mut node = raw_flag_node(b"myself,master,opaque-\xff");
-        node.replica = Some("b".repeat(40));
+        node.replica = Some(vec![b'b'; 40]);
         node.dirty = true;
         let expected = format!(
             "  S: {} 127.0.0.1:7000\n     replicates {}",
@@ -3660,6 +3772,170 @@ mod tests {
         );
         node = raw_flag_node(b"myself,master,fresh");
         assert_eq!(node_flag_bytes(&node), b"master,fresh");
+    }
+    fn byte_id_node(id: &[u8], replica: Option<&[u8]>, peer: &[u8]) -> NodeInfo {
+        let mut line = id.to_vec();
+        line.extend_from_slice(b" 127.0.0.1:7000 ");
+        line.extend_from_slice(if replica.is_some() {
+            b"myself,slave"
+        } else {
+            b"myself,master"
+        });
+        line.push(b' ');
+        line.extend_from_slice(replica.unwrap_or(b"-"));
+        line.extend_from_slice(b" 0 0 1 connected 0-16383 [2->-");
+        line.extend_from_slice(peer);
+        line.extend_from_slice(b"]\n");
+        parse_nodes(&line).unwrap().remove(0)
+    }
+    #[test]
+    fn byte_id_parser_preserves_identity_replica_and_first_peer() {
+        let mut id = vec![b'a'; 39];
+        id.push(0xff);
+        let node = byte_id_node(&id, Some(&id), &id);
+        assert_eq!(node.id.as_slice(), id);
+        assert_eq!(node.replica.as_deref(), Some(id.as_slice()));
+        assert_eq!(
+            node.migrating.get(&2).map(|id| id.as_slice()),
+            Some(id.as_slice())
+        );
+        assert_eq!(first_slot_peer(&node.migrating_raw, 2), Some(id.as_slice()));
+    }
+    #[test]
+    fn byte_id_distinct_invalid_utf8_identities_do_not_collapse() {
+        let mut a = vec![b'a'; 39];
+        a.push(0xff);
+        let mut b = vec![b'a'; 39];
+        b.push(0xfe);
+        assert_ne!(byte_id_node(&a, None, &a).id, byte_id_node(&b, None, &b).id);
+    }
+    #[test]
+    fn byte_id_utf8_whitespace_does_not_change_literal_space_field_boundaries() {
+        let id = b"node\xc2\xa0id";
+        let node = byte_id_node(id, Some(b"master\xc2\xa0id"), b"peer\xc2\xa0id");
+        assert_eq!(node.id, id);
+        assert_eq!(
+            node.replica.as_deref(),
+            Some(b"master\xc2\xa0id".as_slice())
+        );
+        assert_eq!(
+            first_slot_peer(&node.migrating_raw, 2),
+            Some(b"peer\xc2\xa0id".as_slice())
+        );
+    }
+    #[test]
+    fn byte_id_query_lowercase_preserves_nonascii_and_c_string_boundary() {
+        assert_eq!(lower_id_query(b"AB\xff"), b"ab\xff");
+        assert_eq!(lower_id_query(b"AB\0ignored"), b"ab");
+    }
+    #[test]
+    fn byte_id_display_json_and_filename_preserve_raw_name() {
+        let mut id = vec![b'a'; 39];
+        id.push(0xff);
+        let node = byte_id_node(&id, None, &id);
+        assert!(
+            node_info_bytes(&node, 0, 0)
+                .windows(id.len())
+                .any(|part| part == id)
+        );
+        let mut expected = b"\"name\": \"".to_vec();
+        expected.extend_from_slice(&id);
+        expected.push(b'"');
+        assert!(
+            node_json(&node, 0)
+                .windows(expected.len())
+                .any(|part| part == expected)
+        );
+        let mut filename = b"redis-node-127.0.0.1-7000-".to_vec();
+        filename.extend_from_slice(&id);
+        filename.extend_from_slice(b".rdb");
+        assert_eq!(backup_node_filename(&node), filename);
+    }
+    // Source4472/4496 lowercase only the query;7928 is independently strcasecmp.
+    #[test]
+    fn byte_id_comparisons_remain_call_specific_and_prefix_is_first_match() {
+        assert!(id_matches_lowered_query(b"ab\xff", b"AB\xff"));
+        assert!(!id_matches_lowered_query(b"AB\xff", b"AB\xff"));
+        assert_ne!(b"AB\xff", b"ab\xff"); // exact peer/summary/affinity identity
+        assert!(replica_matches_delete_query(b"AB\xff", b"ab\xff"));
+        let ids = [b"ab\xffone".as_slice(), b"ab\xfftwo".as_slice()];
+        assert_eq!(
+            ids.iter()
+                .position(|id| id_has_lowered_prefix(id, b"AB\xff")),
+            Some(0)
+        );
+    }
+    #[test]
+    fn byte_id_serialized_requests_keep_original_query_and_peer_bytes() {
+        let query = b"B\xff\0ignored";
+        let mut wire = Vec::new();
+        crate::resp::write_command(&mut wire, &id_command(&["CLUSTER", "FORGET"], query)).unwrap();
+        assert_eq!(
+            wire,
+            b"*3\r\n$7\r\nCLUSTER\r\n$6\r\nFORGET\r\n$2\r\nB\xff\r\n"
+        );
+        wire.clear();
+        crate::resp::write_command(&mut wire, &id_command(&["CLUSTER", "REPLICATE"], b"b\xff"))
+            .unwrap();
+        assert_eq!(
+            wire,
+            b"*3\r\n$7\r\nCLUSTER\r\n$9\r\nREPLICATE\r\n$2\r\nb\xff\r\n"
+        );
+        wire.clear();
+        crate::resp::write_command(
+            &mut wire,
+            &move_slot_setslot_args("2", MoveSlotState::Migrating, b"b\xff"),
+        )
+        .unwrap();
+        assert_eq!(wire, b"*5\r\n$7\r\nCLUSTER\r\n$7\r\nSETSLOT\r\n$1\r\n2\r\n$9\r\nmigrating\r\n$2\r\nb\xff\r\n");
+        assert_eq!(
+            id_message(b"prefix ", query, b" suffix\n"),
+            b"prefix B\xff suffix\n"
+        );
+    }
+    #[test]
+    fn byte_id_replica_display_json_and_affinity_use_exact_raw_reference() {
+        let master = b"a\xff";
+        let node = byte_id_node(b"c\xff", Some(master), b"b\xff");
+        assert!(node_info_bytes(&node, 0, 0).ends_with(b"replicates a\xff"));
+        let expected = b"\"replicate\": \"a\xff\"";
+        assert!(
+            node_json(&node, 0)
+                .windows(expected.len())
+                .any(|part| part == expected)
+        );
+        let a = byte_id_node(b"a\xff", None, b"unused");
+        let b = byte_id_node(b"a\xfe", None, b"unused");
+        let replica = byte_id_node(b"r", Some(b"a\xff"), b"unused");
+        assert_eq!(affinity_score(&[a, b, replica]).0, 10000);
+    }
+    // Source5933–5956 cuts the peer at its first ], ignoring suffix bytes.
+    #[test]
+    fn byte_id_bracket_peer_stops_at_first_close_with_crlf_or_suffix() {
+        for marker in [b"->-".as_slice(), b"-<-"] {
+            for suffix in [b"]\r\n".as_slice(), b"]ignored\r\n"] {
+                let mut line =
+                    b"id 127.0.0.1:7000 myself,master - 0 0 1 connected 0-16383 [2".to_vec();
+                line.extend_from_slice(marker);
+                line.extend_from_slice(b"peer\xff");
+                line.extend_from_slice(suffix);
+                let node = parse_nodes(&line).unwrap().remove(0);
+                let pairs = if marker == b"->-" {
+                    &node.migrating_raw
+                } else {
+                    &node.importing_raw
+                };
+                assert_eq!(pairs, &vec![(b"2".to_vec(), b"peer\xff".to_vec())]);
+                assert!(node.slots.contains(&16383));
+            }
+        }
+    }
+    #[test]
+    fn byte_id_crlf_retains_ordinary_final_slot_range() {
+        let node = parse_nodes(b"id 127.0.0.1:7000 myself,master - 0 0 1 connected 0-16383\r\n")
+            .unwrap()
+            .remove(0);
+        assert_eq!(node.slots.len(), 16384);
     }
     fn ordered_metadata_node(importing: bool) -> NodeInfo {
         let marker = if importing { "-<-" } else { "->-" };
@@ -3708,7 +3984,7 @@ mod tests {
     fn ordered_snapshot_does_not_change_numeric_repair_map_semantics() {
         let node = ordered_metadata_node(false);
         assert_eq!(node.migrating.len(), 1);
-        assert_eq!(node.migrating.get(&2), Some(&"C".repeat(40)));
+        assert_eq!(node.migrating.get(&2), Some(&vec![b'C'; 40]));
         assert_eq!(
             node.migrating_raw,
             vec![
@@ -3731,8 +4007,8 @@ mod tests {
         ] {
             let line = format!("{id} 127.0.0.1:7000 {flags} {master_id} 0 0 1 connected 0\n");
             let nodes = parse_nodes(line.as_bytes()).unwrap();
-            assert_eq!(nodes[0].replica.as_deref(), expected);
-            assert_eq!(nodes[0].id, id);
+            assert_eq!(nodes[0].replica.as_deref(), expected.map(str::as_bytes));
+            assert_eq!(nodes[0].id, id.as_bytes());
         }
     }
     // Source4472/4496 lowercases the query ONLY, then compares raw stored ID.
@@ -3751,7 +4027,7 @@ mod tests {
             config: &config,
             nodes: vec![Node {
                 info: NodeInfo {
-                    id: "A".repeat(40),
+                    id: vec![b'A'; 40],
                     ..NodeInfo::default()
                 },
                 session,
@@ -3761,7 +4037,7 @@ mod tests {
         };
         assert_eq!(manager.find_id("A".repeat(40).as_bytes()), None);
         assert_eq!(manager.find_id("a".repeat(40).as_bytes()), None);
-        manager.nodes[0].info.id = "a".repeat(40);
+        manager.nodes[0].info.id = vec![b'a'; 40];
         assert_eq!(manager.find_id("A".repeat(40).as_bytes()), Some(0));
         assert_eq!(manager.find_id("a".repeat(40).as_bytes()), Some(0));
     }
