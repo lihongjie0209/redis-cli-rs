@@ -10,6 +10,7 @@ pub mod key_analysis;
 pub mod modes;
 pub mod output;
 pub mod resp;
+pub mod runtime_signals;
 pub mod session;
 pub mod terminal;
 pub mod tls;

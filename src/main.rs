@@ -31,6 +31,7 @@ extern "C" fn interactive_interrupt(_: libc::c_int) {
 }
 
 fn main() -> ExitCode {
+    redis_cli_rs::runtime_signals::restore_inherited_sigpipe();
     match run() {
         Ok(code) => ExitCode::from(code),
         Err(error) => {

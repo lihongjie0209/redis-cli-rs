@@ -36,11 +36,38 @@ impl Read for Transport {
 impl Write for Transport {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         match self {
-            Self::Tcp(s) => s.write(buf),
+            Self::Tcp(s) => {
+                #[cfg(unix)]
+                {
+                    use std::os::fd::AsRawFd;
+                    // SAFETY: buf is readable and Session owns this fd. Flags
+                    // zero preserve inherited SIGPIPE, unlike Rust MSG_NOSIGNAL.
+                    let size =
+                        unsafe { libc::send(s.as_raw_fd(), buf.as_ptr().cast(), buf.len(), 0) };
+                    if size < 0 {
+                        Err(io::Error::last_os_error())
+                    } else {
+                        Ok(size as usize)
+                    }
+                }
+                #[cfg(not(unix))]
+                {
+                    s.write(buf)
+                }
+            }
             #[cfg(feature = "tls")]
             Self::Tls(stream) => stream.write(buf),
             #[cfg(unix)]
-            Self::Unix(s) => s.write(buf),
+            Self::Unix(s) => {
+                use std::os::fd::AsRawFd;
+                // SAFETY: buf and the live Unix socket descriptor are valid.
+                let size = unsafe { libc::write(s.as_raw_fd(), buf.as_ptr().cast(), buf.len()) };
+                if size < 0 {
+                    Err(io::Error::last_os_error())
+                } else {
+                    Ok(size as usize)
+                }
+            }
         }
     }
     fn flush(&mut self) -> io::Result<()> {
