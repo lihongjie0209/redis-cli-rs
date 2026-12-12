@@ -143,6 +143,7 @@ def main():
     p.add_argument('--oracle-baseline', type=Path)
     p.add_argument('--oracle-sha256')
     p.add_argument('--artifacts', type=Path, required=True)
+    p.add_argument('--strict-compatible-gate', action='store_true')
     a = p.parse_args()
     if os.name != 'nt' or bool(a.oracle) == bool(a.candidate):
         p.error('native Windows and exactly one oracle/candidate required')
@@ -154,9 +155,24 @@ def main():
     summary = dict(kind='native-CRT-buffering-oracle' if a.oracle else 'valid-PUSH-held-inband',
                    binary_sha256=sha(binary), tool_sha256=sha(Path(__file__)),
                    rows=oracle(binary) if a.oracle else [candidate(binary)])
+    if a.strict_compatible_gate:
+        if not a.candidate:
+            p.error('strict gate requires candidate')
+        row = summary['rows'][0]
+        peer = row['peer']
+        checks = dict(held_stdout_empty=row['held_stdout_hex'] == '',
+                      exact_final=row['stdout_hex'] == b'notice\npayload\nPONG\n'.hex(),
+                      status_zero=row['status'] == 0, empty_stderr=row['stderr_hex'] == '',
+                      gate_ready=row['gate_ready'], alive_before_release=row['alive_before_release'],
+                      no_timeout=not row['timeout'], complete_wire=peer['raw_hex'] == PING.hex(),
+                      no_peer_errors=not peer['errors'], push_sent=peer['push_sent'],
+                      released=peer['release_gate'], worker_stopped=peer['worker_stopped'],
+                      readers_stopped=row['readers_stopped'])
+        summary.update(assertions=checks, passed=all(checks.values()))
     (a.artifacts/'summary.json').write_text(json.dumps(summary, indent=2)+'\n')
     print(json.dumps(summary))
+    return 1 if summary.get('passed') is False else 0
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())
