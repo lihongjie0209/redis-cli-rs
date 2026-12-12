@@ -409,6 +409,10 @@ fn open_slots_warning(keys: &[Vec<u8>]) -> Vec<u8> {
     message
 }
 
+fn open_slots_warning_if_present(keys: &[Vec<u8>]) -> Option<Vec<u8>> {
+    (!keys.is_empty()).then(|| open_slots_warning(keys))
+}
+
 struct Node {
     info: NodeInfo,
     session: Session,
@@ -885,9 +889,8 @@ impl<'a> Manager<'a> {
                 raw_open_keys.extend(pairs.iter().map(|(slot, _)| slot.clone()));
             }
         }
-        if !open.is_empty() {
+        if let Some(message) = open_slots_warning_if_present(&raw_open_keys) {
             success = false;
-            let message = open_slots_warning(&raw_open_keys);
             let _ = crate::stdio::stdout().write_all(&raw_log_bytes(2, &message, color_term()));
             if fix {
                 for slot in open {
@@ -3259,6 +3262,27 @@ mod tests {
         assert_eq!(
             open_slots_warning(&[b"0002".to_vec(), b"0002".to_vec()]),
             b"[WARNING] The following slots are open: 0002.\n"
+        );
+    }
+    // redis-cli.c7103–7169 gates the union warning/check failure on the raw
+    // open_slots dictionary, not the independently parsed numeric repair set.
+    #[test]
+    fn raw_open_state_requests_check_failure_even_without_numeric_repair_slot() {
+        let line = format!(
+            "{} 127.0.0.1:7000 myself,master - 0 0 1 connected 0-16383 [2tail->-{}]\n",
+            "a".repeat(40),
+            "B".repeat(40)
+        );
+        let node = parse_nodes(line.as_bytes()).unwrap().remove(0);
+        assert!(node.migrating.is_empty());
+        let keys = node
+            .migrating_raw
+            .iter()
+            .map(|(slot, _)| slot.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            open_slots_warning_if_present(&keys),
+            Some(b"[WARNING] The following slots are open: 2tail.\n".to_vec())
         );
     }
     fn ordered_metadata_node(importing: bool) -> NodeInfo {
