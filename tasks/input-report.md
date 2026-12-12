@@ -316,3 +316,37 @@ Added ordinary and delayed password+pipe state cases for both password flags. Ra
 Final fresh full expanded audit **/tmp/option-fuzz-all-current/summary.json**: **1047 cases PER noTLS/TLS build;105/105 option spellings each;2038 healthy-equal;0 mismatches;56 held records** (48 exceptional numeric/possible UB +8 random pipe sentinel records). All8 pipe semantic records true for both roles. Candidate snapshots noTLS99e2622b59e0fa8622c85ddc2dbf967546dc8256b4c2247be9595d39820b3ef0 and TLS2c9afa033491de35aa22e1f4d204af873ab5e962fe90b227c5fbce9da1980533. Run returns1 because held records are not silently promoted to healthy; no timeout/crash counted healthy. Current tool and exact binaries snapshotted inside artifact folder. Old972/981 failures and reconnect crash fixture remain intact.
 
 Checks: python3 -m py_compile passes; all selected boundary/interval/pipe and full matrix executed with deadlines. No production edits. Earlier approved Rust warning regressions9eef47f integrated GREEN by parent; this stage edits ONLY tools/option-fuzz.py/report. Commit SHA is current commit containing this section; earlier useful tool aff78b7 remains independently runnable. Parent/tester notified with exact paths. Whole-CLI goal remains active beyond this deterministic corpus and explicit held cases; await review/new assignment after delivery.
+
+## Raw replication header helper (new ownership, unregistered)
+
+Implemented **src/replication.rs only**, plus this report. No modes/main/module-registration edits. Public API:
+```
+pub fn send_sync(session: &mut Session, send_sync: bool,
+                 diagnostic: &mut dyn std::io::Write)
+    -> Result<SyncHeader, SyncError>;
+pub struct SyncError(pub Vec<u8>);
+pub struct SyncHeader {
+    pub length: Option<u64>,
+    pub marker: Option<[u8; 40]>,
+    pub full_mode: bool,
+}
+```
+All types derive Clone/Debug/PartialEq/Eq. Parent accepted the zero representation explicitly: nonzero numeric is Some(length)/None/full=true; numeric zero (including malformed numeric prefixes) is None/Some([0;40])/full=true; EOF marker is None/Some(exact40)/full=true; CONTINUE is None/None/full=false. Parent's download caller with source out_full_mode=NULL must map CONTINUE to static zero marker separately. Diagnostic writer errors are ignored, as upstream ignores fprintf failures; SyncError contains only the fatal bytes, while prior PSYNC diagnostic is already emitted.
+
+Exact source provenance: Redis **666220065b7cd5073fde6d176dbd278b510c263c**, src/redis-cli.c:9385–9458 `sendSync`. Preserves raw direct I/O, SYNC command vs empty flush, leading LF suppression only, CR retention, 4095 content-byte stopping point of4096 buffer (leaves newline unread), raw C-string diagnostics with NUL truncation, prefix rather than exact matching of +FULLRESYNC/+CONTINUE, mandatory second line even for CONTINUE, no second-line error-prefix check, decimal strtoull whitespace/sign/numeric-prefix/negative wrapping/overflow saturation, exact40 EOF marker with C strlen sufficiency, numeric zero's static zero marker. No arbitrary payload limit added. Standalone module remains unregistered intentionally for parent integration.
+
+Unit-first source-derived tests: **7 tests pass**, covering all above branches, payload preservation, first/second read EOF, raw nonUTF8/NUL errors and write failures. These are migrated assertions derived from the pinned function, not claims of existing named upstream Tcl test migration. Existing upstream replication/RDB integration suites remain unmigrated by this stage and must be exercised by parent/tester after registration; no server-engine tests copied.
+
+Verification commands:
+```
+rustfmt --check src/replication.rs
+rustc --edition=2021 --test /tmp/replication-harness.rs -o /tmp/replication-tests
+/tmp/replication-tests
+clippy-driver --edition=2021 --test /tmp/replication-harness.rs -o /tmp/replication-clippy-tests -D warnings -A dead_code
+python3 /tmp/check-replication-source.py
+```
+Standalone harness supplies only a minimal Session adapter with the real write_raw/read_raw signatures; tests use an in-memory peer through the same private helper, no sockets/deadlocks. Clippy warning-free (dead_code allowed solely for unregistered public API in standalone harness). Cargo would not compile this unregistered module, so standalone validation is authoritative for this stage; parent must run full cargo checks on integration.
+
+Controlled differential evidence: **/tmp/replication-source-evidence/results.json** contains56 exact matches (28 inputs x send/flush), raw input hex, output/status pairs, pinned source function hash. **write-failure.json** adds2 exact write-failure matches. Script **/tmp/check-replication-source.py** extracts the pinned C function unchanged via git show, compiles it with direct stdin/read and a controlled write stub, and compares to the actual Rust public helper with a stdin Session adapter. Both subprocesses have2s deadlines. Includes full/continue/second-line EOF, malformed numeric/overflow/NUL, raw EOF marker, incomplete/leadingLF/CR, 4094/4095-byte headers; no normalization. Reference/candidate generated harness sources and executables retained in that folder. No crashes or timeouts occurred in these58 cases; this is helper-level evidence, not full CLI/network parity or a claim that UB inputs cannot crash upstream.
+
+Remaining integration: parent must register module and consume it in download/replica; TLS Session transport is reused but no dedicated TLS fixture executed here. No helper functionality intentionally left unsupported. Full CLI RDB writing, final diagnostics and partial-stream behavior belong to parent. Commit is current commit containing this section; report and SHA sent to parent/tester, then await further assignment.
