@@ -132,3 +132,34 @@ Runner also records original ok/error counts and recognizes socket path blockers
 from underlying Redis logs instead of trusting Tcl's busy-port diagnostic.
 Four harness unittests pass. No rerun needed for this metadata-only addition.
 Interactive :set preferences remain an explicit candidate gap.
+
+## Round completion / handoff
+
+Ready for parent integration; waiting for further validation instructions.
+Delivered commits: 93dc3bd (initial), 3202ed6 (fixture/provenance correction),
+d133676 (141-case milestone), 3f84484 (original Tcl runner), 71281fe (149-case
+expanded suite), 71fe3d0 (short overlay regression/evidence), plus final report
+commit containing this section. Parent must integrate, no branches merged here.
+
+Current checks: Python compilation passes; four harness unit tests pass. Exact
+redirected candidate result 149/149; reference original integration 91 original
+assertions/exit0; candidate original integration timed out after eight line
+editor/search failures. Parent reports separate PTY ordinary 112 cases and seven
+BigNumber cases; these are parent evidence, not claimed rerun by this agent.
+
+Four parent-verified additional probes remain NOT persisted here at this round
+boundary: manual AUTH retry SELECT, graceful AUTH EOF preceding invalid quoted
+argv, directory stdin -x error, directory stdin REPL EOF behavior. Parent retained
+/tmp/rcli-input-review.py and reported byte equality after fixes. They must be
+migrated before being counted as permanent regression coverage. Bare HELP/? also
+not in this external suite yet. No broad work started after checkpoint request.
+
+Known gaps: full interactive PTY/editor/history/hints/completion/:set; original
+cluster unit unrun; many options/modes in docs/coverage.md lack executable tests;
+malformed-protocol and asynchronous/reconnect cases incomplete; all unexecuted
+original candidate assertions remain unresolved. No full parity accepted.
+
+Source/binary provenance: shared build-manifest.json is authoritative; parent
+owns docs/reference.json synchronization. Builder never mutates source checkout;
+all test overlays retained independently from .reference. No external unrelated
+processes cleaned up. Final report delivered and agent remains available.
