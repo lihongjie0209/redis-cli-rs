@@ -1,0 +1,320 @@
+{
+  "manifest": {
+    "source_pin": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "binary_sha256": "295ffaf0bcb64dccdd61023f8b9bf7ccbc1efea269e1db61bb12c5d5f62336cb",
+    "tool_sha256": "c03e037582394856f8f7600c96c5bd071f70c9a47156f3195bfa93bacbbe21b4",
+    "runtime": {
+      "os_name": "posix",
+      "system": "Linux",
+      "python": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+      "executable": "/usr/bin/python3"
+    },
+    "timeout_seconds": 8,
+    "source_baseline_sha256": null,
+    "policies": "Exact deterministic bytes/status; raw random ECHO and timing separately retained; no transport/TLS/signal injection"
+  },
+  "results": [
+    {
+      "case": "buffered-eof",
+      "reference": {
+        "status": {
+          "raw_returncode": 1,
+          "windows_dword": null,
+          "posix_signal": null
+        },
+        "timeout": false,
+        "owned_pid": 240385,
+        "stdout_hex": "416c6c2064617461207472616e736665727265642e2057616974696e6720666f7220746865206c617374207265706c792e2e2e0a",
+        "stderr_hex": "455252206f776e65640a",
+        "peer": {
+          "commands_hex": [
+            [
+              "50494e47"
+            ],
+            [
+              "4543484f",
+              "29807d6551d5702608e32f110f2cf0d0c9e333b5"
+            ]
+          ],
+          "raw_hex": "2a310d0a24340d0a50494e470d0a0d0a2a320d0a24340d0a4543484f0d0a2432300d0a29807d6551d5702608e32f110f2cf0d0c9e333b50d0a",
+          "marker_hex": "29807d6551d5702608e32f110f2cf0d0c9e333b5",
+          "known_wire_valid": true,
+          "response_hex": "2d455252206f776e65640d0a2b4f4b0d0a",
+          "response_sent": true,
+          "halfclose_write": true,
+          "server_reset_injected": false,
+          "close_kind": "client-eof",
+          "trailing_client_hex": "",
+          "events": [
+            {
+              "event": "ping-complete",
+              "monotonic_ns": 245632123117614
+            },
+            {
+              "event": "eof-echo-complete",
+              "monotonic_ns": 245632123138223
+            },
+            {
+              "event": "response-sent",
+              "monotonic_ns": 245632123238435
+            },
+            {
+              "event": "orderly-write-halfclose",
+              "monotonic_ns": 245632123258553
+            }
+          ],
+          "errors": [],
+          "worker_stopped": true,
+          "forced_socket_cleanup": false
+        },
+        "elapsed_ns": 2232529,
+        "echo_randomness": "Raw 20 bytes retained; not normalized or asserted equal across processes",
+        "assertions": {
+          "status": true,
+          "stdout": true,
+          "stderr": true,
+          "no_timeout": true,
+          "wire_shape": true,
+          "marker20": true,
+          "response_sent": true,
+          "no_trailing_client": true,
+          "no_fixture_error": true,
+          "worker_stopped": true,
+          "no_forced_cleanup": true,
+          "orderly_client_close": true,
+          "orderly_peer_halfclose": true
+        },
+        "passed": true
+      },
+      "reference_self": {
+        "status": {
+          "raw_returncode": 1,
+          "windows_dword": null,
+          "posix_signal": null
+        },
+        "timeout": false,
+        "owned_pid": 240387,
+        "stdout_hex": "416c6c2064617461207472616e736665727265642e2057616974696e6720666f7220746865206c617374207265706c792e2e2e0a",
+        "stderr_hex": "455252206f776e65640a",
+        "peer": {
+          "commands_hex": [
+            [
+              "50494e47"
+            ],
+            [
+              "4543484f",
+              "29807d6551d5702608e32f110f2cf0d0c9e333b5"
+            ]
+          ],
+          "raw_hex": "2a310d0a24340d0a50494e470d0a0d0a2a320d0a24340d0a4543484f0d0a2432300d0a29807d6551d5702608e32f110f2cf0d0c9e333b50d0a",
+          "marker_hex": "29807d6551d5702608e32f110f2cf0d0c9e333b5",
+          "known_wire_valid": true,
+          "response_hex": "2d455252206f776e65640d0a2b4f4b0d0a",
+          "response_sent": true,
+          "halfclose_write": true,
+          "server_reset_injected": false,
+          "close_kind": "client-eof",
+          "trailing_client_hex": "",
+          "events": [
+            {
+              "event": "ping-complete",
+              "monotonic_ns": 245632126713526
+            },
+            {
+              "event": "eof-echo-complete",
+              "monotonic_ns": 245632126731237
+            },
+            {
+              "event": "response-sent",
+              "monotonic_ns": 245632126822953
+            },
+            {
+              "event": "orderly-write-halfclose",
+              "monotonic_ns": 245632126839999
+            }
+          ],
+          "errors": [],
+          "worker_stopped": true,
+          "forced_socket_cleanup": false
+        },
+        "elapsed_ns": 2255851,
+        "echo_randomness": "Raw 20 bytes retained; not normalized or asserted equal across processes",
+        "assertions": {
+          "status": true,
+          "stdout": true,
+          "stderr": true,
+          "no_timeout": true,
+          "wire_shape": true,
+          "marker20": true,
+          "response_sent": true,
+          "no_trailing_client": true,
+          "no_fixture_error": true,
+          "worker_stopped": true,
+          "no_forced_cleanup": true,
+          "orderly_client_close": true,
+          "orderly_peer_halfclose": true
+        },
+        "passed": true
+      },
+      "source_expectations_valid": true,
+      "reference_self_deterministic_equal": true,
+      "passed": true
+    },
+    {
+      "case": "delayed-marker",
+      "reference": {
+        "status": {
+          "raw_returncode": 0,
+          "windows_dword": null,
+          "posix_signal": null
+        },
+        "timeout": false,
+        "owned_pid": 240389,
+        "stdout_hex": "416c6c2064617461207472616e736665727265642e2057616974696e6720666f7220746865206c617374207265706c792e2e2e0a4c617374207265706c792072656365697665642066726f6d207365727665722e0a6572726f72733a20302c207265706c6965733a20310a",
+        "stderr_hex": "",
+        "peer": {
+          "commands_hex": [
+            [
+              "50494e47"
+            ],
+            [
+              "4543484f",
+              "29807d6551d5702608e32f110f2cf0d0c9e333b5"
+            ]
+          ],
+          "raw_hex": "2a310d0a24340d0a50494e470d0a0d0a2a320d0a24340d0a4543484f0d0a2432300d0a29807d6551d5702608e32f110f2cf0d0c9e333b50d0a",
+          "marker_hex": "29807d6551d5702608e32f110f2cf0d0c9e333b5",
+          "known_wire_valid": true,
+          "response_hex": "2b504f4e470d0a2432300d0a29807d6551d5702608e32f110f2cf0d0c9e333b50d0a",
+          "response_sent": true,
+          "halfclose_write": false,
+          "server_reset_injected": false,
+          "close_kind": "client-eof",
+          "trailing_client_hex": "",
+          "events": [
+            {
+              "event": "ping-complete",
+              "monotonic_ns": 245632131595579
+            },
+            {
+              "event": "eof-echo-complete",
+              "monotonic_ns": 245632131618837
+            },
+            {
+              "event": "delay-start",
+              "monotonic_ns": 245632131620108
+            },
+            {
+              "event": "delay-finished",
+              "monotonic_ns": 245633531768542
+            },
+            {
+              "event": "response-sent",
+              "monotonic_ns": 245633531883734
+            }
+          ],
+          "errors": [],
+          "worker_stopped": true,
+          "forced_socket_cleanup": false
+        },
+        "elapsed_ns": 1402533964,
+        "echo_randomness": "Raw 20 bytes retained; not normalized or asserted equal across processes",
+        "assertions": {
+          "status": true,
+          "stdout": true,
+          "stderr": true,
+          "no_timeout": true,
+          "wire_shape": true,
+          "marker20": true,
+          "response_sent": true,
+          "no_trailing_client": true,
+          "no_fixture_error": true,
+          "worker_stopped": true,
+          "no_forced_cleanup": true,
+          "orderly_client_close": true,
+          "delay_semantic": true
+        },
+        "passed": true
+      },
+      "reference_self": {
+        "status": {
+          "raw_returncode": 0,
+          "windows_dword": null,
+          "posix_signal": null
+        },
+        "timeout": false,
+        "owned_pid": 240484,
+        "stdout_hex": "416c6c2064617461207472616e736665727265642e2057616974696e6720666f7220746865206c617374207265706c792e2e2e0a4c617374207265706c792072656365697665642066726f6d207365727665722e0a6572726f72733a20302c207265706c6965733a20310a",
+        "stderr_hex": "",
+        "peer": {
+          "commands_hex": [
+            [
+              "50494e47"
+            ],
+            [
+              "4543484f",
+              "8df68be83aa6576f147286ab969f5c9261ee56e7"
+            ]
+          ],
+          "raw_hex": "2a310d0a24340d0a50494e470d0a0d0a2a320d0a24340d0a4543484f0d0a2432300d0a8df68be83aa6576f147286ab969f5c9261ee56e70d0a",
+          "marker_hex": "8df68be83aa6576f147286ab969f5c9261ee56e7",
+          "known_wire_valid": true,
+          "response_hex": "2b504f4e470d0a2432300d0a8df68be83aa6576f147286ab969f5c9261ee56e70d0a",
+          "response_sent": true,
+          "halfclose_write": false,
+          "server_reset_injected": false,
+          "close_kind": "client-eof",
+          "trailing_client_hex": "",
+          "events": [
+            {
+              "event": "ping-complete",
+              "monotonic_ns": 245633534982387
+            },
+            {
+              "event": "eof-echo-complete",
+              "monotonic_ns": 245633534990727
+            },
+            {
+              "event": "delay-start",
+              "monotonic_ns": 245633534991966
+            },
+            {
+              "event": "delay-finished",
+              "monotonic_ns": 245634935194415
+            },
+            {
+              "event": "response-sent",
+              "monotonic_ns": 245634935356346
+            }
+          ],
+          "errors": [],
+          "worker_stopped": true,
+          "forced_socket_cleanup": false
+        },
+        "elapsed_ns": 1402008504,
+        "echo_randomness": "Raw 20 bytes retained; not normalized or asserted equal across processes",
+        "assertions": {
+          "status": true,
+          "stdout": true,
+          "stderr": true,
+          "no_timeout": true,
+          "wire_shape": true,
+          "marker20": true,
+          "response_sent": true,
+          "no_trailing_client": true,
+          "no_fixture_error": true,
+          "worker_stopped": true,
+          "no_forced_cleanup": true,
+          "orderly_client_close": true,
+          "delay_semantic": true
+        },
+        "passed": true
+      },
+      "source_expectations_valid": true,
+      "reference_self_deterministic_equal": true,
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "source_expectations_valid": true
+}
