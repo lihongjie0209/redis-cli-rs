@@ -22,3 +22,16 @@ copy server-engine tests and report them as CLI coverage. Minimize discovered
 bugs into parser/input/formatter unit regressions before implementation fixes;
 retain differential and integration verification. Pure rendering migration is
 owned by the protocol agent; external fixtures here exercise every output mode.
+
+Run original pinned Tcl assertions unchanged in a fresh archive overlay:
+
+```
+python3 tools/run-upstream-tests.py --candidate /path/to/redis-cli --server /path/to/redis-server --timeout 45 --baseport 22111 --artifacts /tmp/original-cli
+```
+
+`--suite cluster` selects `unit/cluster/cli`; `--single` can select another
+original unit. Tcl 8.5+ and Git/tar must already be installed. No dependencies
+are fetched, no assertion is edited, and no build/reference source is reused.
+The disposable source overlay, stdout/stderr and manifest remain for inspection.
+Timeout is a failure (exit124); cleanup targets only this runner's process group.
+The manifest records exact binary hashes, Tcl invocation, source SHA and status.

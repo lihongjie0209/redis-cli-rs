@@ -79,3 +79,14 @@ cargo test --locked and clippy --locked cannot run in this testing worktree:
 Cargo.lock absent in base checkout, and owned scope excludes lockfile. Parent
 reports 47 integrated unit tests passing; integrated checks remain parent-owned.
 Commit for final milestone follows; original Tcl runner is next separate commit.
+
+## Original upstream runner
+
+Added tools/run-upstream-tests.py: fresh pinned git archive per run, symlinks
+candidate CLI/reference server into overlay only, original assertions unchanged,
+Tcl dependency checked, no package installs, explicit outer and Tcl deadlines,
+new process group cleanup, retained overlay/logs/manifest and binary hashes.
+Default integration/redis-cli; --suite cluster selects unit/cluster/cli.
+Initial candidate smoke run with 15-second deadline TIMED OUT (exit124), not a
+pass. Evidence: artifacts/upstream-candidate/run-0tvr1hho/result.json in main
+shared workspace. Requested 45-second candidate/reference runs follow.
