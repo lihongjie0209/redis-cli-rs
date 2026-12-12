@@ -36,7 +36,7 @@ Build TLS separately:
 cargo build --locked --features tls --target-dir target-tls
 ```
 
-This is a local Git repository with no remote configured. Publication and licensing are undecided (`publish = false`). Upstream text fixtures carry upstream provenance; this repository does not grant a new license to that material.
+This is a local Git repository with no remote configured. A public GitHub repository, cross-platform CI executables and a 0.1.0 release are requested after acceptance; see [release work](tasks/release-0.1.0.md). Licensing remains unresolved (`publish = false`). Upstream text fixtures carry upstream provenance; this repository does not grant a new license to that material.
 
 To run the original upstream CLI integration assertions in a disposable source overlay:
 
