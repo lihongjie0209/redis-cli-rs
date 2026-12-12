@@ -98,6 +98,18 @@ class FixtureTests(unittest.TestCase):
             self.assertEqual(ldb.expected_state('--ldb', name), [None, None])
         self.assertEqual(ldb.expected_state('--ldb-sync-mode', 'abort-before-write'), [None, None])
 
+    def test_fixture_idle_budget_exceeds_stat_sleep(self):
+        import time
+        fixture = diff.Fixture(b'+OK\r\n', idle_timeout=2)
+        try:
+            with socket.create_connection(('127.0.0.1', fixture.port), timeout=2) as conn:
+                time.sleep(1.1)
+                diff.command(conn, [b'INFO'])
+                self.assertEqual(conn.recv(1024), b'+OK\r\n')
+        finally:
+            fixture.close()
+        self.assertEqual(fixture.errors, [])
+
     def test_hello_bulk_key(self):
         fixture = diff.Fixture(b'+OK\r\n')
         try:

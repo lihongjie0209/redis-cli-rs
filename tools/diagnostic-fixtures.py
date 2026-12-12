@@ -56,6 +56,7 @@ def main():
         directory.mkdir(exist_ok=True)
         outputs = []
         transcripts = []
+        fixture_errors = []
         for role in ('reference', 'candidate'):
             calls = {'INFO': 0}
             def respond(command):
@@ -73,20 +74,19 @@ def main():
                 if command[0].upper() == b'VRANDMEMBER':
                     return b'*0\r\n'
                 return b'?bad\r\n'
-            fixture = diff.Fixture(respond)
+            fixture = diff.Fixture(respond, idle_timeout=2)
             try:
                 result = diff.run(binaries[role]['snapshot'], ['-p', str(fixture.port), *flags], b'', args.timeout)
             finally:
                 fixture.close()
-            if fixture.errors:
-                raise RuntimeError(fixture.errors)
+            fixture_errors.append(fixture.errors)
             outputs.append(result)
             transcripts.append(fixture.commands)
             (directory / (role + '.stdout')).write_bytes(result[0])
             (directory / (role + '.stderr')).write_bytes(result[1])
             (directory / (role + '.json')).write_text(json.dumps({'status': result[2], 'timeout': result[3], 'requests': fixture.commands, 'fixture_errors': fixture.errors}, indent=2))
-        passed = outputs[0] == outputs[1] and transcripts[0] == transcripts[1] and all(result[2] == 1 and not result[3] for result in outputs)
-        results.append({'case': name, 'passed': passed})
+        passed = not any(fixture_errors) and outputs[0] == outputs[1] and transcripts[0] == transcripts[1] and all(result[2] == 1 and not result[3] for result in outputs)
+        results.append({'case': name, 'passed': passed, 'fixture_errors': fixture_errors})
         print(('PASS ' if passed else 'FAIL ') + name, flush=True)
     (root / 'summary.json').write_text(json.dumps({'binaries': binaries, 'cases': results}, indent=2) + '\n')
     return int(any(not item['passed'] for item in results))

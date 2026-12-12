@@ -37,7 +37,8 @@ def request(stream):
 
 
 class Fixture:
-    def __init__(self, reply, auth_eof=False, close_after_reply=False):
+    def __init__(self, reply, auth_eof=False, close_after_reply=False, idle_timeout=1):
+        self.idle_timeout = idle_timeout
         self.auth_eof = auth_eof
         self.close_after_reply = close_after_reply
         self.reply = reply
@@ -62,7 +63,7 @@ class Fixture:
                 return
             try:
                 with conn:
-                    conn.settimeout(1)
+                    conn.settimeout(self.idle_timeout)
                     stream = conn.makefile('rb')
                     while not self.stop.is_set():
                         args = request(stream)

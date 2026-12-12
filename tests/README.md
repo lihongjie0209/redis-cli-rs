@@ -84,3 +84,22 @@ raw stderr and a separate `byte_equal` value are always retained. These semantic
 checks never count as byte equality, and a successful Rust restart is still an
 observable status/state mismatch against this pinned reference. No original
 scripting server-engine suite is claimed migrated by these CLI tests.
+
+Additional real diagnostics are explicitly semantic:
+
+```
+python3 tools/diagnostic-semantics.py --reference /path/ref --candidate /path/candidate --server /path/server --artifacts /tmp/diagnostic-semantic
+```
+
+Raw output remains retained. Intrinsic timing and SIGINT reports receive numeric
+invariant checks; LRU uses actual stdout PTY, real Redis, sampled MONITOR250SET/
+250GET batches and default SIGINT status. Vector tests use16 real vectors, actual
+VEMB retrieval, nativeFP32 EF/TRUTH queries and threshold/unchanged-vector checks.
+Time/PID-seeded rates and random payloads are not claimed byte equal. MONITOR
+sampling is explicitly capped at800 records/2MB; it is not a full-wire transcript.
+
+`tools/cluster-reconnect-regression.py` permanently retains the source-close-SCAN
+cluster import failure probe, including repeated reference failures, exact raw
+streams/status, empty database state and immutable hashes. Use a new artifact
+directory and non-conflicting baseport. It remains a failure unless the entire
+observed tuple matches; a successful candidate is not silently accepted.

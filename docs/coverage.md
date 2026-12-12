@@ -2,119 +2,119 @@
 
 Reference: `666220065b7cd5073fde6d176dbd278b510c263c`. Source: `/root/code/redis` (read-only).
 
-This is an inventory, not a full compatibility claim. Every row starts as a gap unless a concrete test mapping is listed. Default pinned reference is BUILD_TLS=no. A separate BUILD_TLS=yes sibling and original82-scenario TLS reference suite are recorded; default and TLS matrices are distinguished in named evidence. Integrated candidate TLS82 and CLI identity13 pass on recorded builds; feature/default argument and byte fixture matrices remain separate.
+This is an inventory, not a full compatibility claim. Independent argv audit covers all105 source option names in default/TLS matrices (972 cases each;1862 healthy,34 mismatches,48 separately classified exceptions in initial audit). That evidence is in input report and /tmp/option-fuzz-complete; failing interactions are not accepted. Every row starts as a gap unless a concrete test mapping is listed. Default pinned reference is BUILD_TLS=no. A separate BUILD_TLS=yes sibling and original82-scenario TLS reference suite are recorded; default and TLS matrices are distinguished in named evidence. Integrated candidate TLS82 and CLI identity13 pass on recorded builds; feature/default argument and byte fixture matrices remain separate.
 
 ## Complete literal options inventory
 
-Extracted from all option literals in pinned `src/redis-cli.c`, including undocumented aliases and cluster-manager flags. A listed flag may be compile-time gated; presence does not imply support in the Rust candidate.
+Extracted from all option literals in pinned `src/redis-cli.c`, including undocumented aliases and cluster-manager flags. Parent6bcd8ee registers paths for all105 options; TLS paths are feature gated and rejected by default as upstream. Registration is implementation evidence only. Byte, semantic and known-failure observations below are separate; unisolated combinations remain open.
 
-| Option | Validation status |
-|---|---|
-| `--askpass` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--bigkeys` | GAP: no executable differential coverage yet |
-| `--cacert` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--cacertdir` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--cert` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--cluster` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--cluster-copy` | GAP: no executable differential coverage yet |
-| `--cluster-fix-with-unreachable-masters` | GAP: no executable differential coverage yet |
-| `--cluster-from` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--cluster-from-askpass` | GAP: no executable differential coverage yet |
-| `--cluster-from-pass` | GAP: no executable differential coverage yet |
-| `--cluster-from-user` | GAP: no executable differential coverage yet |
-| `--cluster-master-id` | GAP: no executable differential coverage yet |
-| `--cluster-only-masters` | GAP: no executable differential coverage yet |
-| `--cluster-only-replicas` | GAP: no executable differential coverage yet |
-| `--cluster-pipeline` | GAP: no executable differential coverage yet |
-| `--cluster-replace` | GAP: no executable differential coverage yet |
-| `--cluster-replicas` | GAP: no executable differential coverage yet |
-| `--cluster-search-multiple-owners` | GAP: no executable differential coverage yet |
-| `--cluster-simulate` | GAP: no executable differential coverage yet |
-| `--cluster-slave` | GAP: no executable differential coverage yet |
-| `--cluster-slots` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--cluster-threshold` | GAP: no executable differential coverage yet |
-| `--cluster-timeout` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--cluster-to` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--cluster-use-empty-masters` | GAP: no executable differential coverage yet |
-| `--cluster-weight` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--cluster-yes` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--count` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--csv` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--cursor` | GAP: no executable differential coverage yet |
-| `--eval` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--functions-rdb` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--help` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--hotkeys` | GAP: no executable differential coverage yet |
-| `--insecure` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--intrinsic-latency` | GAP: no executable differential coverage yet |
-| `--json` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--key` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--keystats` | GAP: no executable differential coverage yet |
-| `--keystats-samples` | GAP: no executable differential coverage yet |
-| `--latency` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--latency-dist` | GAP: no executable differential coverage yet |
-| `--latency-history` | GAP: no executable differential coverage yet |
-| `--latency-percentiles` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--ldb` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--ldb-sync-mode` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--lru-test` | GAP: no executable differential coverage yet |
-| `--memkeys` | GAP: no executable differential coverage yet |
-| `--memkeys-samples` | GAP: no executable differential coverage yet |
-| `--mono` | GAP: no executable differential coverage yet |
-| `--name` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--no-auth-warning` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--no-raw` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--no-verify-hostname` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--pass` | GAP: no executable differential coverage yet |
-| `--pattern` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--pipe` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--pipe-timeout` | GAP: no executable differential coverage yet |
-| `--quoted-input` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--quoted-json` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--quoted-pattern` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--raw` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--rdb` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--replica` | GAP: no executable differential coverage yet |
-| `--scan` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--show-pushes` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--slave` | GAP: no executable differential coverage yet |
-| `--sni` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--stat` | GAP: no executable differential coverage yet |
-| `--test_hint` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--test_hint_file` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--tls` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--tls-ciphers` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--tls-ciphersuites` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--tls-expected-peer-name` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--tls-groups` | GAP: no executable differential coverage yet |
-| `--top` | GAP: no executable differential coverage yet |
-| `--user` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--verbose` | GAP: no executable differential coverage yet |
-| `--version` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--vset-recall` | GAP: no executable differential coverage yet |
-| `--vset-recall-count` | GAP: no executable differential coverage yet |
-| `--vset-recall-ef` | GAP: no executable differential coverage yet |
-| `--vset-recall-ele` | GAP: no executable differential coverage yet |
-| `-2` | GAP: no executable differential coverage yet |
-| `-3` | GAP: no executable differential coverage yet |
-| `-4` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `-6` | GAP: no executable differential coverage yet |
-| `-D` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `-X` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `-a` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `-c` | GAP: no executable differential coverage yet |
-| `-d` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `-e` | GAP: no executable differential coverage yet |
-| `-h` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `-i` | GAP: no executable differential coverage yet |
-| `-n` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `-p` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `-r` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `-s` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `-t` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `-u` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `-v` | GAP: no executable differential coverage yet |
-| `-x` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| Option | Registered implementation | Validation evidence |
+|---|---|---|
+| `--askpass` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--bigkeys` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--cacert` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--cacertdir` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--cert` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--cluster` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--cluster-copy` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-fix-with-unreachable-masters` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-from` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--cluster-from-askpass` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-from-pass` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-from-user` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-master-id` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-only-masters` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-only-replicas` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-pipeline` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-replace` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-replicas` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-search-multiple-owners` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-simulate` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-slave` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-slots` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--cluster-threshold` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-timeout` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--cluster-to` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--cluster-use-empty-masters` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--cluster-weight` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--cluster-yes` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--count` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--csv` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--cursor` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--eval` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--functions-rdb` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--help` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--hotkeys` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--insecure` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--intrinsic-latency` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--json` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--key` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--keystats` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--keystats-samples` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--latency` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--latency-dist` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--latency-history` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--latency-percentiles` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--ldb` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--ldb-sync-mode` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--lru-test` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--memkeys` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--memkeys-samples` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--mono` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--name` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--no-auth-warning` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--no-raw` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--no-verify-hostname` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--pass` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--pattern` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--pipe` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--pipe-timeout` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--quoted-input` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--quoted-json` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--quoted-pattern` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--raw` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--rdb` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--replica` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--scan` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--show-pushes` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--slave` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--sni` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--stat` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--test_hint` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--test_hint_file` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--tls` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--tls-ciphers` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--tls-ciphersuites` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--tls-expected-peer-name` | optional tls feature; default rejection | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--tls-groups` | optional tls feature; default rejection | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--top` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--user` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--verbose` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--version` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `--vset-recall` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--vset-recall-count` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--vset-recall-ef` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `--vset-recall-ele` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `-2` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `-3` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `-4` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `-6` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `-D` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `-X` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `-a` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `-c` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `-d` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `-e` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `-h` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `-i` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `-n` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `-p` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `-r` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `-s` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `-t` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `-u` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
+| `-v` | registered Rust path (parent6bcd8ee) | Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open |
+| `-x` | registered Rust path (parent6bcd8ee) | Partial executable byte or original semantic evidence; combinations/edges open |
 
 ## Modes and behavioral gaps
 
@@ -134,7 +134,7 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | Latency | Integrated original nonTTY16 passed including percentile numeric/monotonic and invalid-list assertions; timing outputs are semantic only |
 | RDB/functions-RDB, pipe, eval | Five selected original reference and candidate scenarios passed; RDB restore semantics checked, not literal dump bytes |
 | Replica | Original disk/diskless scenario passes; PSYNC partial resync edges unresolved |
-| Stat and extra diagnostics | Controlled reference7 prepared; candidate mode flags unresolved until integration |
+| Stat and extra diagnostics | Registered extra paths pass controlled byte/wire7 and real intrinsic/LRU/vector semantic4; buffering and hostile-reply combinations remain open |
 | LDB | Explicit SIGPIPE-ignore fixture36 strict byte/state cases pass; restart4 known reference-crash semantic mismatches and default-signal race remain GAP |
 | Pubsub/tracking pushes | Deterministic push fixture passes; integrated original subscribed TTY and nonTTY both pass; wider async ordering unresolved |
 | Malformed protocol/connection errors/timeouts | Finite frame60 passes reference-self and corrected candidate; wider cases GAP |

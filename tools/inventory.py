@@ -39,15 +39,18 @@ text = source('src/redis-cli.c')
 # Literal option comparisons include undocumented aliases and cluster flags.
 options = sorted(set(re.findall(r'"(--?[A-Za-z0-9][A-Za-z0-9_-]*)"', text)))
 lines = ['# CLI coverage ledger', '', f'Reference: `{sha}`. Source: `/root/code/redis` (read-only).', '',
-         'This is an inventory, not a full compatibility claim. Every row starts as a gap unless a concrete test mapping is listed. Default pinned reference is BUILD_TLS=no. A separate BUILD_TLS=yes sibling and original82-scenario TLS reference suite are recorded; default and TLS matrices are distinguished in named evidence. Integrated candidate TLS82 and CLI identity13 pass on recorded builds; feature/default argument and byte fixture matrices remain separate.', '',
+         'This is an inventory, not a full compatibility claim. Independent argv audit covers all105 source option names in default/TLS matrices (972 cases each;1862 healthy,34 mismatches,48 separately classified exceptions in initial audit). That evidence is in input report and /tmp/option-fuzz-complete; failing interactions are not accepted. Every row starts as a gap unless a concrete test mapping is listed. Default pinned reference is BUILD_TLS=no. A separate BUILD_TLS=yes sibling and original82-scenario TLS reference suite are recorded; default and TLS matrices are distinguished in named evidence. Integrated candidate TLS82 and CLI identity13 pass on recorded builds; feature/default argument and byte fixture matrices remain separate.', '',
          '## Complete literal options inventory', '',
-         'Extracted from all option literals in pinned `src/redis-cli.c`, including undocumented aliases and cluster-manager flags. A listed flag may be compile-time gated; presence does not imply support in the Rust candidate.', '',
-         '| Option | Validation status |', '|---|---|']
-covered = {'--tls','--insecure','--sni','--cacert','--cacertdir','--cert','--key','--tls-ciphers','--tls-ciphersuites','--tls-expected-peer-name','--no-verify-hostname','--ldb','--ldb-sync-mode','--show-pushes','-t','--name','--askpass','-4','--scan','--count','--pattern','--quoted-pattern','--eval','--pipe','--rdb','--functions-rdb','--latency','--latency-percentiles','--test_hint_file','--test_hint','--user','-a','--no-auth-warning','-u','-n','--help','--version','--raw','--no-raw','--csv','--json','--quoted-json','--quoted-input','-d','-D','-x','-X','-r','-h','-p','-s'}
+         'Extracted from all option literals in pinned `src/redis-cli.c`, including undocumented aliases and cluster-manager flags. Parent6bcd8ee registers paths for all105 options; TLS paths are feature gated and rejected by default as upstream. Registration is implementation evidence only. Byte, semantic and known-failure observations below are separate; unisolated combinations remain open.', '',
+         '| Option | Registered implementation | Validation evidence |', '|---|---|---|']
+covered = {'--bigkeys','--memkeys','--keystats','--hotkeys','--cursor','--tls','--insecure','--sni','--cacert','--cacertdir','--cert','--key','--tls-ciphers','--tls-ciphersuites','--tls-expected-peer-name','--no-verify-hostname','--ldb','--ldb-sync-mode','--show-pushes','-t','--name','--askpass','-4','--scan','--count','--pattern','--quoted-pattern','--eval','--pipe','--rdb','--functions-rdb','--latency','--latency-percentiles','--test_hint_file','--test_hint','--user','-a','--no-auth-warning','-u','-n','--help','--version','--raw','--no-raw','--csv','--json','--quoted-json','--quoted-input','-d','-D','-x','-X','-r','-h','-p','-s'}
 cluster_covered = set(re.findall(r'--cluster[A-Za-z0-9_-]*', source('tests/unit/cluster/cli.tcl')))
 covered.update(cluster_covered)
+tls_options = {'--tls','--insecure','--sni','--cacert','--cacertdir','--cert','--key','--tls-ciphers','--tls-ciphersuites','--tls-groups','--tls-expected-peer-name','--no-verify-hostname'}
 for option in options:
-    lines.append(f'| `{option}` | ' + ('Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps' if option in covered else 'GAP: no executable differential coverage yet') + ' |')
+    implementation = 'optional tls feature; default rejection' if option in tls_options else 'registered Rust path (parent6bcd8ee)'
+    evidence = 'Partial executable byte or original semantic evidence; combinations/edges open' if option in covered else 'Not yet isolated in tester byte cases; independent105-option audit exercised all flags; reported interactions remain open'
+    lines.append(f'| `{option}` | {implementation} | {evidence} |')
 lines += ['', '## Modes and behavioral gaps', '',
           '| Mode | Status |', '|---|---|',
           '| Redirected command / binary arguments / stdin -x and -X | Executable partial coverage |',
@@ -64,7 +67,7 @@ lines += ['', '## Modes and behavioral gaps', '',
           '| Latency | Integrated original nonTTY16 passed including percentile numeric/monotonic and invalid-list assertions; timing outputs are semantic only |',
           '| RDB/functions-RDB, pipe, eval | Five selected original reference and candidate scenarios passed; RDB restore semantics checked, not literal dump bytes |',
           '| Replica | Original disk/diskless scenario passes; PSYNC partial resync edges unresolved |',
-          '| Stat and extra diagnostics | Controlled reference7 prepared; candidate mode flags unresolved until integration |',
+          '| Stat and extra diagnostics | Registered extra paths pass controlled byte/wire7 and real intrinsic/LRU/vector semantic4; buffering and hostile-reply combinations remain open |',
           '| LDB | Explicit SIGPIPE-ignore fixture36 strict byte/state cases pass; restart4 known reference-crash semantic mismatches and default-signal race remain GAP |',
           '| Pubsub/tracking pushes | Deterministic push fixture passes; integrated original subscribed TTY and nonTTY both pass; wider async ordering unresolved |',
           '| Malformed protocol/connection errors/timeouts | Finite frame60 passes reference-self and corrected candidate; wider cases GAP |',

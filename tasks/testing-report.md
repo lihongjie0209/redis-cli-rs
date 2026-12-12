@@ -542,3 +542,45 @@ Fifteen then16 Python harness tests pass (signal control, bounded restart catego
 and explicit disconnect state regressions added before harness corrections).
 Core dumps disabled only in owned LDB harness/children; server/debug-fork cleanup
 targets only its own process group. No case deadline or comparison weakened.
+
+### Fresh registered extras, LDB and retained source-reconnect probe
+
+New registered extras candidate: controlled diagnostic7/7 exact stdout/stderr/
+status/wire passes at artifacts/diagnostic-idle-corrected. Reference-self7/7 at
+/tmp/rcli-diagnostic-idle-self. Initial fresh run stopped after2passes because
+fixture idle1s raced upstream stat's intentional1s sleep. Added failing-then-passing
+idle-budget unit; fixture idle2s, overall CLI deadline3s and exact assertions
+unchanged. Harness errors now retained per case instead of losing partial files.
+Initial artifact diagnostic-ready is not a candidate failure classification.
+
+Real semantic4/4 reference-self and candidate pass at
+/tmp/rcli-diagnostic-semantic-reference and artifacts/diagnostic-semantic-candidate:
+intrinsic1s duration +configured3s SIGINT numeric reports; actualPTY LRU row/default
+SIGINT plus real250SET/250GET MONITOR batches/five-byte value/domain/data-size
+checks;16-vector VEMB/nativeFP32 component/EF/TRUTH pairs,100%complete-set average,
+ten recall-threshold rows, graceful SIGINT and unchanged vector content. Raw timing
+and random streams retained, NOT byte compared/normalized. MONITOR sample cap800
+records/2MB explicit; source-seeded generator oracle comparisons remain agent
+provenance. Extra buffering follow-up ee37f926 still needs integration before
+final redirected/merged-stream checks (separate byte-level scope).
+
+Fresh inherited-SIGPIPE/NULL-help-fallback candidate still passes controlled LDB36
+at artifacts/ldb-help-fallback-ready. Default-signal race and restart4 mismatches
+remain OPEN, no successful-restart acceptance implied.
+
+Persisted tools/cluster-reconnect-regression.py from owner's temporary fixture.
+Reference-self2+1 official executions all exactSIGSEGV/empty stderr/identical raw
+stdout on one owned topology. Independent actual mainCLI run5reference repeats
+allSIGSEGV/616bytes; candidate prefunctional integration exits1/622bytes with
+`Server closed the connection\n` instead of reference reconnectUI. All4DBSIZE
+replies remain0. Artifact artifacts/cluster-reconnect-candidate. Owner confirmed
+functional16da8b9 helper not integrated in that binary; its example's0/616bytes
+is separate historical evidence, not silently substituted. Fresh unchanged probe
+awaits parent integration. No status normalized or skipped.
+
+Ownership update: tools/option-fuzz.py is reserved to input agent, as is
+ generate-command-metadata.py; tester does not edit either. Independent source
+option audit reports972cases per default/TLS,105/105names,1862healthy/34mismatches/
+48separate exception cases, artifact /tmp/option-fuzz-complete. Inventory now marks
+all105 registered paths separately from byte/semantic/known-failure evidence.
+No stale unsupported-mode claim; all untested interactions remain open.
