@@ -55,8 +55,8 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | `--latency-dist` | GAP: no executable differential coverage yet |
 | `--latency-history` | GAP: no executable differential coverage yet |
 | `--latency-percentiles` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
-| `--ldb` | GAP: no executable differential coverage yet |
-| `--ldb-sync-mode` | GAP: no executable differential coverage yet |
+| `--ldb` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--ldb-sync-mode` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--lru-test` | GAP: no executable differential coverage yet |
 | `--memkeys` | GAP: no executable differential coverage yet |
 | `--memkeys-samples` | GAP: no executable differential coverage yet |
@@ -134,7 +134,8 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | Latency | Integrated original nonTTY16 passed including percentile numeric/monotonic and invalid-list assertions; timing outputs are semantic only |
 | RDB/functions-RDB, pipe, eval | Five selected original reference and candidate scenarios passed; RDB restore semantics checked, not literal dump bytes |
 | Replica | Original disk/diskless scenario passes; PSYNC partial resync edges unresolved |
-| Stat, LDB | Candidate unresolved; nondeterminism requires semantic assertions |
+| Stat and extra diagnostics | Controlled reference7 prepared; candidate mode flags unresolved until integration |
+| LDB | Explicit SIGPIPE-ignore fixture36 strict byte/state cases pass; restart4 known reference-crash semantic mismatches and default-signal race remain GAP |
 | Pubsub/tracking pushes | Deterministic push fixture passes; integrated original subscribed TTY and nonTTY both pass; wider async ordering unresolved |
 | Malformed protocol/connection errors/timeouts | Finite frame60 passes reference-self and corrected candidate; wider cases GAP |
 

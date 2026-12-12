@@ -65,3 +65,22 @@ server, and compare exact stdout/stderr/status on stable PING/binary/identity/er
 cases. They require no Tcl TLS package and do not replace original TLS suites.
 Default reference binaries remain BUILD_TLS=no. TLS option support must be
 reported separately for default and feature-enabled candidate builds.
+
+Lua debugger tests use real isolated Redis servers and the identical script file:
+
+```
+python3 tools/ldb-regressions.py --reference /path/ref --candidate /path/candidate --server /path/server --category healthy --artifacts /tmp/ldb-run
+```
+
+`--category healthy` runs36 byte/status/state comparisons over asynchronous and
+synchronous modes, TERM=dumb/xterm, list/print/eval/help/continue/abort/quit/EOF.
+Both children explicitly inherit SIGPIPE ignored: the pinned C client otherwise
+races a post-debug help probe on its closed connection. This controlled signal
+fixture does not establish default-signal parity.
+
+`--category restart` retains four separate semantic known-failure probes. The
+pinned client aborts after its first run, with allocator-dependent diagnostic;
+raw stderr and a separate `byte_equal` value are always retained. These semantic
+checks never count as byte equality, and a successful Rust restart is still an
+observable status/state mismatch against this pinned reference. No original
+scripting server-engine suite is claimed migrated by these CLI tests.

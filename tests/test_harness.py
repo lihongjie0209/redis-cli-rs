@@ -70,6 +70,34 @@ class FixtureTests(unittest.TestCase):
             fixture.close()
         self.assertEqual(fixture.errors, [])
 
+    def test_controlled_sigpipe_disposition_is_explicit(self):
+        import signal
+        default = diff.run('/bin/sh', ['-c', 'kill -PIPE $$; printf alive'], b'', 1)
+        controlled = diff.run('/bin/sh', ['-c', 'kill -PIPE $$; printf alive'], b'', 1, restore_signals=False)
+        self.assertEqual(default, (b'', b'', -signal.SIGPIPE, False))
+        self.assertEqual(controlled, (b'alive', b'', 0, False))
+
+    def test_ldb_restart_failure_is_named_and_bounded(self):
+        import signal
+        spec = importlib.util.spec_from_file_location('ldb', pathlib.Path(__file__).resolve().parents[1] / 'tools/ldb-regressions.py')
+        ldb = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ldb)
+        observed = (b'Lua debugging session started, please use:\n\n(integer) 8\n', b'free(): invalid pointer\n', -signal.SIGABRT, False)
+        self.assertTrue(ldb.known_restart_failure(observed))
+        self.assertTrue(ldb.known_restart_failure((observed[0], b'free(): double free detected in tcache 2\n', observed[2], False)))
+        self.assertFalse(ldb.known_restart_failure((observed[0], b'other', observed[2], False)))
+        self.assertFalse(ldb.known_restart_failure((observed[0], observed[1], -signal.SIGSEGV, False)))
+        self.assertFalse(ldb.known_restart_failure((observed[0], observed[1], observed[2], True)))
+
+    def test_ldb_disconnect_state_matches_reference(self):
+        spec = importlib.util.spec_from_file_location('ldb', pathlib.Path(__file__).resolve().parents[1] / 'tools/ldb-regressions.py')
+        ldb = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ldb)
+        for name in ('quit-active', 'eof-active', 'continue', 'abort-after-write'):
+            self.assertEqual(ldb.expected_state('--ldb-sync-mode', name), ['31', '73616d706c65'])
+            self.assertEqual(ldb.expected_state('--ldb', name), [None, None])
+        self.assertEqual(ldb.expected_state('--ldb-sync-mode', 'abort-before-write'), [None, None])
+
     def test_hello_bulk_key(self):
         fixture = diff.Fixture(b'+OK\r\n')
         try:

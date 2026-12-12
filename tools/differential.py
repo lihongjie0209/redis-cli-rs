@@ -100,11 +100,11 @@ ENV = {k: v for k, v in os.environ.items() if not k.startswith('REDISCLI_') and 
 ENV.update(LC_ALL='C', TERM='dumb', REDISCLI_HISTFILE='/dev/null', REDISCLI_RCFILE='/dev/null')
 
 
-def run(binary, args, data, timeout, terminal=False, extra_env=None):
+def run(binary, args, data, timeout, terminal=False, extra_env=None, restore_signals=True):
     environment = dict(ENV)
     environment.update(extra_env or {})
     if not terminal:
-        proc = subprocess.Popen([binary, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment)
+        proc = subprocess.Popen([binary, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment, restore_signals=restore_signals)
         try:
             out, err = proc.communicate(data, timeout=timeout)
             return out, err, proc.returncode, False
@@ -115,7 +115,7 @@ def run(binary, args, data, timeout, terminal=False, extra_env=None):
     # stdout alone is a PTY; stderr remains separately observable. Command mode
     # stdin is a pipe so binary data and EOF stay deterministic.
     master, slave = pty.openpty()
-    proc = subprocess.Popen([binary, *args], stdin=subprocess.PIPE, stdout=slave, stderr=subprocess.PIPE, env=environment)
+    proc = subprocess.Popen([binary, *args], stdin=subprocess.PIPE, stdout=slave, stderr=subprocess.PIPE, env=environment, restore_signals=restore_signals)
     os.close(slave)
     out = bytearray()
     errors = []

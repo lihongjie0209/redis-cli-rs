@@ -43,7 +43,7 @@ lines = ['# CLI coverage ledger', '', f'Reference: `{sha}`. Source: `/root/code/
          '## Complete literal options inventory', '',
          'Extracted from all option literals in pinned `src/redis-cli.c`, including undocumented aliases and cluster-manager flags. A listed flag may be compile-time gated; presence does not imply support in the Rust candidate.', '',
          '| Option | Validation status |', '|---|---|']
-covered = {'--tls','--insecure','--sni','--cacert','--cacertdir','--cert','--key','--tls-ciphers','--tls-ciphersuites','--tls-expected-peer-name','--no-verify-hostname','--show-pushes','-t','--name','--askpass','-4','--scan','--count','--pattern','--quoted-pattern','--eval','--pipe','--rdb','--functions-rdb','--latency','--latency-percentiles','--test_hint_file','--test_hint','--user','-a','--no-auth-warning','-u','-n','--help','--version','--raw','--no-raw','--csv','--json','--quoted-json','--quoted-input','-d','-D','-x','-X','-r','-h','-p','-s'}
+covered = {'--tls','--insecure','--sni','--cacert','--cacertdir','--cert','--key','--tls-ciphers','--tls-ciphersuites','--tls-expected-peer-name','--no-verify-hostname','--ldb','--ldb-sync-mode','--show-pushes','-t','--name','--askpass','-4','--scan','--count','--pattern','--quoted-pattern','--eval','--pipe','--rdb','--functions-rdb','--latency','--latency-percentiles','--test_hint_file','--test_hint','--user','-a','--no-auth-warning','-u','-n','--help','--version','--raw','--no-raw','--csv','--json','--quoted-json','--quoted-input','-d','-D','-x','-X','-r','-h','-p','-s'}
 cluster_covered = set(re.findall(r'--cluster[A-Za-z0-9_-]*', source('tests/unit/cluster/cli.tcl')))
 covered.update(cluster_covered)
 for option in options:
@@ -64,7 +64,8 @@ lines += ['', '## Modes and behavioral gaps', '',
           '| Latency | Integrated original nonTTY16 passed including percentile numeric/monotonic and invalid-list assertions; timing outputs are semantic only |',
           '| RDB/functions-RDB, pipe, eval | Five selected original reference and candidate scenarios passed; RDB restore semantics checked, not literal dump bytes |',
           '| Replica | Original disk/diskless scenario passes; PSYNC partial resync edges unresolved |',
-          '| Stat, LDB | Candidate unresolved; nondeterminism requires semantic assertions |',
+          '| Stat and extra diagnostics | Controlled reference7 prepared; candidate mode flags unresolved until integration |',
+          '| LDB | Explicit SIGPIPE-ignore fixture36 strict byte/state cases pass; restart4 known reference-crash semantic mismatches and default-signal race remain GAP |',
           '| Pubsub/tracking pushes | Deterministic push fixture passes; integrated original subscribed TTY and nonTTY both pass; wider async ordering unresolved |',
           '| Malformed protocol/connection errors/timeouts | Finite frame60 passes reference-self and corrected candidate; wider cases GAP |',
           '', '## Upstream migration inventory', '',

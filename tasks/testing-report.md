@@ -502,3 +502,43 @@ harness unittests pass. Runner stays package-install-free.
 
 Goal remains active: LDB, remaining diagnostic modes, flag interactions and broader
 cluster fidelity still unaccepted despite original default91/TLS82/cluster20.
+
+### LDB verification and explicit upstream nondeterminism
+
+New tools/ldb-regressions.py uses immutable CLI/server snapshots, identical Lua
+script path/content, separate private real Redis process groups, exact raw stdout/
+stderr/status and MGET state. TERMdumb/xterm ANSI sequences are never stripped.
+commands: list, step, print local/all, eval Lua verbatim and alias, help, continue,
+abort before/after writes, quit, EOF; both --ldb fork and --ldb-sync-mode.
+Read relevant redis-cli.c evalMode/repl/color and scripting.tcl debug parser tests;
+these inform CLI fixtures, not a claim of entire server-engine suite migration.
+
+Initial default-signal reference-self17/40 passes only: pinned C --eval LDB path
+does not install interactive SIGPIPE ignore, so post-debug cliInitHelp races its
+closed connection (same inputs produce status-SIGPIPE or0, different end banner).
+Retained /tmp/rcli-ldb-self. Added unit-first controlled signal-disposition fixture:
+restore_signals=False explicitly inherits Python SIGPIPE ignored in BOTH children.
+Default-signal parity remains UNRESOLVED, not normalized or silently accepted.
+
+Controlled healthy reference36/36 and candidate36/36 strict byte/status/state pass:
+/tmp/rcli-ldb-healthy-reference and artifacts/ldb-candidate. Async writes always
+roll back; sync continue/abort-after-write/quit/EOF persist counter1/value sample;
+abort-before-write remains empty. An initial test assumption that sync disconnect
+would abort was wrong: reference completes script on disconnect. Corrected fixture
+policy from exact paired reference evidence with dedicated unit regression.
+
+Restart four cases are NOT healthy byte parity: source evalMode frees argv2[1]
+(script) then frees same script again on next loop. Reference SIGABRT after first
+execution; stderr varies between `free(): invalid pointer\n` and
+`free(): double free detected in tcache 2\n`, even in identical reference pairs.
+Both raw outputs and byte_equal are retained. Separate bounded semantic reference
+probes4/4 pass at /tmp/rcli-ldb-restart-semantic-self; this is NOT byte equality.
+Candidate restart semantic0/4 FAIL at artifacts/ldb-restart-candidate: Rust exits0,
+empty stderr, prints two sessions, sync counter2 versus reference counter1.
+Parent notified; no undefined memory behavior or broad signal handling requested.
+Reference allocator/SIGPIPE evidence remains visible and full LDB parity open.
+
+Fifteen then16 Python harness tests pass (signal control, bounded restart category,
+and explicit disconnect state regressions added before harness corrections).
+Core dumps disabled only in owned LDB harness/children; server/debug-fork cleanup
+targets only its own process group. No case deadline or comparison weakened.
