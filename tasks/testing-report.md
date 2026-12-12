@@ -953,3 +953,25 @@ lifecycle, finite3s child deadline; raw visibility events/timestamps retained.
 Parent notified for unit-first local diagnostic flush correction. No assertions
 weakened; timeout results are failures despite19[ok]. No source edits. Fullsuite
 rerun justified only after bounded fix passes; other knownUB/restart gaps open.
+
+
+### Local REPL diagnostic flush fix: gated RED→GREEN and original suites restored
+
+Parent unit-first mainFlushSpy and explicit source3715 diagnosticfflush fix
+BUILDREADY; no extra preference/repeat/HELP flush asserted. Fresh frozen hashes:
+default586f42677e7d76aae1cce0cc7135a51cf76d4a990248c2decfb7773258a9fba9;
+TLSa26f647c3e8594bffba65afe0a1fe4fa53b40847eb9f6bbf33d8b629e242b738.
+Same two held-input semantic gates now2/2 BOTH at
+artifacts/repl-flush-fixed-gate-default/-tls. Untouched original InteractiveCLI
+Parsingquotes selected1/1 BOTH (repl-flush-fixed-quotes-default/run-91g75dh7,
+repl-flush-fixed-quotes-tls/run-_1q0degw), exit0/no timeout.
+Then full original suites using those same snapshots pass:
+- full-default91: 91 completed[ok],0errors, exit0, 22.416s, no timeout; repl-flush-fixed-full-default91/run-x6eeigx5/result.json.
+- full-tls82: 82 completed[ok],0errors, exit0, 23.577s, no timeout; repl-flush-fixed-full-tls82/run-4utgcslj/result.json.
+Earlier120s default/TLS timeouts and failed gate artifacts remain retained;
+no source assertions were weakened. Cluster20 and TLSCLI13 from immediately
+prior native stdio snapshot remain recorded passes and were not repeated for
+this local flush-only fix. Owner stdio30 not duplicated. Updated mode ledger
+removes stale scan/handshake GAP descriptions using exact named scoped evidence;
+unknown async, UB, LDBrestart and import allocator domains remain open. No full
+compatibility claim from these finite checks. No source edits.
