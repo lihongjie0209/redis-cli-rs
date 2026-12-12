@@ -44,6 +44,17 @@ fn main() -> ExitCode {
     }
 }
 
+fn usage_bytes() -> &'static [u8] {
+    #[cfg(feature = "tls")]
+    {
+        include_bytes!("../data/help-tls.txt")
+    }
+    #[cfg(not(feature = "tls"))]
+    {
+        include_bytes!("../data/help.txt")
+    }
+}
+
 fn run() -> io::Result<u8> {
     let action = match args::parse(std::env::args_os().skip(1).collect()) {
         Ok(action) => action,
@@ -55,7 +66,17 @@ fn run() -> io::Result<u8> {
     let mut config = match action {
         Action::Run(config) => *config,
         Action::Help => {
-            io::stdout().write_all(include_bytes!("../data/help.txt"))?;
+            io::stdout().write_all(usage_bytes())?;
+            return Ok(0);
+        }
+        Action::HelpWithWarnings(warnings) => {
+            io::stderr().write_all(&warnings)?;
+            io::stdout().write_all(usage_bytes())?;
+            return Ok(0);
+        }
+        Action::VersionWithWarnings(warnings) => {
+            io::stderr().write_all(&warnings)?;
+            io::stdout().write_all(include_bytes!("../data/version.txt"))?;
             return Ok(0);
         }
         Action::Version => {
@@ -227,6 +248,9 @@ fn run() -> io::Result<u8> {
 fn connection_diagnostic(config: &Config, error: &io::Error, quiet: bool) -> Vec<u8> {
     if quiet {
         return Vec::new();
+    }
+    if let Some(message) = error.to_string().strip_prefix("TLS: ") {
+        return format!("Could not negotiate a TLS connection: {message}\n").into_bytes();
     }
     let mut message = b"Could not connect to Redis at ".to_vec();
     if let Some(socket) = &config.socket_bytes {

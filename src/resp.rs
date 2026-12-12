@@ -139,6 +139,9 @@ fn read_item<R: BufRead>(r: &mut R) -> io::Result<Item> {
     let s = line(r)?;
     let reply = match tag[0] {
         b'+' | b'-' => {
+            if s.iter().any(|byte| matches!(byte, b'\r' | b'\n')) {
+                return Err(invalid("Bad simple string value"));
+            }
             if tag[0] == b'+' {
                 Reply::Simple(s)
             } else {
@@ -455,15 +458,17 @@ mod hiredis_tests {
 mod parser_parity_regressions {
     use super::*;
     #[test]
-    fn accepts_upstream_bulk_trailer_and_embedded_linefeed_behavior() {
+    fn accepts_upstream_bulk_trailer_and_rejects_simple_embedded_linefeed() {
         assert_eq!(
             read_reply(&mut b"$2\r\nxx!!".as_slice()).unwrap(),
             Reply::Bulk(b"xx".to_vec())
         );
-        assert_eq!(
-            read_reply(&mut b"+a\nb\r\n".as_slice()).unwrap(),
-            Reply::Simple(b"a\nb".to_vec())
-        );
+        for frame in [b"+a\nb\r\n".as_slice(), b"-ERR a\nb\r\n"] {
+            assert_eq!(
+                read_reply(&mut &frame[..]).unwrap_err().to_string(),
+                "Bad simple string value"
+            );
+        }
     }
     #[test]
     fn accepts_c_double_syntax_and_exact_large_double_error() {

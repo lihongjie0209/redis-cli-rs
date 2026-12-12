@@ -25,6 +25,7 @@ pub struct Config {
     pub exit_on_error: bool,
     pub no_auth_warning: bool,
     pub command: Vec<Vec<u8>>,
+    pub tls: crate::tls::TlsOptions,
     pub connect_timeout: f64,
     pub ipv4: bool,
     pub ipv6: bool,
@@ -63,6 +64,8 @@ pub enum Action {
     Run(Box<Config>),
     Help,
     Version,
+    HelpWithWarnings(Vec<u8>),
+    VersionWithWarnings(Vec<u8>),
 }
 
 impl Default for Config {
@@ -91,6 +94,7 @@ impl Default for Config {
             exit_on_error: false,
             no_auth_warning: false,
             command: Vec::new(),
+            tls: crate::tls::TlsOptions::default(),
             connect_timeout: 0.0,
             ipv4: false,
             ipv6: false,
@@ -148,6 +152,10 @@ fn parse_with_auth(args: Vec<OsString>, env_auth: Option<Vec<u8>>) -> Result<Act
     while i < args.len() {
         let arg = args[i].as_slice();
         let value = args.get(i + 1);
+        if let Some(next) = crate::tls::parse_option(&mut c.tls, &args, i)? {
+            i = next;
+            continue;
+        }
         if let Some(next) = crate::key_analysis::parse_option(&mut c.analysis, &args, i)? {
             i = next;
             continue;
@@ -200,9 +208,27 @@ fn parse_with_auth(args: Vec<OsString>, env_auth: Option<Vec<u8>>) -> Result<Act
             continue;
         }
         match arg {
-            b"--help" => return Ok(Action::Help),
-            b"-h" if value.is_none() => return Ok(Action::Help),
-            b"-v" | b"--version" => return Ok(Action::Version),
+            b"--help" => {
+                return Ok(if c.warnings.is_empty() {
+                    Action::Help
+                } else {
+                    Action::HelpWithWarnings(c.warnings)
+                });
+            }
+            b"-h" if value.is_none() => {
+                return Ok(if c.warnings.is_empty() {
+                    Action::Help
+                } else {
+                    Action::HelpWithWarnings(c.warnings)
+                });
+            }
+            b"-v" | b"--version" => {
+                return Ok(if c.warnings.is_empty() {
+                    Action::Version
+                } else {
+                    Action::VersionWithWarnings(c.warnings)
+                });
+            }
             b"-x" => c.stdin_last = true,
             b"--latency" => c.latency = true,
             b"--latency-history" => {
@@ -389,6 +415,16 @@ fn parse_with_auth(args: Vec<OsString>, env_auth: Option<Vec<u8>>) -> Result<Act
             .extend_from_slice(b"Options -4 and -6 are mutually exclusive.\n");
         return Err(c.warnings);
     }
+    match c.tls.validate() {
+        Ok(warnings) => c.warnings.extend(warnings),
+        Err(error) => {
+            c.warnings.extend(error);
+            return Err(c.warnings);
+        }
+    }
+    if std::env::var_os("REDISCLI_CLUSTER_YES").is_some_and(|value| value == "1") {
+        c.cluster_manager.yes = true;
+    }
     if c.auth.is_none() {
         c.auth = env_auth;
     }
@@ -469,20 +505,25 @@ fn percent(v: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
 }
 
 fn uri(v: &[u8], c: &mut Config) -> Result<(), Vec<u8>> {
-    if v.get(..9)
-        .is_some_and(|s| s.eq_ignore_ascii_case(b"rediss://"))
-    {
+    let tls = v
+        .get(..9)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"rediss://"));
+    if tls && !cfg!(feature = "tls") {
         return Err(
             b"rediss:// is only supported when redis-cli is compiled with OpenSSL\n".to_vec(),
         );
     }
-    if !v
-        .get(..8)
-        .is_some_and(|s| s.eq_ignore_ascii_case(b"redis://"))
+    if !tls
+        && !v
+            .get(..8)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"redis://"))
     {
         return Err(b"Invalid URI scheme\n".to_vec());
     }
-    let mut rest = &v[8..];
+    if tls {
+        c.tls.enabled = true;
+    }
+    let mut rest = &v[if tls { 9 } else { 8 }..];
     if let Some(at) = rest.iter().position(|&c| c == b'@') {
         let mut auth = &rest[..at];
         if let Some(colon) = auth.iter().position(|&c| c == b':') {
@@ -599,6 +640,20 @@ mod tests {
         assert_eq!((c.host.as_str(), c.port, c.db), ("::1", 6381, 2));
     }
     #[test]
+    fn show_push_warning_survives_later_help_or_version() {
+        for tail in ["--help", "--version"] {
+            let action = parse(vec!["--show-pushes".into(), "other".into(), tail.into()]).unwrap();
+            let warnings = match action {
+                Action::HelpWithWarnings(w) | Action::VersionWithWarnings(w) => w,
+                _ => panic!("warning was dropped"),
+            };
+            assert_eq!(
+                warnings,
+                b"Unknown --show-pushes value 'other' (valid: '[y]es', '[n]o')\n"
+            );
+        }
+    }
+    #[test]
     fn uri_errors_are_exact() {
         for (uri, err) in [
             ("http://x", "Invalid URI scheme\n"),
@@ -609,6 +664,9 @@ mod tests {
                 "rediss:// is only supported when redis-cli is compiled with OpenSSL\n",
             ),
         ] {
+            if cfg!(feature = "tls") && uri == "rediss://x" {
+                continue;
+            }
             assert_eq!(
                 parse(vec!["-u".into(), uri.into()]).unwrap_err(),
                 err.as_bytes()

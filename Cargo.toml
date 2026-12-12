@@ -9,6 +9,13 @@ name = "redis-cli"
 path = "src/main.rs"
 
 [dependencies]
+foreign-types = { version = "0.3", optional = true }
 hdrhistogram = { version = "7.6.0", default-features = false }
 libc = "0.2.191"
+openssl = { version = "0.10.82", optional = true }
+openssl-sys = { version = "0.9.118", optional = true }
 serde_json = "1.0.157"
+
+[features]
+default = []
+tls = ["dep:openssl", "dep:openssl-sys", "dep:foreign-types"]

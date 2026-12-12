@@ -2,3 +2,5 @@
 /artifacts/
 /.reference/
 __pycache__/
+
+/target-*/

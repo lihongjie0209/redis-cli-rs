@@ -7,6 +7,8 @@ use std::net::TcpStream;
 use std::os::unix::net::UnixStream;
 
 enum Transport {
+    #[cfg(feature = "tls")]
+    Tls(Box<openssl::ssl::SslStream<Transport>>),
     Tcp(TcpStream),
     #[cfg(unix)]
     Unix(UnixStream),
@@ -15,6 +17,8 @@ impl Read for Transport {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self {
             Self::Tcp(s) => s.read(buf),
+            #[cfg(feature = "tls")]
+            Self::Tls(stream) => stream.read(buf),
             #[cfg(unix)]
             Self::Unix(s) => s.read(buf),
         }
@@ -24,6 +28,8 @@ impl Write for Transport {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         match self {
             Self::Tcp(s) => s.write(buf),
+            #[cfg(feature = "tls")]
+            Self::Tls(stream) => stream.write(buf),
             #[cfg(unix)]
             Self::Unix(s) => s.write(buf),
         }
@@ -31,8 +37,32 @@ impl Write for Transport {
     fn flush(&mut self) -> io::Result<()> {
         match self {
             Self::Tcp(s) => s.flush(),
+            #[cfg(feature = "tls")]
+            Self::Tls(stream) => stream.flush(),
             #[cfg(unix)]
             Self::Unix(s) => s.flush(),
+        }
+    }
+}
+
+impl Transport {
+    #[cfg(unix)]
+    fn raw_fd(&self) -> std::os::fd::RawFd {
+        use std::os::fd::AsRawFd;
+        match self {
+            Self::Tcp(stream) => stream.as_raw_fd(),
+            Self::Unix(stream) => stream.as_raw_fd(),
+            #[cfg(feature = "tls")]
+            Self::Tls(stream) => stream.get_ref().raw_fd(),
+        }
+    }
+    fn set_read_timeout(&self, timeout: Option<std::time::Duration>) -> io::Result<()> {
+        match self {
+            Self::Tcp(stream) => stream.set_read_timeout(timeout),
+            #[cfg(unix)]
+            Self::Unix(stream) => stream.set_read_timeout(timeout),
+            #[cfg(feature = "tls")]
+            Self::Tls(stream) => stream.get_ref().set_read_timeout(timeout),
         }
     }
 }
@@ -59,6 +89,20 @@ impl Session {
         };
         #[cfg(not(unix))]
         let stream = Transport::Tcp(connect_tcp(config)?);
+        #[cfg(feature = "tls")]
+        let stream = if config.tls.enabled {
+            Transport::Tls(Box::new(crate::tls::connect(
+                stream,
+                &config.tls,
+                if config.socket_bytes.is_some() {
+                    None
+                } else {
+                    Some(config.host_bytes.as_slice())
+                },
+            )?))
+        } else {
+            stream
+        };
         Ok(Self {
             stream,
             pending: Vec::new(),
@@ -73,11 +117,7 @@ impl Session {
 
     #[cfg(unix)]
     pub fn raw_fd(&self) -> std::os::fd::RawFd {
-        use std::os::fd::AsRawFd;
-        match &self.stream {
-            Transport::Tcp(stream) => stream.as_raw_fd(),
-            Transport::Unix(stream) => stream.as_raw_fd(),
-        }
+        self.stream.raw_fd()
     }
     pub fn buffered_reply(&mut self) -> io::Result<Option<Reply>> {
         let mut cursor = io::Cursor::new(self.pending.as_slice());
@@ -95,17 +135,17 @@ impl Session {
     pub fn writer_clone(&self) -> io::Result<Box<dyn Write + Send>> {
         match &self.stream {
             Transport::Tcp(s) => Ok(Box::new(s.try_clone()?)),
+            #[cfg(feature = "tls")]
+            Transport::Tls(_) => Err(io::Error::other(
+                "TLS transport cannot clone encrypted writer",
+            )),
             #[cfg(unix)]
             Transport::Unix(s) => Ok(Box::new(s.try_clone()?)),
         }
     }
 
     pub fn set_read_timeout(&self, timeout: Option<std::time::Duration>) -> io::Result<()> {
-        match &self.stream {
-            Transport::Tcp(s) => s.set_read_timeout(timeout),
-            #[cfg(unix)]
-            Transport::Unix(s) => s.set_read_timeout(timeout),
-        }
+        self.stream.set_read_timeout(timeout)
     }
 
     pub fn write_raw(&mut self, data: &[u8]) -> io::Result<()> {

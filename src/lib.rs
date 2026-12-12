@@ -11,3 +11,4 @@ pub mod output;
 pub mod resp;
 pub mod session;
 pub mod terminal;
+pub mod tls;
