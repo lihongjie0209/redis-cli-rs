@@ -7,6 +7,7 @@ use std::net::TcpStream;
 use std::os::unix::net::UnixStream;
 
 enum Transport {
+    Closed,
     #[cfg(feature = "tls")]
     Tls(Box<openssl::ssl::SslStream<Transport>>),
     Tcp(TcpStream),
@@ -25,6 +26,7 @@ impl Drop for Transport {
 impl Read for Transport {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self {
+            Self::Closed => Err(io::ErrorKind::NotConnected.into()),
             Self::Tcp(s) => s.read(buf),
             #[cfg(feature = "tls")]
             Self::Tls(stream) => stream.read(buf),
@@ -36,6 +38,7 @@ impl Read for Transport {
 impl Write for Transport {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         match self {
+            Self::Closed => Err(io::ErrorKind::NotConnected.into()),
             Self::Tcp(s) => {
                 #[cfg(unix)]
                 {
@@ -72,6 +75,7 @@ impl Write for Transport {
     }
     fn flush(&mut self) -> io::Result<()> {
         match self {
+            Self::Closed => Err(io::ErrorKind::NotConnected.into()),
             Self::Tcp(s) => s.flush(),
             #[cfg(feature = "tls")]
             Self::Tls(stream) => stream.flush(),
@@ -86,6 +90,7 @@ impl Transport {
     fn raw_fd(&self) -> std::os::fd::RawFd {
         use std::os::fd::AsRawFd;
         match self {
+            Self::Closed => -1,
             Self::Tcp(stream) => stream.as_raw_fd(),
             Self::Unix(stream) => stream.as_raw_fd(),
             #[cfg(feature = "tls")]
@@ -94,6 +99,7 @@ impl Transport {
     }
     fn set_nonblocking(&self, enabled: bool) -> io::Result<()> {
         match self {
+            Self::Closed => Err(io::ErrorKind::NotConnected.into()),
             Self::Tcp(stream) => stream.set_nonblocking(enabled),
             #[cfg(unix)]
             Self::Unix(stream) => stream.set_nonblocking(enabled),
@@ -103,6 +109,7 @@ impl Transport {
     }
     fn set_read_timeout(&self, timeout: Option<std::time::Duration>) -> io::Result<()> {
         match self {
+            Self::Closed => Err(io::ErrorKind::NotConnected.into()),
             Self::Tcp(stream) => stream.set_read_timeout(timeout),
             #[cfg(unix)]
             Self::Unix(stream) => stream.set_read_timeout(timeout),
@@ -126,6 +133,13 @@ pub struct Session {
 }
 
 impl Session {
+    /// Release the current socket and buffered replies before a reconnect.
+    /// TLS shutdown happens here, matching redisFree before redisConnectWrapper.
+    pub fn disconnect(&mut self) {
+        self.stream = Transport::Closed;
+        self.pending.clear();
+    }
+
     pub fn connect(config: &Config) -> io::Result<Self> {
         #[cfg(unix)]
         let stream = if let Some(path) = &config.socket_bytes {
@@ -183,6 +197,7 @@ impl Session {
 
     pub fn writer_clone(&self) -> io::Result<Box<dyn Write + Send>> {
         match &self.stream {
+            Transport::Closed => Err(io::ErrorKind::NotConnected.into()),
             Transport::Tcp(s) => Ok(Box::new(s.try_clone()?)),
             #[cfg(feature = "tls")]
             Transport::Tls(_) => Err(io::Error::other(
@@ -323,6 +338,37 @@ mod tests {
     use std::io::BufReader;
     use std::net::TcpListener;
     use std::thread;
+
+    #[test]
+    fn disconnect_closes_socket_and_discards_buffered_replies() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let config = Config {
+            port: listener.local_addr().unwrap().port(),
+            ..Config::default()
+        };
+        let worker = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            resp::read_reply(&mut reader).unwrap();
+            stream.write_all(b"+OK\r\n+PENDING\r\n").unwrap();
+            let mut byte = [0];
+            stream.read(&mut byte).unwrap()
+        });
+        let mut session = Session::connect(&config).unwrap();
+        assert_eq!(
+            session.command(&[b"PING".to_vec()]).unwrap(),
+            Reply::Simple(b"OK".to_vec())
+        );
+        session.disconnect();
+        assert_eq!(
+            session.read().unwrap_err().kind(),
+            io::ErrorKind::NotConnected
+        );
+        assert_eq!(worker.join().unwrap(), 0);
+    }
 
     #[test]
     fn connect_timeout_uses_libc_diagnostic_capitalization() {
