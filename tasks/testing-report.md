@@ -163,3 +163,21 @@ Source/binary provenance: shared build-manifest.json is authoritative; parent
 owns docs/reference.json synchronization. Builder never mutates source checkout;
 all test overlays retained independently from .reference. No external unrelated
 processes cleaned up. Final report delivered and agent remains available.
+
+## Continued parity work
+
+Authorized merge of main into testing worktree complete; ownership remains
+ tools/ (excluding input-owned generate-command-metadata.py), tests/,
+docs/coverage.md and this report. Goal remains active, full parity not accepted.
+
+Persisted four previously temporary review probes in tools/session-regressions.py:
+manual AUTH desired database restoration; graceful initial AUTH half-close before
+invalid quoted argv; directory stdin -x exact perror; directory stdin REPL silent
+EOF. Exact reference/candidate output/stderr/status assertions pass 4/4 against
+current shared candidate, artifacts/session-persisted. The fake AUTH server reads
+the complete request before half-close; added socket-level regression test.
+
+Original runner --only is repeatable, forwarded verbatim as Tcl argv; unit test
+checks repeated names and regexp preservation. Manifest marks partial selection
+and records selectors. First selected original noninteractive reference run is
+in progress; candidate follows only after reference validation.

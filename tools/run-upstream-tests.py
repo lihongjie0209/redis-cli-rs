@@ -23,6 +23,7 @@ def main():
     parser.add_argument('--server', required=True, type=pathlib.Path)
     parser.add_argument('--suite', choices=['cli', 'cluster'], default='cli')
     parser.add_argument('--single', help='original Tcl suite path; defaults to integration/redis-cli')
+    parser.add_argument('--only', action='append', default=[], help='unchanged upstream test name/regexp selector; repeatable, partial validation')
     parser.add_argument('--timeout', type=float, default=180)
     parser.add_argument('--baseport', type=int, default=22111)
     parser.add_argument('--artifacts', type=pathlib.Path, default=root / 'artifacts/upstream')
@@ -56,9 +57,10 @@ def main():
         identities[name] = {'path': str(binary), 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest()}
     single = args.single or ('unit/cluster/cli' if args.suite == 'cluster' else 'integration/redis-cli')
     cmd = [tcl, 'tests/test_helper.tcl', '--single', single, '--clients', '1', '--timeout', str(max(1, int(args.timeout))), '--baseport', str(args.baseport)]
+    cmd.extend(only_arguments(args.only))
     env = {k: v for k, v in os.environ.items() if not k.startswith('REDISCLI_') and k not in ('FAKETTY', 'FAKETTY_WITH_PROMPT')}
     env.update(LC_ALL='C', TERM='dumb')
-    manifest = {'source_commit': pin['commit'], 'suite': single, 'command': cmd, 'cwd': str(overlay), 'binaries': identities, 'timeout_seconds': args.timeout, 'status': 'running', 'assertions_modified': False}
+    manifest = {'source_commit': pin['commit'], 'suite': single, 'command': cmd, 'cwd': str(overlay), 'binaries': identities, 'timeout_seconds': args.timeout, 'status': 'running', 'assertions_modified': False, 'only': args.only, 'partial_selection': bool(args.only)}
     report = directory / 'result.json'
     report.write_text(json.dumps(manifest, indent=2) + '\n')
     started = time.monotonic()
@@ -90,6 +92,10 @@ def main():
     report.write_text(json.dumps(manifest, indent=2) + '\n')
     print(report)
     return 124 if timed_out else status
+
+
+def only_arguments(selectors):
+    return [argument for selector in selectors for argument in ('--only', selector)]
 
 
 def create_overlay():

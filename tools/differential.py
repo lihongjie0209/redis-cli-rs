@@ -35,7 +35,8 @@ def request(stream):
 
 
 class Fixture:
-    def __init__(self, reply):
+    def __init__(self, reply, auth_eof=False):
+        self.auth_eof = auth_eof
         self.reply = reply
         self.commands = []
         self.errors = []
@@ -66,6 +67,10 @@ class Fixture:
                             break
                         self.commands.append([a.hex() for a in args])
                         verb = args[0].upper()
+                        if verb == b'AUTH' and self.auth_eof:
+                            conn.shutdown(socket.SHUT_WR)
+                            stream.read()
+                            break
                         if verb == b'HELLO':
                             conn.sendall(b'%1\r\n$5\r\nproto\r\n:3\r\n')
                         elif verb in (b'AUTH', b'SELECT', b'CLIENT'):

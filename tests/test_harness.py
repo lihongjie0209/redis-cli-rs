@@ -30,6 +30,18 @@ class FixtureTests(unittest.TestCase):
         self.assertFalse(diff.known_bignum_failure([((b'oops', b'Unknown reply type: 13\n', 1, False), [])]))
         self.assertFalse(diff.known_bignum_failure([((b'', b'other', 1, False), [])]))
 
+    def test_auth_half_close_follows_complete_request(self):
+        fixture = diff.Fixture(b'', auth_eof=True)
+        try:
+            with socket.create_connection(('127.0.0.1', fixture.port), timeout=1) as conn:
+                diff.command(conn, [b'AUTH', b'pw'])
+                self.assertEqual(conn.recv(1024), b'')
+                conn.shutdown(socket.SHUT_WR)
+        finally:
+            fixture.close()
+        self.assertEqual(fixture.commands, [[b'AUTH'.hex(), b'pw'.hex()]])
+        self.assertEqual(fixture.errors, [])
+
     def test_hello_bulk_key(self):
         fixture = diff.Fixture(b'+OK\r\n')
         try:
@@ -44,6 +56,13 @@ class FixtureTests(unittest.TestCase):
 
 
 class OverlayTests(unittest.TestCase):
+    def test_only_arguments_preserve_selectors(self):
+        spec = importlib.util.spec_from_file_location('upstream_runner', pathlib.Path(__file__).resolve().parents[1] / 'tools/run-upstream-tests.py')
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        self.assertEqual(runner.only_arguments(['Status reply', '/Non-interactive.*']), ['--only', 'Status reply', '--only', '/Non-interactive.*'])
+        self.assertEqual(runner.only_arguments([]), [])
+
     def test_short_overlay_socket_budget(self):
         import os
         import shutil
