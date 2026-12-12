@@ -34,7 +34,7 @@ def main():
     parser.add_argument('--reference', type=Path, required=True)
     parser.add_argument('--candidate-default', type=Path)
     parser.add_argument('--candidate-tls', type=Path)
-    parser.add_argument('--dependency', type=Path, default=Path('/root/code/redis-cli-rs-input/tests/cluster_backup_paths.py'))
+    parser.add_argument('--dependency', type=Path, default=Path(__file__).resolve().parents[1]/'tests'/'cluster_backup_paths.py')
     parser.add_argument('--artifacts', type=Path, required=True)
     parser.add_argument('--source-only', action='store_true')
     parser.add_argument('--id-kind', choices=('ff', 'nbsp'), default='ff',

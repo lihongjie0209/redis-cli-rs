@@ -82,7 +82,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--reference',type=pathlib.Path,required=True)
     parser.add_argument('--candidate',type=pathlib.Path)
-    parser.add_argument('--fixture',type=pathlib.Path,default=pathlib.Path('/root/code/redis-cli-rs/tests/cluster_backup_paths.py'))
+    parser.add_argument('--fixture',type=pathlib.Path,default=pathlib.Path(__file__).resolve().parents[1]/'tests'/'cluster_backup_paths.py')
     parser.add_argument('--artifacts',type=pathlib.Path,required=True)
     parser.add_argument('--timeout',type=float,default=3)
     opts=parser.parse_args()

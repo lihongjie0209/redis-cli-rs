@@ -124,7 +124,7 @@ def main():
     parser.add_argument('--private-hosts',action='store_true',required=True,help='explicit opt-in two private read-only NSS/hosts binds')
     parser.add_argument('--reference-default',type=Path,required=True);parser.add_argument('--reference-tls',type=Path,required=True)
     for role in ('old-default','old-tls','current-default','current-tls'):parser.add_argument('--'+role,type=Path)
-    parser.add_argument('--dependency',type=Path,default=Path('/root/code/redis-cli-rs/tests/cluster_backup_paths.py'));parser.add_argument('--isolation-tool',type=Path,default=Path(__file__).with_name('cluster-host-bytes.py'))
+    parser.add_argument('--dependency',type=Path,default=Path(__file__).resolve().parents[1]/'tests'/'cluster_backup_paths.py');parser.add_argument('--isolation-tool',type=Path,default=Path(__file__).resolve().with_name('cluster-host-bytes.py'))
     parser.add_argument('--source-only',action='store_true');parser.add_argument('--guard-only',action='store_true');parser.add_argument('--timeout',type=float,default=4);parser.add_argument('--artifacts',type=Path,required=True)
     parser.add_argument('--isolated',action='store_true',help=argparse.SUPPRESS);parser.add_argument('--origin-netns',help=argparse.SUPPRESS);parser.add_argument('--origin-mntns',help=argparse.SUPPRESS)
     opts=parser.parse_args();root=opts.artifacts.resolve()
