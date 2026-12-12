@@ -1556,3 +1556,30 @@ in upstream-results.json. No originalcluster20 (deferredrawflag), CLI13/general1
 or unrelatedrepeat. KnownopaqueFFflagreplacementstdout/JSON discrepancy remains
 OPEN: these passing finite suites do not contain thatfixture or waiveit.
 No production/tool/assertion edits or othernewscope. EarlierRED receipts retained.
+
+
+### Rawflag registered693fd41 ALL4 targeted receipt BEFOREoriginalcluster20
+
+ParentALL4BUILDREADY frozenonce at rawflags-root-693fd41-pins/manifest.json.
+Read owner tool --help: one --reference shared by feature-labeledcandidatepair.
+ToolUNCHANGED. Ran debug/releasepairs againstBOTHmatching sourcefeatures, retaining
+allrows:8feature-matched dumb/xterm comparisons PASS,8auxiliarycross-reference
+comparisons PASS,8reference-self comparisons PASS. All32raw observations healthy,
+status0/emptyfixtureerrors/no timeouts and bothrawdisplay/JSON predicatesvalid;
+fullstdout/stderr/status/rawRESP/files exact. No row/byte normalization/filtering
+or UTF8parse ofnodes.json. TLS-feature fixturetransport plainTCPexplicit.
+Combined targeted-summary.json underpins embeds allfourfullsummaries;
+individualrawflags-root-{debug,release}-reference-{default,tls} roots retain tool
+androotdependency snapshots/hashes, initialtopology/rawRDBfileeffects. The extra
+cross-reference rows are labeledauxiliary, never confused with matched profiles.
+Snapshot hashes:
+default-debug SHA256 f357bc28e8159d0f4b50c41733813cafb3b41faf249c6c55849b57ab8a254191
+default-release SHA256 768d226aa8a21085e8ee18d326e54b9bf36b45073957771a5c2a2617de79c2f8
+tls-debug SHA256 957db0ca6b4d56335e48194622247ce9f2d9d02f215f24a22abd7f1bed4095f1
+tls-release SHA256 ec1bebc8637a2abc6ad87ac0111b9c90407e30fe0149850107a583c85befe8b7
+This independentlyresolves prioropaqueFFFLAG4/4RED for thesefourbinarysnapshots;
+priorrawflagRED retained. NEWprotocol opaqueFFID display/name/RDBfilename failures
+are a SEPARATE OPENgap, not waived. Targetedreceipt sent BEFOREauthorized original
+cluster20 DEFAULToptimized sharednode-info regression onSAMEreleasebinary.
+No owner21/independent8/repair5 or full91/82/CLI13/150/stdio repeats. No production
+or ownertool/dependency/assertion edits; rawIDs toolreserveduntouched.
