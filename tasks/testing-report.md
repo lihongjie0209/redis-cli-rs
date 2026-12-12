@@ -1460,3 +1460,28 @@ Atomic1f05b60 ownerdebugreceipt4scenariosgreen is separatelyreported, nottested
 bythis release matrix; await registeredrootBUILDREADY. Sourceparentdeclared
 checkpoint390d27c and exactbinaryhashes identify evidence; latercode gets no
 implicitcredit. No production/tool changes or broaderparityclaim.
+
+
+### Registered Case3 casing rootd04866c: four build profiles accepted narrowly
+
+Parent ALL4BUILDREADY, snapshottedall BEFOREtest at
+artifacts/case3-casing-root-pins/manifest.json. Unchanged --scenariofirst-peer
+ONLY on default/TLS xdebug/release: FOURrunnerEXIT0. Fullsummaries independently
+asserted sourcevalid/reference-self equal/passed and ALL14rawcomparisonfields
+true. Combinedfullreceipt case3-casing-root-pins/summary.json embedsallfour;
+individual roots case3-casing-root-{default,tls}-{debug,release}/summary.json.
+All CLIstdout/stderr/status, actualRESPperendpoint/events, rawmembership/union,
+Case3firsttargetB, lowercaseimporting/migrating/node, uppercaseSTABLE, keyqueries,
+COUNTs and modeled effects match. One rawdictkey=>one repair, no actualkeys or
+MIGRATE. Matching noTLS/TLSreferences; fixturetransport plainTCP only.
+Snapshot hashes:
+default-debug SHA256 550b3b46b0d88d7de5f2283c27c84ac879477738ea76ac5ec8a898823fe0ec92
+default-release SHA256 2ffb5ccfb48f8872e1ecdd9bfaa6f21eb11d017e3495dd195a7803b3da496871
+tls-debug SHA256 6451487fc1bf10de539ae64447d04df181ba9a6eb673e323d665b9cadf433c8b
+tls-release SHA256 412d325f89769188aa3a0e35bea0cab4efccf4e1faa8e57dfa63ff0373f64a47
+EarlierCase3wireRED retained. This sourcepoint/profile-specific acceptance
+is separate from source390d27c release150/stdio30 receipt; noCase3credit was
+transferred from those tests. No old3/backup21/independent8/general150 or full
+originalsuite repeats; tool/expectations unchanged, no production edits.
+SourcecacheUPDATE caller-map remains latentUNMEASURED; no fabricatedfinalfooter
+or newprobe. Receipt reported before any nextscope.
