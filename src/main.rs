@@ -89,45 +89,43 @@ fn run() -> io::Result<u8> {
     if config.askpass {
         config.auth = Editor::new().read_password(b"Please input password: ")?;
     }
+    if config.cluster_manager.from_askpass {
+        config.cluster_manager.from_pass =
+            Editor::new().read_password(b"Please input import source node password: ")?;
+        config.cluster_manager.from_askpass = false;
+    }
     if config.cluster_manager.enabled() {
         return redis_cli_rs::cluster::run(&config.cluster_manager, &config);
     }
-    if config.latency || config.replica || config.rdb.is_some() || config.pipe || config.scan {
+    if let Some(tool) = selected_tool(&config) {
+        if tool == Tool::Extra && !config.extra.requires_connection() {
+            return redis_cli_rs::extra_diagnostics::run(None, &config, &config.extra);
+        }
         let Some(mut session) = connect(&config, false)? else {
             return Ok(1);
         };
         if initialize(&mut session, &config).is_err() {
             return Ok(1);
         }
-        if config.latency {
-            return redis_cli_rs::diagnostics::latency(&mut session, &config, mode(&config));
-        }
-        if config.replica {
-            return modes::replica(&mut session, true, true);
-        }
-        if config.rdb.is_some() {
-            return modes::download_rdb(&mut session, &config);
-        }
-        if config.pipe {
-            return modes::pipe(&mut session, &config);
-        }
-        return modes::scan(
-            &mut session,
-            &config,
-            matches!(mode(&config), OutputMode::Standard),
-        );
-    }
-    if config.eval.is_some() {
-        return run_eval(config);
-    }
-    if config.analysis.enabled() {
-        let Some(mut session) = connect(&config, false)? else {
-            return Ok(1);
+        return match tool {
+            Tool::Latency => {
+                redis_cli_rs::diagnostics::latency(&mut session, &config, mode(&config))
+            }
+            Tool::Extra => {
+                redis_cli_rs::extra_diagnostics::run(Some(&mut session), &config, &config.extra)
+            }
+            Tool::Replica => modes::replica(&mut session, true, true),
+            Tool::Rdb => modes::download_rdb(&mut session, &config),
+            Tool::Pipe => modes::pipe(&mut session, &config),
+            Tool::Analysis => {
+                redis_cli_rs::key_analysis::run(&mut session, &config, &config.analysis)
+            }
+            Tool::Scan => modes::scan(
+                &mut session,
+                &config,
+                matches!(mode(&config), OutputMode::Standard),
+            ),
         };
-        if initialize(&mut session, &config).is_err() {
-            return Ok(1);
-        }
-        return redis_cli_rs::key_analysis::run(&mut session, &config, &config.analysis);
     }
     if config.test_hint.is_some() || config.test_hint_file.is_some() {
         let mut session = connect(&config, true)?;
@@ -154,8 +152,11 @@ fn run() -> io::Result<u8> {
             return hint_suite(&help, filename, config.verbose);
         }
     }
-    if config.command.is_empty() {
+    if config.command.is_empty() && config.eval.is_none() {
         return repl(config);
+    }
+    if config.eval.is_some() {
+        return run_eval(config);
     }
     // Upstream probes the connection before validating quoted arguments or reading stdin.
     let mut session = connect(&config, true)?;
@@ -229,6 +230,40 @@ fn run() -> io::Result<u8> {
         return Ok(1);
     };
     execute(&mut session, &mut config, &command, false)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tool {
+    Latency,
+    Extra,
+    Replica,
+    Rdb,
+    Pipe,
+    Analysis,
+    Scan,
+}
+fn selected_tool(config: &Config) -> Option<Tool> {
+    if config.latency {
+        Some(Tool::Latency)
+    } else if config.extra.latency_dist || config.extra.vset_recall.is_some() {
+        Some(Tool::Extra)
+    } else if config.replica {
+        Some(Tool::Replica)
+    } else if config.rdb.is_some() {
+        Some(Tool::Rdb)
+    } else if config.pipe {
+        Some(Tool::Pipe)
+    } else if config.analysis.enabled() {
+        Some(Tool::Analysis)
+    } else if config.extra.stat {
+        Some(Tool::Extra)
+    } else if config.scan {
+        Some(Tool::Scan)
+    } else if config.extra.lru_test.is_some() || config.extra.intrinsic_latency.is_some() {
+        Some(Tool::Extra)
+    } else {
+        None
+    }
 }
 
 fn run_eval(mut config: Config) -> io::Result<u8> {
@@ -343,12 +378,30 @@ fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<()> {
     }
     if config.resp3 && !config.resp2 {
         let reply = session.command(&[b"HELLO".to_vec(), b"3".to_vec()])?;
-        if let Reply::Error(error) = reply {
+        if let Reply::Error(error) = &reply {
             io::stderr().write_all(b"HELLO 3 failed: ")?;
-            io::stderr().write_all(&error)?;
+            io::stderr().write_all(error)?;
             io::stderr().write_all(b"\n")?;
         } else {
             session.current_resp3 = true;
+            let pairs = match &reply {
+                Reply::Map(pairs) => pairs
+                    .iter()
+                    .map(|(key, value)| (key, value))
+                    .collect::<Vec<_>>(),
+                Reply::Array(entries) => entries
+                    .chunks_exact(2)
+                    .map(|pair| (&pair[0], &pair[1]))
+                    .collect::<Vec<_>>(),
+                _ => Vec::new(),
+            };
+            for (key, value) in pairs {
+                if matches!(key,Reply::Bulk(name) if name==b"version")
+                    && let Reply::Bulk(version) = value
+                {
+                    session.server_version = Some(c_string(version).to_vec());
+                }
+            }
         }
     }
     if let Some(name) = &config.client_name
@@ -400,25 +453,37 @@ fn load_help(session: Option<&mut Session>) -> Help {
     let help = match reply {
         Ok(reply) => match Help::from_reply(&reply) {
             Ok(help) => help,
-            Err(HelpError::Unsupported) => {
-                let version = match session.command(&[b"INFO".to_vec(), b"SERVER".to_vec()]) {
-                    Ok(Reply::Bulk(info)) => info.split(|b| *b == b'\n').find_map(|line| {
-                        line.strip_prefix(b"redis_version:")
-                            .map(|v| v.strip_suffix(b"\r").unwrap_or(v).to_vec())
-                    }),
-                    _ => None,
-                };
-                let mut help = Help::builtin_for_version(version.as_deref());
-                if let Ok(reply) = session.command(&[b"COMMAND".to_vec()]) {
-                    help.integrate_legacy(&reply);
-                }
-                help
-            }
+            Err(HelpError::Unsupported) => legacy_help(session),
             Err(_) => Help::default(),
         },
-        Err(_) => Help::builtin(),
+        Err(_) => legacy_help(session),
     };
     session.help = Some(help.clone());
+    help
+}
+fn info_version(info: &[u8]) -> Option<Vec<u8>> {
+    let key = b"\nredis_version:";
+    let info = c_string(info);
+    let offset = info.windows(key.len()).position(|window| window == key)? + key.len();
+    let end = info[offset..].iter().position(|byte| *byte == b'\r')?;
+    let version = &info[offset..offset + end];
+    if version.is_empty() {
+        None
+    } else {
+        Some(version.to_vec())
+    }
+}
+fn legacy_help(session: &mut Session) -> Help {
+    if session.server_version.is_none() {
+        session.server_version = match session.command(&[b"INFO".to_vec(), b"SERVER".to_vec()]) {
+            Ok(Reply::Bulk(info)) | Ok(Reply::Verbatim(_, info)) => info_version(&info),
+            _ => None,
+        };
+    }
+    let mut help = Help::builtin_for_version(session.server_version.as_deref());
+    if let Ok(reply) = session.command(&[b"COMMAND".to_vec()]) {
+        help.integrate_legacy(&reply);
+    }
     help
 }
 
@@ -1078,6 +1143,10 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
         Help::default()
     };
     let mut negotiated_resp3 = false;
+    let mut help_loaded = io::stdin().is_terminal()
+        && !session
+            .as_ref()
+            .is_some_and(|active| active.debugger.active);
     let mut editor = Editor::new();
     let mut hints_enabled = true;
     if history {
@@ -1194,7 +1263,11 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
             continue;
         }
         if !debugging && (equal(&command[0], b"HELP") || equal(&command[0], b"?")) {
-            io::stdout().write_all(&load_help(session.as_mut()).help(&command[1..]))?;
+            if !help_loaded {
+                help = load_help(session.as_mut());
+                help_loaded = true;
+            }
+            io::stdout().write_all(&help.help(&command[1..]))?;
             continue;
         }
         if session.is_none() {
@@ -1224,6 +1297,7 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
                 && let Some(cached) = &active.help
             {
                 help = cached.clone();
+                help_loaded = true;
             }
             #[cfg(unix)]
             {
@@ -1248,6 +1322,30 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn info_version_requires_source_delimiters_and_truncates_at_c_nul() {
+        assert_eq!(
+            info_version(b"# Server\r\nredis_version:7.2.0\r\n"),
+            Some(b"7.2.0".to_vec())
+        );
+        assert!(info_version(b"redis_version:7.2.0\r\n").is_none());
+        assert!(info_version(b"x\0\nredis_version:7.2.0\r\n").is_none());
+    }
+    #[test]
+    fn combined_mode_flags_follow_pinned_main_dispatch_priority() {
+        let mut config = Config {
+            scan: true,
+            ..Config::default()
+        };
+        config.analysis.bigkeys = true;
+        assert_eq!(selected_tool(&config), Some(Tool::Analysis));
+        config.extra.stat = true;
+        assert_eq!(selected_tool(&config), Some(Tool::Analysis));
+        config.extra.latency_dist = true;
+        assert_eq!(selected_tool(&config), Some(Tool::Extra));
+        config.latency = true;
+        assert_eq!(selected_tool(&config), Some(Tool::Latency));
+    }
     #[test]
     fn negotiated_upgrade_is_restored_without_latching_a_later_downgrade() {
         let config = Config::default();

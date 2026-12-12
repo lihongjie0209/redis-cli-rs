@@ -3,6 +3,7 @@ pub mod args;
 pub mod cluster;
 pub mod debugger;
 pub mod diagnostics;
+pub mod extra_diagnostics;
 pub mod help;
 pub mod hints;
 pub mod input;

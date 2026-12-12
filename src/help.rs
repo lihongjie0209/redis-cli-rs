@@ -58,14 +58,8 @@ fn array(reply: &Reply) -> Result<&[Reply], HelpError> {
     }
 }
 
-fn parse_args(reply: &Reply, depth: usize) -> Result<Vec<Argument>, HelpError> {
-    if depth > 64 {
-        return Err(HelpError::Invalid("argument nesting limit"));
-    }
+fn parse_args(reply: &Reply) -> Result<Vec<Argument>, HelpError> {
     let values = array(reply)?;
-    if values.len() > 16384 {
-        return Err(HelpError::Invalid("argument count limit"));
-    }
     values
         .iter()
         .map(|value| {
@@ -81,7 +75,7 @@ fn parse_args(reply: &Reply, depth: usize) -> Result<Vec<Argument>, HelpError> {
                     b"token" => arg.token = Some(blob(value)?.to_vec()),
                     b"type" => arg.kind = blob(value)?.to_vec(),
                     b"since" => arg.since = Some(blob(value)?.to_vec()),
-                    b"arguments" => arg.args = parse_args(value, depth + 1)?,
+                    b"arguments" => arg.args = parse_args(value)?,
                     b"flags" => {
                         for flag in array(value)? {
                             match blob(flag)? {
@@ -109,9 +103,6 @@ impl Help {
         }
         let mut help = Self::default();
         let commands = pairs(reply)?;
-        if commands.len() > 16384 {
-            return Err(HelpError::Invalid("command count limit"));
-        }
         for (name, spec) in commands {
             help.add_entry(blob(name)?, None, spec)?;
         }
@@ -153,7 +144,7 @@ impl Help {
                     entry.group = Some(group);
                 }
                 b"arguments" => {
-                    let args = parse_args(value, 0)?;
+                    let args = parse_args(value)?;
                     entry.params = Some(make_hint(&args, &[]));
                     entry.args = Some(args);
                 }
@@ -696,5 +687,37 @@ mod metadata_regressions {
         assert!(version_supported(b"6.0.0", Some(b"5.9.9")));
         assert!(!version_supported(b"6.0", Some(b"6.0.0")));
         assert!(!version_supported(b"6.0.0.0", Some(b"6.0.0.0")));
+    }
+}
+
+#[cfg(test)]
+mod docs_bounds_regressions {
+    use super::*;
+    fn argument(children: Option<Reply>) -> Reply {
+        let mut pairs = vec![
+            (Reply::Bulk(b"name".to_vec()), Reply::Bulk(b"key".to_vec())),
+            (
+                Reply::Bulk(b"type".to_vec()),
+                Reply::Bulk(if children.is_some() {
+                    b"block".to_vec()
+                } else {
+                    b"string".to_vec()
+                }),
+            ),
+        ];
+        if let Some(children) = children {
+            pairs.push((Reply::Bulk(b"arguments".to_vec()), children));
+        }
+        Reply::Map(pairs)
+    }
+    #[test]
+    fn command_docs_accepts_more_than_private_argument_depth_or_count() {
+        let many = Reply::Array(vec![argument(None); 16_385]);
+        assert_eq!(parse_args(&many).unwrap().len(), 16_385);
+        let mut nested = Reply::Array(vec![argument(None)]);
+        for _ in 0..80 {
+            nested = Reply::Array(vec![argument(Some(nested))]);
+        }
+        assert!(parse_args(&nested).is_ok());
     }
 }

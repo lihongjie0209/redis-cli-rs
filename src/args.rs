@@ -19,6 +19,7 @@ pub struct Config {
     pub repeat: i64,
     /// Repeat interval in seconds. Upstream truncates to integer microseconds.
     pub interval: f64,
+    pub extra: crate::extra_diagnostics::ExtraOptions,
     pub analysis: crate::key_analysis::AnalysisOptions,
     pub cluster: bool,
     pub cluster_manager: crate::cluster::ClusterOptions,
@@ -88,6 +89,7 @@ impl Default for Config {
             quoted_input: false,
             repeat: 1,
             interval: 0.0,
+            extra: crate::extra_diagnostics::ExtraOptions::default(),
             analysis: crate::key_analysis::AnalysisOptions::default(),
             cluster: false,
             cluster_manager: crate::cluster::ClusterOptions::default(),
@@ -152,6 +154,10 @@ fn parse_with_auth(args: Vec<OsString>, env_auth: Option<Vec<u8>>) -> Result<Act
     while i < args.len() {
         let arg = args[i].as_slice();
         let value = args.get(i + 1);
+        if let Some(next) = crate::extra_diagnostics::parse_option(&mut c.extra, &args, i)? {
+            i = next;
+            continue;
+        }
         if let Some(next) = crate::tls::parse_option(&mut c.tls, &args, i)? {
             i = next;
             continue;
