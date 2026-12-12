@@ -26,7 +26,7 @@ fn log_bytes(level: u8, body: &str, color: bool) -> Vec<u8> {
 }
 fn cluster_log(level: u8, body: &str) {
     let bytes = log_bytes(level, body, color_term());
-    let _ = io::stdout().write_all(&bytes);
+    let _ = crate::stdio::stdout().write_all(&bytes);
 }
 macro_rules! logln { ($level:expr, $($arg:tt)*) => { cluster_log($level,&format!("{}\n",format_args!($($arg)*))) }; }
 
@@ -446,7 +446,7 @@ fn connect_node_mode(config: &Config, info: NodeInfo, source: bool) -> io::Resul
     config.host = info.host.clone();
     config.host_bytes = info.host.as_bytes().to_vec();
     if info.port < 0 {
-        eprintln!(
+        crate::cli_eprintln!(
             "Could not connect to Redis at {}: Servname not supported for ai_socktype{}",
             info.address(),
             if source { "." } else { "" }
@@ -459,7 +459,7 @@ fn connect_node_mode(config: &Config, info: NodeInfo, source: bool) -> io::Resul
     let mut session = match Session::connect(&config) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!(
+            crate::cli_eprintln!(
                 "Could not connect to Redis at {}: {}{}",
                 info.address(),
                 connection_error(&e),
@@ -478,7 +478,7 @@ fn connect_node_mode(config: &Config, info: NodeInfo, source: bool) -> io::Resul
             Ok(reply) => reply,
             Err(error) => {
                 if source {
-                    eprintln!("\nI/O error");
+                    crate::cli_eprintln!("\nI/O error");
                     return Err(io::Error::other(ReportedDiagnostic(error)));
                 }
                 return Err(io::Error::other(ReportedDiagnostic(error)));
@@ -486,7 +486,7 @@ fn connect_node_mode(config: &Config, info: NodeInfo, source: bool) -> io::Resul
         };
         if let Reply::Error(e) = reply {
             if source {
-                eprintln!("AUTH failed: {}", text(&e));
+                crate::cli_eprintln!("AUTH failed: {}", text(&e));
                 return Err(io::Error::other(ReportedDiagnostic(fail(text(&e)))));
             }
             return Err(fail(format!(
@@ -656,7 +656,7 @@ impl<'a> Manager<'a> {
     }
     fn show_nodes(&self) {
         for i in 0..self.nodes.len() {
-            println!("{}", self.node_info(i, 0));
+            crate::cli_println!("{}", self.node_info(i, 0));
         }
     }
     fn show_info(&mut self) -> io::Result<()> {
@@ -672,7 +672,7 @@ impl<'a> Manager<'a> {
                 .iter()
                 .filter(|x| x.info.replica.as_deref() == Some(&n.id))
                 .count();
-            println!(
+            crate::cli_println!(
                 "{} ({}...) -> {} keys | {} slots | {} slaves.",
                 n.address(),
                 n.id.get(..8).unwrap_or(&n.id),
@@ -684,7 +684,7 @@ impl<'a> Manager<'a> {
             keys += size;
         }
         logln!(3, "[OK] {keys} keys in {masters} masters.");
-        println!("{:.2} keys per slot on average.", keys as f32 / 16384.0);
+        crate::cli_println!("{:.2} keys per slot on average.", keys as f32 / 16384.0);
         Ok(())
     }
     fn consistent(&mut self) -> io::Result<bool> {
@@ -713,12 +713,12 @@ impl<'a> Manager<'a> {
         Ok(true)
     }
     fn wait_join(&mut self) -> io::Result<()> {
-        println!("Waiting for the cluster to join");
+        crate::cli_println!("Waiting for the cluster to join");
         let mut counter = 0;
         let check_after = 20 + (self.nodes.len() as f32 * 0.15) as usize;
         while !self.consistent()? {
-            print!(".");
-            io::stdout().flush()?;
+            crate::cli_print!(".");
+            crate::stdio::stdout().flush()?;
             std::thread::sleep(Duration::from_secs(1));
             counter += 1;
             if counter > check_after {
@@ -732,7 +732,7 @@ impl<'a> Manager<'a> {
                     }
                 }
                 if !status.is_empty() {
-                    println!();
+                    crate::cli_println!();
                     logln!(2, "Warning: {} node(s) may be unreachable", status.len());
                     for (addr, from) in status {
                         if let Some((host, _, bus)) =
@@ -757,7 +757,7 @@ impl<'a> Manager<'a> {
                 counter = 0;
             }
         }
-        println!();
+        crate::cli_println!();
         Ok(())
     }
     fn check(&mut self, quiet: bool, fix: bool) -> io::Result<bool> {
@@ -940,8 +940,8 @@ fn confirm(prompt: &str, yes: bool) -> io::Result<bool> {
     if yes {
         return Ok(true);
     }
-    print!("{prompt} (type 'yes' to accept): ");
-    io::stdout().flush()?;
+    crate::cli_print!("{prompt} (type 'yes' to accept): ");
+    crate::stdio::stdout().flush()?;
     read_confirmation(&mut io::stdin().lock())
 }
 fn read_input_chunk<R: Read>(reader: &mut R, limit: usize) -> io::Result<Option<Vec<u8>>> {
@@ -1071,7 +1071,7 @@ impl Manager<'_> {
     fn create(&mut self) -> io::Result<bool> {
         for addr in &self.options.args {
             let Some((host, port, _)) = address(addr) else {
-                eprintln!("Invalid address format: {}", text(addr));
+                crate::cli_eprintln!("Invalid address format: {}", text(addr));
                 return Ok(false);
             };
             let i = self.open(host, port)?;
@@ -1138,7 +1138,7 @@ impl Manager<'_> {
                     .round()
                     .clamp(f32::from(first), 16383.0) as u16
             };
-            println!("Master[{m}] -> Slots {first} - {last}");
+            crate::cli_println!("Master[{m}] -> Slots {first} - {last}");
             self.nodes[i].info.slots.extend(first..=last);
             first = last + 1;
             cursor += per;
@@ -1162,7 +1162,7 @@ impl Manager<'_> {
             }
         }
         if !unused.is_empty() {
-            println!("Adding extra replicas...");
+            crate::cli_println!("Adding extra replicas...");
             for (p, replica) in unused.into_iter().enumerate() {
                 assignments.push((replica, order[p % masters]));
             }
@@ -1171,7 +1171,7 @@ impl Manager<'_> {
             let id = self.nodes[master].info.id.clone();
             self.nodes[replica].info.replica = Some(id);
             self.nodes[replica].info.dirty = true;
-            println!(
+            crate::cli_println!(
                 "Adding replica {} to {}",
                 self.nodes[replica].info.address(),
                 self.nodes[master].info.address()
@@ -1237,11 +1237,11 @@ impl Manager<'_> {
     }
     fn add_node(&mut self) -> io::Result<bool> {
         let Some((host, port, _)) = address(&self.options.args[0]) else {
-            eprint!("{INVALID_HOST}");
+            crate::cli_eprint!("{INVALID_HOST}");
             return Ok(false);
         };
         let Some((refhost, refport, _)) = address(&self.options.args[1]) else {
-            eprint!("{INVALID_HOST}");
+            crate::cli_eprint!("{INVALID_HOST}");
             return Ok(false);
         };
         logln!(
@@ -1263,7 +1263,7 @@ impl Manager<'_> {
                 let i = self
                     .least_replicas(None)
                     .ok_or_else(|| fail("No master available"))?;
-                println!(
+                crate::cli_println!(
                     "Automatically selected master {}",
                     self.nodes[i].info.address()
                 );
@@ -1353,7 +1353,7 @@ impl Manager<'_> {
     }
     fn delete_node(&mut self) -> io::Result<bool> {
         let Some((host, port, _)) = address(&self.options.args[0]) else {
-            eprint!("{INVALID_HOST}");
+            crate::cli_eprint!("{INVALID_HOST}");
             return Ok(false);
         };
         let id = text(&self.options.args[1]);
@@ -1462,8 +1462,8 @@ impl Manager<'_> {
         }
         let id = payload(self.command(dst, &cmd)?)?;
         if !quiet {
-            print!("Waiting for migration task {} to complete", text(&id));
-            io::stdout().flush()?;
+            crate::cli_print!("Waiting for migration task {} to complete", text(&id));
+            crate::stdio::stdout().flush()?;
         }
         let timeout = if self.options.timeout_explicit {
             self.options.timeout
@@ -1497,13 +1497,13 @@ impl Manager<'_> {
                 )));
             }
             if !quiet {
-                print!(".");
-                io::stdout().flush()?;
+                crate::cli_print!(".");
+                crate::stdio::stdout().flush()?;
             }
             std::thread::sleep(Duration::from_secs(1));
         }
         if !quiet {
-            println!();
+            crate::cli_println!();
         }
         for &slot in slots {
             self.nodes[src].info.slots.remove(&slot);
@@ -1534,12 +1534,12 @@ impl Manager<'_> {
         let target = self.nodes[dst].info.clone();
         let s = slot.to_string();
         if !quiet {
-            print!(
+            crate::cli_print!(
                 "Moving slot {slot} from {} to {}: ",
                 source.address(),
                 target.address()
             );
-            io::stdout().flush()?;
+            crate::stdio::stdout().flush()?;
         }
         if !cold {
             self.cmd(dst, &["CLUSTER", "SETSLOT", &s, "IMPORTING", &source.id])?;
@@ -1587,13 +1587,13 @@ impl Manager<'_> {
                             );
                             for key in diffs {
                                 if color_term() {
-                                    io::stdout().write_all(b"\x1b[31;1m")?;
+                                    crate::stdio::stdout().write_all(b"\x1b[31;1m")?;
                                 }
-                                io::stdout().write_all(b"    - ")?;
-                                io::stdout().write_all(c_string(&key))?;
-                                io::stdout().write_all(b"\n")?;
+                                crate::stdio::stdout().write_all(b"    - ")?;
+                                crate::stdio::stdout().write_all(c_string(&key))?;
+                                crate::stdio::stdout().write_all(b"\n")?;
                                 if color_term() {
-                                    io::stdout().write_all(b"\x1b[0m")?;
+                                    crate::stdio::stdout().write_all(b"\x1b[0m")?;
                                 }
                             }
                             logln!(
@@ -1626,7 +1626,7 @@ impl Manager<'_> {
                 }
             }
             if let Reply::Error(error) = reply {
-                println!();
+                crate::cli_println!();
                 return Err(fail(format!(
                     "Node {} replied with error:\n{}",
                     source.address(),
@@ -1634,8 +1634,8 @@ impl Manager<'_> {
                 )));
             }
             if !quiet {
-                print!("{}", ".".repeat(count));
-                io::stdout().flush()?;
+                crate::cli_print!("{}", ".".repeat(count));
+                crate::stdio::stdout().flush()?;
             }
         }
         if !cold {
@@ -1656,7 +1656,7 @@ impl Manager<'_> {
         self.nodes[src].info.slots.remove(&slot);
         self.nodes[dst].info.slots.insert(slot);
         if !quiet {
-            println!();
+            crate::cli_println!();
         }
         Ok(())
     }
@@ -1691,8 +1691,8 @@ impl Manager<'_> {
     }
     fn input(prompt: &str, limit: usize) -> io::Result<Vec<u8>> {
         loop {
-            print!("{prompt}");
-            io::stdout().flush()?;
+            crate::cli_print!("{prompt}");
+            crate::stdio::stdout().flush()?;
             if let Ok(Some(line)) = read_input_chunk(&mut io::stdin().lock(), limit) {
                 return Ok(line);
             }
@@ -1700,7 +1700,7 @@ impl Manager<'_> {
     }
     fn reshard(&mut self) -> io::Result<bool> {
         if !self.check(false, false)? {
-            eprintln!("*** Please fix your cluster problems before resharding");
+            crate::cli_eprintln!("*** Please fix your cluster problems before resharding");
             return Ok(false);
         }
         let mut count = self.options.slots;
@@ -1733,7 +1733,7 @@ impl Manager<'_> {
         let from = if let Some(v) = &self.options.from {
             v.clone()
         } else {
-            println!(
+            crate::cli_println!(
                 "Please enter all the source node IDs.\n  Type 'all' to use all the nodes as source nodes for the hash slots.\n  Type 'done' once you entered all the source nodes IDs."
             );
             let mut ids = vec![];
@@ -1802,20 +1802,20 @@ impl Manager<'_> {
             }
         }
         if sources.is_empty() {
-            eprintln!("*** No source nodes given, operation aborted.");
+            crate::cli_eprintln!("*** No source nodes given, operation aborted.");
             return Ok(false);
         }
-        println!("\nReady to move {count} slots.\n  Source nodes:");
+        crate::cli_println!("\nReady to move {count} slots.\n  Source nodes:");
         for &src in &sources {
-            println!("{}", self.node_info(src, 4));
+            crate::cli_println!("{}", self.node_info(src, 4));
         }
-        println!(
+        crate::cli_println!(
             "  Destination node:\n{}\n  Resharding plan:",
             self.node_info(dst, 4)
         );
         let table = self.reshard_table(&sources, usize::try_from(count).unwrap_or_default());
         for &(src, slot) in &table {
-            println!("    Moving slot {slot} from {}", self.nodes[src].info.id);
+            crate::cli_println!("    Moving slot {slot} from {}", self.nodes[src].info.id);
         }
         if !self.options.yes && !confirm_reshard()? {
             return Ok(false);
@@ -1830,7 +1830,7 @@ impl Manager<'_> {
                 if slots.is_empty() {
                     continue;
                 }
-                println!(
+                crate::cli_println!(
                     "Moving {} slots from {} to {}",
                     slots.len(),
                     self.nodes[src].info.address(),
@@ -1847,8 +1847,8 @@ impl Manager<'_> {
     }
 }
 fn confirm_reshard() -> io::Result<bool> {
-    print!("Do you want to proceed with the proposed reshard plan (yes/no)? ");
-    io::stdout().flush()?;
+    crate::cli_print!("Do you want to proceed with the proposed reshard plan (yes/no)? ");
+    crate::stdio::stdout().flush()?;
     read_confirmation(&mut io::stdin().lock())
 }
 impl Manager<'_> {
@@ -1931,7 +1931,7 @@ impl Manager<'_> {
         );
         if self.config.verbose {
             for &i in &sorted {
-                println!(
+                crate::cli_println!(
                     "{} balance is {} slots",
                     self.nodes[i].info.address(),
                     balance[i]
@@ -1944,7 +1944,7 @@ impl Manager<'_> {
             let (dst, src) = (sorted[lo], sorted[hi]);
             let count = balance[dst].unsigned_abs().min(balance[src].unsigned_abs()) as usize;
             if count > 0 {
-                println!(
+                crate::cli_println!(
                     "Moving {count} slots from {} to {}",
                     self.nodes[src].info.address(),
                     self.nodes[dst].info.address()
@@ -1962,18 +1962,18 @@ impl Manager<'_> {
                     ));
                 }
                 if self.options.simulate {
-                    print!("{}", "#".repeat(count));
+                    crate::cli_print!("{}", "#".repeat(count));
                 } else if atomic {
                     self.atomic_move(src, dst, &slots, true)?;
-                    print!("{}", "#".repeat(count));
+                    crate::cli_print!("{}", "#".repeat(count));
                 } else {
                     for slot in slots {
                         self.move_slot(src, dst, slot, true, false)?;
-                        print!("#");
-                        io::stdout().flush()?;
+                        crate::cli_print!("#");
+                        crate::stdio::stdout().flush()?;
                     }
                 }
-                println!();
+                crate::cli_println!();
             }
             balance[dst] += count as i32;
             balance[src] -= count as i32;
@@ -1992,7 +1992,9 @@ impl Manager<'_> {
     fn set_timeout(&mut self) -> io::Result<bool> {
         let timeout = atoi(&self.options.args[1]);
         if timeout < 100 {
-            eprintln!("Setting a node timeout of less than 100 milliseconds is a bad idea.");
+            crate::cli_eprintln!(
+                "Setting a node timeout of less than 100 milliseconds is a bad idea."
+            );
             return Ok(false);
         }
         logln!(0, ">>> Reconfiguring node timeout in every cluster node...");
@@ -2039,10 +2041,10 @@ impl Manager<'_> {
             .collect();
         cluster_log(0, ">>> Calling");
         for arg in &args {
-            io::stdout().write_all(b" ")?;
-            io::stdout().write_all(c_string(arg))?;
+            crate::stdio::stdout().write_all(b" ")?;
+            crate::stdio::stdout().write_all(c_string(arg))?;
         }
-        println!();
+        crate::cli_println!();
         for i in 0..self.nodes.len() {
             if (self.options.only_masters && !self.nodes[i].info.master())
                 || (self.options.only_replicas && self.nodes[i].info.master())
@@ -2051,13 +2053,13 @@ impl Manager<'_> {
             }
             match self.nodes[i].session.command(&args) {
                 Ok(reply) => {
-                    io::stdout().write_all(&call_reply_line(
+                    crate::stdio::stdout().write_all(&call_reply_line(
                         &self.nodes[i].info.address(),
                         &reply,
                         self.config,
                     ))?;
                 }
-                Err(_) => println!("{}: Failed!", self.nodes[i].info.address()),
+                Err(_) => crate::cli_println!("{}: Failed!", self.nodes[i].info.address()),
             }
         }
         Ok(true)
@@ -2164,10 +2166,10 @@ impl Manager<'_> {
             .collect::<Vec<_>>()
             .join(",");
         if !migrating_str.is_empty() {
-            println!("Set as migrating in: {migrating_str}");
+            crate::cli_println!("Set as migrating in: {migrating_str}");
         }
         if !importing_str.is_empty() {
-            println!("Set as importing in: {importing_str}");
+            crate::cli_println!("Set as importing in: {importing_str}");
         }
         if owner.is_none() {
             logln!(
@@ -2355,8 +2357,8 @@ impl Manager<'_> {
                     "Fix these slots by moving keys into a single node?",
                 ),
             };
-            println!("The following uncovered slots have {desc}:");
-            println!(
+            crate::cli_println!("The following uncovered slots have {desc}:");
+            crate::cli_println!(
                 "{}",
                 slots_string(&group.iter().map(|(slot, _)| *slot).collect())
             );
@@ -2472,11 +2474,13 @@ impl Manager<'_> {
     }
     fn import(&mut self) -> io::Result<bool> {
         let Some(from) = &self.options.from else {
-            eprintln!("[ERR] Option '--cluster-from' is required for subcommand 'import'.");
+            crate::cli_eprintln!(
+                "[ERR] Option '--cluster-from' is required for subcommand 'import'."
+            );
             return Ok(false);
         };
         let Some((host, port, _)) = address(from).filter(|(_, p, _)| *p != 0) else {
-            eprintln!(
+            crate::cli_eprintln!(
                 "[ERR] Invalid --cluster-from host. You need to pass a valid address (ie. 120.0.0.1:7000)."
             );
             return Ok(false);
@@ -2544,9 +2548,9 @@ impl Manager<'_> {
                     .position(|n| n.info.master() && n.info.slots.contains(&slot))
                     .ok_or_else(|| fail(format!("No owner for slot {slot}")))?;
                 let node = self.nodes[target].info.clone();
-                io::stdout().write_all(b"Migrating ")?;
-                io::stdout().write_all(c_string(&key))?;
-                print!(" to {}: ", node.address());
+                crate::stdio::stdout().write_all(b"Migrating ")?;
+                crate::stdio::stdout().write_all(c_string(&key))?;
+                crate::cli_print!(" to {}: ", node.address());
                 let mut cmd = words(&["MIGRATE", &node.host, &node.port.to_string()]);
                 cmd.push(c_string(&key).to_vec());
                 cmd.extend(words(&["0", &self.options.timeout.to_string()]));
@@ -2618,7 +2622,7 @@ impl Manager<'_> {
             }
             let node = &self.nodes[i].info;
             logln!(0, ">>> Node {} -> Saving RDB...", node.address());
-            io::stdout().flush()?;
+            crate::stdio::stdout().flush()?;
             let filename = dir.join(format!(
                 "redis-node-{}-{}-{}.rdb",
                 node.host, node.port, node.id
@@ -2706,8 +2710,8 @@ fn source_command_inner(
                         return Err(io::ErrorKind::TimedOut.into());
                     }
                     attempts += 1;
-                    io::stdout().write_all(&reconnect_notice(attempts))?;
-                    io::stdout().flush()?;
+                    crate::stdio::stdout().write_all(&reconnect_notice(attempts))?;
+                    crate::stdio::stdout().flush()?;
                     let connected = Session::connect(&destination);
                     std::thread::sleep(Duration::from_secs(1));
                     if let Ok(session) = connected {
@@ -2871,17 +2875,17 @@ pub fn run(options: &ClusterOptions, config: &Config) -> io::Result<u8> {
         .iter()
         .find(|(name, _, _, _)| name.as_bytes() == c_string(command))
     else {
-        eprintln!("Unknown --cluster subcommand");
+        crate::cli_eprintln!("Unknown --cluster subcommand");
         return Ok(1);
     };
     if (*arity > 0 && options.args.len() != *arity as usize)
         || (*arity < 0 && options.args.len() < arity.unsigned_abs() as usize)
     {
-        eprintln!("[ERR] Wrong number of arguments for specified --cluster sub command");
+        crate::cli_eprintln!("[ERR] Wrong number of arguments for specified --cluster sub command");
         return Ok(1);
     }
     if *name == "help" {
-        io::stdout().write_all(&manager_help())?;
+        crate::stdio::stdout().write_all(&manager_help())?;
         return Ok(1);
     }
     let mut manager = Manager {
@@ -2904,11 +2908,11 @@ pub fn run(options: &ClusterOptions, config: &Config) -> io::Result<u8> {
                     &options.args[..1]
                 };
                 let Some((host, port, _)) = host_args(args) else {
-                    eprint!("{INVALID_HOST}");
+                    crate::cli_eprint!("{INVALID_HOST}");
                     return Ok(false);
                 };
                 if let Some(error) = preflight(&options, name) {
-                    io::stderr().write_all(&error)?;
+                    crate::stdio::stderr().write_all(&error)?;
                     return Ok(false);
                 }
                 if name == "import"

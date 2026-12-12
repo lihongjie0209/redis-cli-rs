@@ -35,9 +35,13 @@ fn main() -> ExitCode {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
             if error.kind() == io::ErrorKind::Unsupported {
-                let _ = writeln!(io::stderr(), "{}", error_text(&error));
+                let _ = writeln!(redis_cli_rs::stdio::stderr(), "{}", error_text(&error));
             } else {
-                let _ = writeln!(io::stderr(), "Error: {}", error_text(&error));
+                let _ = writeln!(
+                    redis_cli_rs::stdio::stderr(),
+                    "Error: {}",
+                    error_text(&error)
+                );
             }
             ExitCode::FAILURE
         }
@@ -57,36 +61,36 @@ fn usage_bytes() -> &'static [u8] {
 
 fn run() -> io::Result<u8> {
     let action = match args::parse_cli(std::env::args_os().skip(1).collect(), |warning| {
-        let _ = io::stderr().write_all(warning);
+        let _ = redis_cli_rs::stdio::stderr().write_all(warning);
     }) {
         Ok(action) => action,
         Err(message) => {
-            io::stderr().write_all(&message)?;
+            redis_cli_rs::stdio::stderr().write_all(&message)?;
             return Ok(1);
         }
     };
     let mut config = match action {
         Action::Run(config) => *config,
         Action::Help => {
-            io::stdout().write_all(usage_bytes())?;
+            redis_cli_rs::stdio::stdout().write_all(usage_bytes())?;
             return Ok(0);
         }
         Action::HelpWithWarnings(warnings) => {
-            io::stderr().write_all(&warnings)?;
-            io::stdout().write_all(usage_bytes())?;
+            redis_cli_rs::stdio::stderr().write_all(&warnings)?;
+            redis_cli_rs::stdio::stdout().write_all(usage_bytes())?;
             return Ok(0);
         }
         Action::VersionWithWarnings(warnings) => {
-            io::stderr().write_all(&warnings)?;
-            io::stdout().write_all(include_bytes!("../data/version.txt"))?;
+            redis_cli_rs::stdio::stderr().write_all(&warnings)?;
+            redis_cli_rs::stdio::stdout().write_all(include_bytes!("../data/version.txt"))?;
             return Ok(0);
         }
         Action::Version => {
-            io::stdout().write_all(include_bytes!("../data/version.txt"))?;
+            redis_cli_rs::stdio::stdout().write_all(include_bytes!("../data/version.txt"))?;
             return Ok(0);
         }
     };
-    io::stderr().write_all(&config.warnings)?;
+    redis_cli_rs::stdio::stderr().write_all(&config.warnings)?;
     if config.askpass {
         config.auth = Editor::new().read_password(b"Please input password: ")?;
     }
@@ -145,8 +149,8 @@ fn run() -> io::Result<u8> {
                 }
                 return Ok(139);
             };
-            io::stdout().write_all(&hint)?;
-            println!();
+            redis_cli_rs::stdio::stdout().write_all(&hint)?;
+            redis_cli_rs::cli_println!();
             return Ok(0);
         }
         if let Some(filename) = &config.test_hint_file {
@@ -172,7 +176,7 @@ fn run() -> io::Result<u8> {
             match split_args(arg) {
                 Ok(mut words) if words.len() == 1 => *arg = words.remove(0),
                 _ => {
-                    io::stdout().write_all(b"Invalid quoted string\n")?;
+                    redis_cli_rs::stdio::stdout().write_all(b"Invalid quoted string\n")?;
                     return Ok(1);
                 }
             }
@@ -183,7 +187,7 @@ fn run() -> io::Result<u8> {
         let result = redis_cli_rs::input::read_stdin_argument().map(|bytes| input = bytes);
         if let Err(error) = result {
             writeln!(
-                io::stderr(),
+                redis_cli_rs::stdio::stderr(),
                 "Reading from standard input: {}",
                 error_text(&error)
             )?;
@@ -195,14 +199,15 @@ fn run() -> io::Result<u8> {
             .iter_mut()
             .find(|arg| c_string(arg) == c_string(tag))
         else {
-            io::stderr().write_all(b"Using -X option but stdin tag not match.\n")?;
+            redis_cli_rs::stdio::stderr()
+                .write_all(b"Using -X option but stdin tag not match.\n")?;
             return Ok(1);
         };
         arg.clear();
         let result = redis_cli_rs::input::read_stdin_argument().map(|bytes| *arg = bytes);
         if let Err(error) = result {
             writeln!(
-                io::stderr(),
+                redis_cli_rs::stdio::stderr(),
                 "Reading from standard input: {}",
                 error_text(&error)
             )?;
@@ -210,7 +215,7 @@ fn run() -> io::Result<u8> {
         }
     }
     if let Some(help) = local_help(&command) {
-        io::stdout().write_all(help)?;
+        redis_cli_rs::stdio::stdout().write_all(help)?;
         return Ok(0);
     }
     if command
@@ -218,7 +223,7 @@ fn run() -> io::Result<u8> {
         .is_some_and(|name| equal(name, b"HELP") || equal(name, b"?"))
     {
         let help = load_help(session.as_mut());
-        io::stdout().write_all(&help.help(&command[1..]))?;
+        redis_cli_rs::stdio::stdout().write_all(&help.help(&command[1..]))?;
         return Ok(0);
     }
     if session.is_none() {
@@ -227,7 +232,7 @@ fn run() -> io::Result<u8> {
             match initialize(active, &config) {
                 Ok(true) => {}
                 Ok(false) => {
-                    io::stderr().write_all(b"Error: \n")?;
+                    redis_cli_rs::stdio::stderr().write_all(b"Error: \n")?;
                     return Ok(1);
                 }
                 Err(error) => return Err(error),
@@ -283,7 +288,7 @@ fn run_eval(mut config: Config) -> io::Result<u8> {
             return Ok(1);
         }
         if config.ldb {
-            println!(
+            redis_cli_rs::cli_println!(
                 "Lua debugging session started, please use:\nquit    -- End the session.\nrestart -- Restart the script in debug mode again.\nhelp    -- Show Lua script debugging commands.\n"
             );
         }
@@ -291,7 +296,7 @@ fn run_eval(mut config: Config) -> io::Result<u8> {
         let command = match modes::script_command(filename, &config.command) {
             Ok(command) => command,
             Err(error) => {
-                io::stderr().write_all(
+                redis_cli_rs::stdio::stderr().write_all(
                     &[
                         b"Can't open file '".as_slice(),
                         c_string(filename),
@@ -324,7 +329,7 @@ fn run_eval(mut config: Config) -> io::Result<u8> {
                     && error.to_string() == "redis-cli restart" =>
             {
                 config.output = Some("raw".into());
-                println!();
+                redis_cli_rs::cli_println!();
             }
             result => return result,
         }
@@ -353,7 +358,8 @@ fn connect(config: &Config, quiet: bool) -> io::Result<Option<Session>> {
     match Session::connect(config) {
         Ok(session) => Ok(Some(session)),
         Err(error) => {
-            io::stderr().write_all(&connection_diagnostic(config, &error, quiet))?;
+            redis_cli_rs::stdio::stderr()
+                .write_all(&connection_diagnostic(config, &error, quiet))?;
             Ok(None)
         }
     }
@@ -362,7 +368,7 @@ fn connect(config: &Config, quiet: bool) -> io::Result<Option<Session>> {
 fn initialize(session: &mut Session, config: &Config) -> io::Result<bool> {
     let result = initialize_inner(session, config);
     if result.is_err() {
-        io::stderr().write_all(b"\nI/O error\n")?;
+        redis_cli_rs::stdio::stderr().write_all(b"\nI/O error\n")?;
     }
     result
 }
@@ -375,9 +381,9 @@ fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<bool> 
         }
         command.push(c_string(auth).to_vec());
         if let Reply::Error(error) = session.command(&command)? {
-            io::stderr().write_all(b"AUTH failed: ")?;
-            io::stderr().write_all(c_string(&error))?;
-            io::stderr().write_all(b"\n")?;
+            redis_cli_rs::stdio::stderr().write_all(b"AUTH failed: ")?;
+            redis_cli_rs::stdio::stderr().write_all(c_string(&error))?;
+            redis_cli_rs::stdio::stderr().write_all(b"\n")?;
             return Ok(false);
         }
     }
@@ -388,9 +394,9 @@ fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<bool> 
         let reply = session.command(&[b"HELLO".to_vec(), b"3".to_vec()])?;
         let rejected = matches!(reply, Reply::Error(_)) && config.resp3_explicit;
         if let Reply::Error(error) = &reply {
-            io::stderr().write_all(b"HELLO 3 failed: ")?;
-            io::stderr().write_all(c_string(error))?;
-            io::stderr().write_all(b"\n")?;
+            redis_cli_rs::stdio::stderr().write_all(b"HELLO 3 failed: ")?;
+            redis_cli_rs::stdio::stderr().write_all(c_string(error))?;
+            redis_cli_rs::stdio::stderr().write_all(b"\n")?;
         } else {
             if let Some(version) = redis_cli_rs::hello::server_version(&reply) {
                 session.server_version = Some(version);
@@ -409,9 +415,9 @@ fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<bool> 
             c_string(name).to_vec(),
         ])?
     {
-        io::stderr().write_all(b"CLIENT SETNAME failed: ")?;
-        io::stderr().write_all(c_string(&error))?;
-        io::stderr().write_all(b"\n")?;
+        redis_cli_rs::stdio::stderr().write_all(b"CLIENT SETNAME failed: ")?;
+        redis_cli_rs::stdio::stderr().write_all(c_string(&error))?;
+        redis_cli_rs::stdio::stderr().write_all(b"\n")?;
         return Ok(false);
     }
     configure_push_handler(session, config);
@@ -419,10 +425,9 @@ fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<bool> 
 }
 
 fn configure_push_handler(session: &mut Session, config: &Config) {
-    if !config
-        .show_pushes
-        .unwrap_or_else(|| io::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some())
-    {
+    if !config.show_pushes.unwrap_or_else(|| {
+        redis_cli_rs::stdio::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some()
+    }) {
         return;
     }
     let output = mode(config);
@@ -431,10 +436,10 @@ fn configure_push_handler(session: &mut Session, config: &Config) {
     session.set_push_handler(move |reply| {
         match format_push_reply(reply, output, &command_delimiter, &element_delimiter) {
             Ok(bytes) => {
-                let _ = io::stdout().write_all(&bytes);
+                let _ = redis_cli_rs::stdio::stdout().write_all(&bytes);
             }
             Err(message) => {
-                let _ = writeln!(io::stderr(), "{message}");
+                let _ = writeln!(redis_cli_rs::stdio::stderr(), "{message}");
                 // The C callback exits immediately on unsupported reply types.
                 std::process::exit(1);
             }
@@ -444,9 +449,13 @@ fn configure_push_handler(session: &mut Session, config: &Config) {
 
 fn select_database(session: &mut Session, config: &Config) -> io::Result<bool> {
     if let Some(Reply::Error(error)) = session.select_database(config.db)? {
-        write!(io::stderr(), "SELECT {} failed: ", config.db)?;
-        io::stderr().write_all(c_string(&error))?;
-        io::stderr().write_all(b"\n")?;
+        write!(
+            redis_cli_rs::stdio::stderr(),
+            "SELECT {} failed: ",
+            config.db
+        )?;
+        redis_cli_rs::stdio::stderr().write_all(c_string(&error))?;
+        redis_cli_rs::stdio::stderr().write_all(b"\n")?;
         return Ok(true);
     }
     Ok(false)
@@ -459,7 +468,9 @@ fn mode(config: &Config) -> OutputMode {
         Some("json") => OutputMode::Json,
         Some("quoted-json") => OutputMode::QuotedJson,
         Some("standard") | Some("no-raw") => OutputMode::Standard,
-        _ if io::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some() => {
+        _ if redis_cli_rs::stdio::stdout().is_terminal()
+            || std::env::var_os("FAKETTY").is_some() =>
+        {
             OutputMode::Standard
         }
         _ => OutputMode::Raw,
@@ -527,9 +538,9 @@ fn hint_suite(help: &Help, filename: &[u8], verbose: bool) -> io::Result<u8> {
     let data = match std::fs::read(modes::path(filename)) {
         Ok(data) => data,
         Err(error) => {
-            write!(io::stderr(), "Can't open file '")?;
-            io::stderr().write_all(c_string(filename))?;
-            writeln!(io::stderr(), "': {}", error_text(&error))?;
+            write!(redis_cli_rs::stdio::stderr(), "Can't open file '")?;
+            redis_cli_rs::stdio::stderr().write_all(c_string(filename))?;
+            writeln!(redis_cli_rs::stdio::stderr(), "': {}", error_text(&error))?;
             return Ok(255);
         }
     };
@@ -549,7 +560,7 @@ fn hint_suite(help: &Help, filename: &[u8], verbose: bool) -> io::Result<u8> {
                 continue;
             }
             if words.len() == 1 {
-                io::stderr().write_all(
+                redis_cli_rs::stdio::stderr().write_all(
                     &[
                         b"Missing expected hint for input '".as_slice(),
                         c_string(&words[0]),
@@ -561,7 +572,7 @@ fn hint_suite(help: &Help, filename: &[u8], verbose: bool) -> io::Result<u8> {
             }
             let hint = help.hint(&words[0]);
             if verbose {
-                io::stdout().write_all(
+                redis_cli_rs::stdio::stdout().write_all(
                     &[
                         b"Input: '".as_slice(),
                         c_string(&words[0]),
@@ -584,7 +595,7 @@ fn hint_suite(help: &Help, filename: &[u8], verbose: bool) -> io::Result<u8> {
                 passed += 1;
             } else {
                 failed += 1;
-                io::stderr().write_all(
+                redis_cli_rs::stdio::stderr().write_all(
                     &[
                         b"Test case '".as_slice(),
                         c_string(&words[0]),
@@ -599,7 +610,7 @@ fn hint_suite(help: &Help, filename: &[u8], verbose: bool) -> io::Result<u8> {
             }
         }
     }
-    println!(
+    redis_cli_rs::cli_println!(
         "{}: {}/{} passed",
         if failed == 0 { "SUCCESS" } else { "FAILURE" },
         passed,
@@ -664,7 +675,7 @@ fn rendered(reply: &Reply, config: &Config, command: &[Vec<u8>]) -> Result<Vec<u
 fn emit(reply: &Reply, config: &Config, command: &[Vec<u8>]) -> io::Result<()> {
     let bytes = rendered(reply, config, command)
         .map_err(|message| io::Error::new(io::ErrorKind::Unsupported, message))?;
-    let mut out = io::stdout().lock();
+    let mut out = redis_cli_rs::stdio::stdout().lock();
     out.write_all(&bytes)?;
     out.flush()
 }
@@ -700,7 +711,7 @@ fn execute(
         return Ok(0);
     };
     if !session.debugger.active && (equal(name, b"HELP") || equal(name, b"?")) {
-        io::stdout().write_all(&load_help(Some(session)).help(&command[1..]))?;
+        redis_cli_rs::stdio::stdout().write_all(&load_help(Some(session)).help(&command[1..]))?;
         return Ok(0);
     }
     if equal(name, b"SCRIPT") && command.len() == 3 && equal(&command[1], b"DEBUG") {
@@ -723,7 +734,7 @@ fn execute(
     while config.repeat < 0 || count < config.repeat {
         session.send(command)?;
         if equal(name, b"SYNC") || equal(name, b"PSYNC") {
-            println!("Entering replica output mode...  (press Ctrl-C to quit)");
+            redis_cli_rs::cli_println!("Entering replica output mode...  (press Ctrl-C to quit)");
             return modes::replica(session, false, false);
         }
         let mut confirmations = if is_subscription_command(name) {
@@ -747,18 +758,25 @@ fn execute(
                 config.host_bytes = host;
                 config.port = port;
                 if interactive {
-                    io::stdout().write_all(&redirect_message(slot, &config.host_bytes, port))?;
+                    redis_cli_rs::stdio::stdout().write_all(&redirect_message(
+                        slot,
+                        &config.host_bytes,
+                        port,
+                    ))?;
                 }
                 let Some(new_session) = connect(config, false)? else {
                     return Ok(1);
                 };
                 *session = new_session;
                 if !initialize(session, config)? {
-                    io::stderr().write_all(b"Error: \n")?;
+                    redis_cli_rs::stdio::stderr().write_all(b"Error: \n")?;
                     return Ok(1);
                 }
                 if asking
-                    && !asking_reply(session.command(&[b"ASKING".to_vec()]), &mut io::stderr())?
+                    && !asking_reply(
+                        session.command(&[b"ASKING".to_vec()]),
+                        &mut redis_cli_rs::stdio::stderr(),
+                    )?
                 {
                     return Ok(1);
                 }
@@ -788,8 +806,8 @@ fn execute(
                         &config.delimiter,
                     )
                     .map_err(|message| io::Error::new(io::ErrorKind::Unsupported, message))?;
-                    io::stdout().write_all(&bytes)?;
-                    io::stdout().flush()?;
+                    redis_cli_rs::stdio::stdout().write_all(&bytes)?;
+                    redis_cli_rs::stdio::stdout().flush()?;
                 }
                 continue;
             }
@@ -799,8 +817,8 @@ fn execute(
             && !interactive
             && let Reply::Error(error) = &reply
         {
-            io::stderr().write_all(error)?;
-            io::stderr().write_all(b"\n")?;
+            redis_cli_rs::stdio::stderr().write_all(error)?;
+            redis_cli_rs::stdio::stderr().write_all(b"\n")?;
             return Ok(1);
         }
         if !emitted {
@@ -814,8 +832,8 @@ fn execute(
                     color,
                 )
                 .map_err(io::Error::other)?;
-                io::stdout().write_all(&output)?;
-                io::stdout().flush()?;
+                redis_cli_rs::stdio::stdout().write_all(&output)?;
+                redis_cli_rs::stdio::stdout().flush()?;
             } else {
                 emit(&reply, config, command)?;
             }
@@ -825,12 +843,12 @@ fn execute(
             config.output = Some("standard".into());
             session.help = None;
             if !interactive {
-                println!("Eval debugging session can't start:");
+                redis_cli_rs::cli_println!("Eval debugging session can't start:");
             }
             let final_reply = session.read()?;
             emit(&final_reply, config, &[])?;
             if interactive {
-                println!(
+                redis_cli_rs::cli_println!(
                     "\n(Lua debugging session ended{})\n",
                     if config.ldb_sync {
                         ""
@@ -982,15 +1000,17 @@ impl Drop for MessageInputMode {
 fn wait_subscribed(session: &mut Session, config: &Config) -> io::Result<()> {
     let _mode = MessageInputMode::new();
     let show = !matches!(mode(config), OutputMode::Raw)
-        && (io::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some());
+        && (redis_cli_rs::stdio::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some());
     while session.subscribed {
         while let Some(reply) = session.buffered_reply()? {
             emit(&reply, config, &[])?;
             update_subscriptions(session, &reply);
         }
         if show {
-            print!("Reading messages... (press Ctrl-C to quit or any key to type command)\r");
-            io::stdout().flush()?;
+            redis_cli_rs::cli_print!(
+                "Reading messages... (press Ctrl-C to quit or any key to type command)\r"
+            );
+            redis_cli_rs::stdio::stdout().flush()?;
         }
         let mut events = [
             libc::pollfd {
@@ -1007,8 +1027,8 @@ fn wait_subscribed(session: &mut Session, config: &Config) -> io::Result<()> {
         // SAFETY: events is an initialized two-element pollfd array.
         let result = unsafe { libc::poll(events.as_mut_ptr(), 2, 5000) };
         if show {
-            print!("\x1b[K");
-            io::stdout().flush()?;
+            redis_cli_rs::cli_print!("\x1b[K");
+            redis_cli_rs::stdio::stdout().flush()?;
         }
         if result < 0 {
             let error = io::Error::last_os_error();
@@ -1230,7 +1250,11 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
                 if let Ok(command) = split_args(line)
                     && !command.is_empty()
                 {
-                    io::stdout().write_all(&preference(&command, &mut hints_enabled, false))?;
+                    redis_cli_rs::stdio::stdout().write_all(&preference(
+                        &command,
+                        &mut hints_enabled,
+                        false,
+                    ))?;
                 }
             }
         }
@@ -1258,7 +1282,7 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
         let mut command = match redis_cli_rs::debugger::split_line(&line, debugging) {
             Ok(command) => command,
             Err(_) => {
-                println!("Invalid argument(s)");
+                redis_cli_rs::cli_println!("Invalid argument(s)");
                 if history {
                     editor.add_history(&line, false);
                     let _ = editor.save_history();
@@ -1279,7 +1303,7 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
                     1
                 }
                 Err(_) => {
-                    println!("Invalid redis-cli repeat command option value.");
+                    redis_cli_rs::cli_println!("Invalid redis-cli repeat command option value.");
                     continue;
                 }
             }
@@ -1297,7 +1321,11 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
             break;
         }
         if command[0].first() == Some(&b':') {
-            io::stdout().write_all(&preference(&command, &mut hints_enabled, true))?;
+            redis_cli_rs::stdio::stdout().write_all(&preference(
+                &command,
+                &mut hints_enabled,
+                true,
+            ))?;
             continue;
         }
         if equal(&command[0], b"RESTART") {
@@ -1307,7 +1335,7 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
                     "redis-cli restart",
                 ));
             }
-            println!("Use 'restart' only in Lua debugging mode.");
+            redis_cli_rs::cli_println!("Use 'restart' only in Lua debugging mode.");
             continue;
         }
         if command.len() == 3 && equal(&command[0], b"CONNECT") {
@@ -1321,14 +1349,14 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
             continue;
         }
         if command.len() == 1 && equal(&command[0], b"CLEAR") {
-            print!("\x1b[H\x1b[2J");
+            redis_cli_rs::cli_print!("\x1b[H\x1b[2J");
             continue;
         }
         if skip == 1 {
             command.remove(0);
         }
         if !debugging && let Some(help) = local_help(&command) {
-            io::stdout().write_all(help)?;
+            redis_cli_rs::stdio::stdout().write_all(help)?;
             continue;
         }
         if !debugging && (equal(&command[0], b"HELP") || equal(&command[0], b"?")) {
@@ -1336,7 +1364,7 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
                 help = load_help(session.as_mut());
                 help_loaded = true;
             }
-            io::stdout().write_all(&help.help(&command[1..]))?;
+            redis_cli_rs::stdio::stdout().write_all(&help.help(&command[1..]))?;
             continue;
         }
         if session.is_none() {
@@ -1380,7 +1408,7 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
                 }
             }
             if let Err(error) = result {
-                eprintln!("Error: {}", error_text(&error));
+                redis_cli_rs::cli_eprintln!("Error: {}", error_text(&error));
                 session = None;
             }
         }
