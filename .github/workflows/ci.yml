@@ -1,504 +1,164 @@
-name: Native builds and compatibility
+name: Manual selected Mac OpenSSL metadata
 
+# Diagnostic branch only; do not merge this replacement into main.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: macos-provider-metadata
+  cancel-in-progress: false
 
 env:
-  CARGO_TERM_COLOR: always
-  RUST_BACKTRACE: '1'
+  PROBE_BASE: ba03de6640fe764e55049d08b8fcda99c24484c9
+  HOMEBREW_NO_AUTO_UPDATE: '1'
 
 jobs:
-  quality:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: 1.96.0
-          components: rustfmt, clippy
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
-      - run: python3 -m unittest discover -s tests
-
-  native:
-    name: ${{ matrix.platform.target }} / ${{ matrix.features }}
+  selected-provider:
+    name: Provider metadata / ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
-        features: [default, tls]
-        platform:
-          - runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-          - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
+        include:
           - runner: macos-15-intel
             target: x86_64-apple-darwin
+            machine: x86_64
           - runner: macos-15
             target: aarch64-apple-darwin
-          - runner: windows-2025
-            target: x86_64-pc-windows-msvc
-    runs-on: ${{ matrix.platform.runner }}
-    timeout-minutes: 45
+            machine: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
     env:
-      OPENSSL_STATIC: '1'
+      BUILD_TARGET: ${{ matrix.target }}
+      NATIVE_MACHINE: ${{ matrix.machine }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: 1.96.0
-          targets: ${{ matrix.platform.target }}
-          components: llvm-tools-preview, rust-docs, clippy
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.13'
-      - name: Native Unix shell argument checks
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          bash --version
-          python -m unittest discover -s tests -p test_ci_shell_arguments.py
-      - name: Linux OpenSSL development libraries
-        if: runner.os == 'Linux' && matrix.features == 'tls'
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes libssl-dev pkg-config
-          # Bypass pkg-config's shared-library fallback for system directories.
-          echo "OPENSSL_LIB_DIR=$(pkg-config --variable=libdir openssl)" >> "$GITHUB_ENV"
-          echo "OPENSSL_INCLUDE_DIR=$(pkg-config --variable=includedir openssl)" >> "$GITHUB_ENV"
-      - name: macOS OpenSSL development libraries
-        if: runner.os == 'macOS' && matrix.features == 'tls'
-        run: |
-          brew install openssl@3
-          echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
-      - name: Pinned Windows OpenSSL build tools
-        if: runner.os == 'Windows' && matrix.features == 'tls'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: microsoft/vcpkg
-          ref: db20020a4860fff83f4345c0f67f24eba553b7d7
-          path: .ci-vcpkg
-          persist-credentials: false
-      - name: Static Windows CRT
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: '"RUSTFLAGS=-Ctarget-feature=+crt-static" >> $env:GITHUB_ENV'
-      - name: Static Windows OpenSSL
-        if: runner.os == 'Windows' && matrix.features == 'tls'
-        shell: pwsh
-        run: |
-          & ./.ci-vcpkg/bootstrap-vcpkg.bat -disableMetrics
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ./.ci-vcpkg/vcpkg.exe install openssl:x64-windows-static --disable-metrics
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "OPENSSL_DIR=$((Resolve-Path ./.ci-vcpkg/installed/x64-windows-static).Path)" >> $env:GITHUB_ENV
-      - name: Native release tests and executable
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          # Bash3.2 treats an empty array as unset under nounset.
-          features=(--features "$FEATURE_SET")
-          cargo test --locked --release --target "$BUILD_TARGET" "${features[@]}"
-          cargo clippy --locked --release --all-targets --target "$BUILD_TARGET" "${features[@]}" -- -D warnings
-          cargo build --locked --release --target "$BUILD_TARGET" "${features[@]}"
-      - name: Pinned TLS fixture generator
-        if: matrix.features == 'tls'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: redis/redis
-          ref: 666220065b7cd5073fde6d176dbd278b510c263c
-          path: .ci-tls-reference
-          persist-credentials: false
-      - name: Generate private loopback TLS test assets
-        if: matrix.features == 'tls'
-        shell: bash
-        working-directory: .ci-tls-reference
-        run: |
-          set -euo pipefail
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            # Preserve OpenSSL subjects; they are not MSYS filesystem paths.
-            # https://www.msys2.org/docs/filesystem-paths/
-            export MSYS2_ARG_CONV_EXCL=/O=
-          fi
-          # The unchanged upstream script does not itself enable errexit.
-          bash -e -o pipefail utils/gen-test-certs.sh
-          for asset in ca.crt server.crt server.key; do test -s "tests/tls/$asset"; done
-          openssl verify -CAfile tests/tls/ca.crt -verify_hostname localhost tests/tls/server.crt
-      - name: Inspect native executable dependencies
-        shell: bash
-        env:
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          binary="target/$BUILD_TARGET/release/redis-cli"
-          if [[ "$RUNNER_OS" == Windows ]]; then binary+=".exe"; fi
-          host=$(rustc -vV | sed -n 's/^host: //p')
-          sysroot=$(rustc --print sysroot)
-          if [[ "$RUNNER_OS" == Windows ]]; then sysroot=$(cygpath -u "$sysroot"); fi
-          llvm="$sysroot/lib/rustlib/$host/bin"
-          mkdir -p artifacts
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            "$llvm/llvm-readobj" --file-header "$binary" > artifacts/native-linkage.txt
-            "$llvm/llvm-objdump" --macho --dylibs-used "$binary" >> artifacts/native-linkage.txt
-          else
-            "$llvm/llvm-readobj" --file-header --needed-libs --coff-imports "$binary" > artifacts/native-linkage.txt
-          fi
-          cat artifacts/native-linkage.txt
-          if grep -Ei '(^|[/[:space:]])(libssl|libcrypto|ssleay|libeay)' artifacts/native-linkage.txt; then
-            echo 'Unexpected shared OpenSSL dependency' >&2
-            exit 1
-          fi
-          if [[ "$RUNNER_OS" == Windows ]] && grep -Ei 'Name:.*(vcruntime|msvcp|ucrtbase|api-ms-win-crt-)' artifacts/native-linkage.txt; then
-            echo 'Unexpected Visual C++ redistributable dependency' >&2
-            exit 1
-          fi
-      - name: Native executable smoke
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          python -m unittest discover -s tests -p test_platform_smoke.py
-          binary="target/$BUILD_TARGET/release/redis-cli"
-          if [[ "$RUNNER_OS" == Windows ]]; then binary+=".exe"; fi
-          arguments=(--candidate "$binary" --artifacts artifacts/native-smoke)
-          if [[ "$FEATURE_SET" == tls ]]; then arguments+=(--tls-feature --tls-assets .ci-tls-reference/tests/tls); fi
-          python tools/platform-smoke.py "${arguments[@]}"
-      - name: Native Windows plain pipe contract
-        if: runner.os == 'Windows'
-        shell: bash
-        env:
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          binary="target/$BUILD_TARGET/release/redis-cli.exe"
-          pin=$(python -c 'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$binary")
-          python tools/windows-pipe-regressions.py \
-            --candidate "$binary" --candidate-sha256 "$pin" \
-            --source-baseline data/oracles/windows-pipe-source.json \
-            --source-baseline-sha256 d4567dbbf8db38d1f0b7de152d73120f9ac693b5bd5eeb5bb2b1fc4499c32b88 \
-            --artifacts artifacts/native-plain-pipe
-      - name: Verify offline dependency and runtime notices
+      - name: Inspect only the explicitly selected installed provider
         shell: bash
         run: |
           set -euo pipefail
-          cargo fetch --locked
           python - <<'PY'
-          import os
           from pathlib import Path
-          import subprocess
-          cargo = Path(os.environ.get('CARGO_HOME', Path.home() / '.cargo'))
-          sysroot = subprocess.check_output(['rustc', '--print', 'sysroot'], text=True).strip()
-          command = ['python', 'tools/package-licenses.py', '--lockfile', 'Cargo.lock',
-                     '--cargo-home', str(cargo), '--sysroot', sysroot,
-                     '--output', 'artifacts/native-license-bundle']
-          roots = sorted(path for path in (cargo / 'registry/src').iterdir() if path.is_dir())
-          if not roots:
-              raise SystemExit('Cargo registry sources are missing after fetch')
-          for root in roots:
-              command.extend(['--registry-source-root', str(root)])
-          subprocess.run(command, check=True)
+          import hashlib, json, os, platform, subprocess, sys
+          root = Path.cwd()
+          out = root / 'artifacts/provider-metadata'
+          out.mkdir(parents=True, exist_ok=False)
+          result = dict(scope='Native selected-provider metadata only; no build/runtime/architecture/notices acceptance',
+                        inventory_completed=False, accepted=False, phase='source-check', reason=None)
+          def write(name, value):
+              (out / name).write_text(json.dumps(value, indent=2) + '\n')
+          def git(*args):
+              return subprocess.check_output(['git', '--no-replace-objects', *args], timeout=15)
+          try:
+              base = os.environ['PROBE_BASE']
+              head = git('rev-parse', 'HEAD').decode().strip()
+              if head != os.environ['GITHUB_SHA'] or os.environ['GITHUB_REF'] != 'refs/heads/probe-macos-provider':
+                  raise ValueError('Unexpected manual diagnostic source')
+              git('merge-base', '--is-ancestor', base, head)
+              changed = git('diff', '--name-only', '--no-renames', base, head).decode().splitlines()
+              if set(changed) - {'.github/workflows/ci.yml', 'tasks/release-0.1.0.md'}:
+                  raise ValueError('Unexpected tool or production changes after reviewed base')
+              git('diff', '--exit-code', 'HEAD', '--')
+              target = os.environ['BUILD_TARGET']
+              if (os.name != 'posix' or platform.system() != 'Darwin'
+                      or platform.machine() != os.environ['NATIVE_MACHINE']
+                      or sys.version_info[:2] != (3, 13)):
+                  raise ValueError('Required native Darwin target and Python3.13 unavailable')
+              pins = {}
+              for name in ('tools/macos-openssl-provider.py', 'tests/test_macos_openssl_provider.py'):
+                  data = Path(name).read_bytes()
+                  if data != git('show', base + ':' + name):
+                      raise ValueError('Frozen metadata tool or tests changed')
+                  pins[name] = hashlib.sha256(data).hexdigest()
+              write('source-metadata.json', dict(project_commit=head, production_base=base,
+                  repository=os.environ['GITHUB_REPOSITORY'], ref=os.environ['GITHUB_REF'],
+                  target=target, tool_sha256=pins, runtime=dict(system=platform.system(),
+                  machine=platform.machine(), python=sys.version),
+                  selection='Explicit currently installed openssl@3 prefix; NOT a historical CI4 build association',
+                  native_build_executed=False, provider_source_bytes_verified=False))
+              result['phase'] = 'synthetic-unit-guards'
+              with (out / 'unit.stdout').open('xb') as stdout, (out / 'unit.stderr').open('xb') as stderr:
+                  unit = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests',
+                      '-p', 'test_macos_openssl_provider.py', '-v'], stdout=stdout, stderr=stderr, timeout=30)
+              write('unit-driver.json', dict(status=unit.returncode, scope='Owned synthetic fixtures only'))
+              if unit.returncode != 0:
+                  raise ValueError('Synthetic metadata guards failed')
+              result['phase'] = 'selected-provider-prefix'
+              # --prefix queries installed local state; no install/update/fetch.
+              query = subprocess.run(['brew', '--prefix', 'openssl@3'], stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, timeout=30)
+              result['prefix_query_status'] = query.returncode
+              if query.returncode != 0:
+                  raise ValueError('Explicit installed provider prefix unavailable')
+              prefix = Path(query.stdout.decode('utf-8', errors='strict').strip())
+              if not prefix.is_absolute() or not prefix.is_dir():
+                  raise ValueError('Selected installed provider is not a directory')
+              result['phase'] = 'metadata-inspection'
+              # Do not export private prefix/query contents or full command paths.
+              with (out / 'metadata.stdout').open('xb') as stdout, (out / 'metadata.stderr').open('xb') as stderr:
+                  proc = subprocess.run([sys.executable, 'tools/macos-openssl-provider.py',
+                      '--prefix', str(prefix), '--target', target, '--source-commit', head,
+                      '--output', str(out / 'provider-metadata.json')], stdout=stdout, stderr=stderr, timeout=60)
+              write('metadata-driver.json', dict(status=proc.returncode,
+                  command_scope='Explicit selected provider input; physical path kept out of export'))
+              if proc.returncode != 0:
+                  raise ValueError('Metadata collection failed')
+              result['phase'] = 'metadata-validation'
+              data = json.loads((out / 'provider-metadata.json').read_text())
+              if (data['source_commit'] != head or data['target'] != target
+                      or data['scope'] != 'selected-provider-metadata-only'
+                      or data['status'] != 'incomplete-not-packaging-accepted'
+                      or data['architecture']['status'] != 'not-inspected'
+                      or data['source_declaration']['verification'] != 'no-source-bytes-verified'):
+                  raise ValueError('Metadata scope or identity changed')
+              required = {'include/openssl/opensslv.h', 'lib/libssl.a', 'lib/libcrypto.a'}
+              present = {entry['path'] for entry in data['files'] if entry['status'] == 'present'}
+              basic_issues = [issue for issue in data['issues'] if any(issue.startswith(name + ':') for name in required)]
+              if not required <= present or basic_issues or not data['header_version_text']:
+                  raise ValueError('Selected required inputs incomplete; inventory retained without acceptance')
+              if str(prefix) in json.dumps(data) or str(prefix.resolve()) in json.dumps(data):
+                  raise ValueError('Physical selected prefix leaked into public projection')
+              git('diff', '--exit-code', 'HEAD', '--')
+              result.update(inventory_completed=True, phase='metadata-captured-only',
+                  metadata_sha256=hashlib.sha256((out / 'provider-metadata.json').read_bytes()).hexdigest(),
+                  header_version=data['header_version_text'], issues=data['issues'],
+                  notice_candidate_count=len(data['notice_candidates']),
+                  source_declaration_status=data['source_declaration']['status'],
+                  architecture_status=data['architecture']['status'])
+          except (OSError, ValueError, subprocess.SubprocessError) as error:
+              # Avoid exporting failing command arguments containing private paths.
+              result['reason'] = type(error).__name__
+          finally:
+              write('inspection-result.json', result)
+              checksums = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                           for path in out.iterdir() if path.is_file() and path.name != 'checksums.json'}
+              write('checksums.json', checksums)
+          print(json.dumps(result))
+          raise SystemExit(0 if result['inventory_completed'] else 1)
           PY
-      - name: Stage explicit Linux OpenSSL notices
-        if: runner.os == 'Linux' && matrix.features == 'tls'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import hashlib
-          import json
-          import os
-          from pathlib import Path
-          import re
-          import subprocess
-          def owners_for(rows, path):
-              claims = [row.rsplit(': ', 1)[0] for row in rows if row.endswith(': ' + path)]
-              if len(claims) != 1:
-                  raise SystemExit('Selected OpenSSL input lacks one exact ownership record')
-              owners = claims[0].split(', ')
-              if (len(set(owners)) != len(owners)
-                      or not all(re.fullmatch(r'[a-z0-9][a-z0-9+.-]*(?::[a-z0-9][a-z0-9-]*)?', owner)
-                                 for owner in owners)):
-                  raise SystemExit('Selected OpenSSL input has invalid package owners')
-              return owners
-          def provider(package):
-              raw = subprocess.check_output([
-                  'dpkg-query', '-W', '-f=${Version}\t${source:Package}\t${source:Version}',
-                  package], text=True).strip().split('\t')
-              if len(raw) != 3 or not all(re.fullmatch(r'[A-Za-z0-9.+:~_-]+', item) for item in raw):
-                  raise SystemExit('Unexpected installed OpenSSL provider identity')
-              return dict(package_version=raw[0], source_package=raw[1], source_version=raw[2])
-          identity = provider('libssl-dev')
-          if identity['source_package'] != 'openssl':
-              raise SystemExit('Unexpected OpenSSL source package')
-          inputs = []
-          for role, path in [
-              ('header', Path(os.environ['OPENSSL_INCLUDE_DIR']) / 'openssl/opensslv.h'),
-              ('ssl-archive', Path(os.environ['OPENSSL_LIB_DIR']) / 'libssl.a'),
-              ('crypto-archive', Path(os.environ['OPENSSL_LIB_DIR']) / 'libcrypto.a'),
-              ('copyright', Path('/usr/share/doc/libssl-dev/copyright')),
-          ]:
-              resolved = path.resolve(strict=True)
-              rows = subprocess.check_output(['dpkg-query', '-S', str(resolved)], text=True).splitlines()
-              owners = owners_for(rows, str(resolved))
-              if not resolved.is_file():
-                  raise SystemExit('Selected OpenSSL input is not a regular file')
-              providers = [dict(package=owner, **provider(owner)) for owner in owners]
-              for actual in providers:
-                  if any(actual[key] != identity[key] for key in ('source_package', 'source_version')):
-                      raise SystemExit('Selected OpenSSL input/provider source mismatch')
-              data = resolved.read_bytes()
-              inputs.append(dict(role=role, owners=providers,
-                                 source_package=identity['source_package'], source_version=identity['source_version'],
-                                 sha256=hashlib.sha256(data).hexdigest(), size=len(data)))
-          selected = [
-              ('OpenSSL package copyright', Path('/usr/share/doc/libssl-dev/copyright')),
-              ('Apache-2.0 full text', Path('/usr/share/common-licenses/Apache-2.0')),
-              ('Artistic full text', Path('/usr/share/common-licenses/Artistic')),
-              ('GPL-1 full text', Path('/usr/share/common-licenses/GPL-1')),
-          ]
-          output = Path('artifacts/native-notices')
-          output.mkdir(exist_ok=False)
-          parts, records = [], []
-          for label, path in selected:
-              resolved = path.resolve(strict=True)
-              if not resolved.is_file():
-                  raise SystemExit('Selected native notice is not a regular file')
-              data = resolved.read_bytes()
-              if not data:
-                  raise SystemExit('Selected native notice is empty')
-              parts.append(('=== ' + label + ' ===\n').encode() + data + b'\n')
-              records.append({'label': label, 'sha256': hashlib.sha256(data).hexdigest(),
-                              'size': len(data)})
-          notice = b''.join(parts)
-          (output / 'openssl.txt').write_bytes(notice)
-          (output / 'openssl-provenance.json').write_text(json.dumps({
-              'provider': 'Ubuntu libssl-dev', **identity, 'inputs': inputs, 'files': records,
-              'notice_sha256': hashlib.sha256(notice).hexdigest(),
-              'policy': 'Verbatim selected notices and referenced full texts; no license-option substitution.'
-          }, sort_keys=True, indent=2) + '\n')
-          with open(os.environ['GITHUB_ENV'], 'a') as environment:
-              environment.write('OPENSSL_SOURCE_URL=https://launchpad.net/ubuntu/+source/openssl/' + identity['source_version'] + '\n')
-          PY
-      - name: Collect Linux producer record
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git diff --exit-code "$GITHUB_SHA" --
-          native=()
-          if [[ "$FEATURE_SET" == tls ]]; then
-            native=(--openssl-header "$OPENSSL_INCLUDE_DIR/openssl/opensslv.h"
-                    --libssl "$OPENSSL_LIB_DIR/libssl.a"
-                    --libcrypto "$OPENSSL_LIB_DIR/libcrypto.a"
-                    --openssl-notice artifacts/native-notices/openssl.txt
-                    --openssl-source-url "$OPENSSL_SOURCE_URL")
-          fi
-          python3 tools/collect-build-record.py \
-            --binary "target/$BUILD_TARGET/release/redis-cli" \
-            --source . --commit "$GITHUB_SHA" \
-            --repository-url "https://github.com/$GITHUB_REPOSITORY" \
-            --target "$BUILD_TARGET" --features "$FEATURE_SET" \
-            --license-bundle artifacts/native-license-bundle \
-            --smoke-dir artifacts/native-smoke \
-            --dependency-report artifacts/native-linkage.txt --inspection llvm-readobj \
-            --output artifacts/native-producer "${native[@]}"
-      - name: Package Linux CI executable
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          record=artifacts/native-producer/build-record.json
-          pin=$(sha256sum "$record" | cut -d ' ' -f1)
-          version=$(python3 -c 'import json; print(json.load(open("artifacts/native-producer/build-record.json"))["artifact"]["version"])')
-          mkdir artifacts/native-package
-          archive="artifacts/native-package/redis-cli-rs-$version-$BUILD_TARGET-$FEATURE_SET.tar.gz"
-          native=()
-          if [[ "$FEATURE_SET" == tls ]]; then native=(--native-notice openssl=artifacts/native-notices/openssl.txt); fi
-          # No --release: native smoke is not full compatibility acceptance.
-          python3 tools/package-executable.py \
-            --binary "target/$BUILD_TARGET/release/redis-cli" \
-            --build-record "$record" --build-record-sha256 "$pin" --source . \
-            --license-bundle artifacts/native-license-bundle \
-            --smoke-manifest artifacts/native-smoke/manifest.json \
-            --smoke-summary artifacts/native-smoke/summary.json \
-            --linkage-report artifacts/native-producer/linkage.json \
-            --format tar.gz --output "$archive" "${native[@]}"
-          (cd artifacts/native-package && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
-      - name: Verify Linux archive and smoke extracted executable
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-        run: |
-          set -euo pipefail
-          archives=(artifacts/native-package/*.tar.gz)
-          test "${#archives[@]}" -eq 1
-          archive="${archives[0]}"
-          pin=$(cut -d ' ' -f1 "$archive.sha256")
-          python3 tools/verify-executable-package.py \
-            --archive "$archive" --archive-sha256 "$pin" --format tar.gz \
-            --output artifacts/native-extracted > artifacts/native-package-verification.json
-          relative=$(python3 -c 'import json; print(json.load(open("artifacts/native-package-verification.json"))["binary_relpath"])')
-          features=()
-          if [[ "$FEATURE_SET" == tls ]]; then features=(--tls-feature --tls-assets "$GITHUB_WORKSPACE/.ci-tls-reference/tests/tls"); fi
-          smoke_cwd=$(mktemp -d "$RUNNER_TEMP/rcli-extracted-smoke.XXXXXX")
-          (cd "$smoke_cwd" && python3 "$GITHUB_WORKSPACE/tools/platform-smoke.py" \
-            --candidate "$GITHUB_WORKSPACE/artifacts/native-extracted/$relative" \
-            --artifacts "$GITHUB_WORKSPACE/artifacts/native-extracted-smoke" "${features[@]}")
-          python3 - "$smoke_cwd" <<'PY'
-          import json
-          from pathlib import Path
-          import sys
-          verified = json.loads(Path('artifacts/native-package-verification.json').read_text())
-          manifest = json.loads(Path('artifacts/native-extracted-smoke/manifest.json').read_text())
-          summary = json.loads(Path('artifacts/native-extracted-smoke/summary.json').read_text())
-          if (verified['compatibility_status'] != 'not-accepted'
-                  or manifest['candidate']['sha256'] != verified['binary_sha256']
-                  or summary['all_passed'] is not True or any(Path(sys.argv[1]).iterdir())):
-              raise SystemExit('Extracted executable/hash/clean-cwd verification failed')
-          PY
-      - name: Inventory Windows CRT notice candidates
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          & ./tools/windows-crt-inventory.ps1 -SelfTest
-          if ($LASTEXITCODE -ne 0) { throw 'CRT inventory self-test failed' }
-          & ./tools/windows-crt-inventory.ps1 -OutputPath artifacts/windows-crt-inventory.json
-          if ($LASTEXITCODE -ne 0) { throw 'CRT inventory failed' }
-          # Candidate metadata is not selected-linker or redistribution acceptance.
-      - name: Preserve native smoke reports
+      - name: Preserve explicit metadata only
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: native-smoke-${{ matrix.platform.target }}-${{ matrix.features }}
-          if-no-files-found: warn
-          retention-days: 30
-          path: |
-            artifacts/native-smoke/manifest.json
-            artifacts/native-smoke/summary.json
-            artifacts/native-smoke/*/first.json
-            artifacts/native-smoke/*/first.stdout
-            artifacts/native-smoke/*/first.stderr
-            artifacts/native-linkage.txt
-            artifacts/windows-crt-inventory.json
-            artifacts/native-plain-pipe/manifest.json
-            artifacts/native-plain-pipe/summary.json
-            artifacts/native-plain-pipe/*/candidate.json
-            artifacts/native-plain-pipe/*/candidate.stdout
-            artifacts/native-plain-pipe/*/candidate.stderr
-      - name: Preserve verified Linux CI packages
-        if: success() && runner.os == 'Linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: executable-ci-${{ matrix.platform.target }}-${{ matrix.features }}
+          name: selected-openssl-metadata-${{ matrix.target }}
           if-no-files-found: error
           retention-days: 30
           path: |
-            artifacts/native-package/*.tar.gz
-            artifacts/native-package/*.sha256
-            artifacts/native-package-verification.json
-            artifacts/native-producer/build-record.json
-            artifacts/native-producer/linkage.json
-            artifacts/native-producer/producer-evidence.json
-            artifacts/native-producer/SHA256SUMS
-            artifacts/native-notices/openssl-provenance.json
-            artifacts/native-extracted-smoke/manifest.json
-            artifacts/native-extracted-smoke/summary.json
-      # macOS and Windows archives await actual native notice/linkage review.
-      # CI packages remain not-accepted; this workflow never publishes a release.
-
-  upstream:
-    name: Unchanged Linux upstream / ${{ matrix.features }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        features: [default, tls]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Pinned upstream source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: redis/redis
-          ref: 666220065b7cd5073fde6d176dbd278b510c263c
-          path: .ci-reference
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: 1.96.0
-      - name: Test prerequisites
-        run: sudo apt-get update && sudo apt-get install --yes build-essential tcl tcl-tls openssl libssl-dev pkg-config
-      - name: Build pinned reference and candidate
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-        run: |
-          set -euo pipefail
-          features=()
-          reference=()
-          if [[ "$FEATURE_SET" == tls ]]; then features=(--features tls); reference=(--tls); fi
-          cargo build --release --locked "${features[@]}"
-          python3 tools/build-reference.py --source .ci-reference --output artifacts/ci-reference "${reference[@]}"
-      - name: Original assertions, reference first
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-        run: |
-          set -euo pipefail
-          tls=()
-          expected=91
-          if [[ "$FEATURE_SET" == tls ]]; then tls=(--tls); expected=82; fi
-          python3 tools/run-upstream-tests.py --source .ci-reference --candidate artifacts/ci-reference/redis-cli --server artifacts/ci-reference/redis-server --timeout 180 --baseport 12111 --artifacts artifacts/ci-reference-cli "${tls[@]}"
-          python3 tools/check-upstream-result.py artifacts/ci-reference-cli --expected "$expected"
-          python3 tools/run-upstream-tests.py --source .ci-reference --candidate target/release/redis-cli --server artifacts/ci-reference/redis-server --timeout 180 --baseport 24111 --artifacts artifacts/ci-candidate-cli "${tls[@]}"
-          python3 tools/check-upstream-result.py artifacts/ci-candidate-cli --expected "$expected"
-      - name: Original cluster assertions, reference first
-        if: matrix.features == 'default'
-        run: |
-          set -euo pipefail
-          python3 tools/run-upstream-tests.py --source .ci-reference --candidate artifacts/ci-reference/redis-cli --server artifacts/ci-reference/redis-server --suite cluster --timeout 180 --baseport 12111 --artifacts artifacts/ci-reference-cluster
-          python3 tools/check-upstream-result.py artifacts/ci-reference-cluster --expected 20
-          python3 tools/run-upstream-tests.py --source .ci-reference --candidate target/release/redis-cli --server artifacts/ci-reference/redis-server --suite cluster --timeout 180 --baseport 24111 --artifacts artifacts/ci-candidate-cluster
-          python3 tools/check-upstream-result.py artifacts/ci-candidate-cluster --expected 20
-      - name: Preserve only selected test reports
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: upstream-${{ matrix.features }}
-          if-no-files-found: error
-          retention-days: 30
-          path: |
-            artifacts/ci-reference/build-manifest.json
-            artifacts/ci-*/run-*/result.json
-            artifacts/ci-*/run-*/stdout.log
-            artifacts/ci-*/run-*/stderr.log
+            artifacts/provider-metadata/source-metadata.json
+            artifacts/provider-metadata/provider-metadata.json
+            artifacts/provider-metadata/inspection-result.json
+            artifacts/provider-metadata/checksums.json
+            artifacts/provider-metadata/unit.stdout
+            artifacts/provider-metadata/unit.stderr
+            artifacts/provider-metadata/unit-driver.json
+            artifacts/provider-metadata/metadata.stdout
+            artifacts/provider-metadata/metadata.stderr
+            artifacts/provider-metadata/metadata-driver.json

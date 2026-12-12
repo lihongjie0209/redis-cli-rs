@@ -292,3 +292,29 @@ linkage packaging gates, especially selected static MSVC CRT evidence. All
 previous compatibility limits, held upstream undefined faults and unmeasured
 platform behavior remain open. No0.1.0 tag/release or project cache/worktree
 cleanup occurs at this checkpoint; native builds continue in GitHub CI.
+
+
+## Manual selected Mac provider metadata preparation
+
+The e918959 metadata-only tool is integrated as ba03de6 after parent source and
+seven focused Python guard reviews. A separate probe-macos-provider workflow
+starts from exact ba03de6640fe764e55049d08b8fcda99c24484c9. It selects ONLY the
+currently installed openssl@3 prefix on native Intel/ARM Mac, with Homebrew auto-
+update disabled; no install/update/fetch/Cargo/CC command runs. Native Python,
+Git source/ref, exact frozen tool/test hashes and target identity are checked.
+Synthetic unit guards precede the metadata CLI. Raw physical prefix/query data
+are kept out of the exported logical projection. Explicit JSON/guard logs only
+are uploaded; no notices' contents, source payloads, binary archives or keys.
+
+Metadata execution success means inspection completed, never provider or archive
+acceptance. Required header/static-file presence is checked; source declaration,
+installed source version/recipe commit and archive architecture remain explicitly
+unparsed/not-inspected where the tool cannot establish them. The selected keg
+belongs to this fresh inventory job, NOT historical CI4's3.5.10 build: no backwards
+provider association is inferred. Actual observed source and notice filenames
+will guide the next narrowly reviewed provenance/full-text stage. Existing
+collector/package/MSVC completion gates remain unchanged.
+
+Static manual-only2Mac/action pins/Python AST/bash syntax, focused Python7 and
+diff checks pass. No local native probe/build was performed. This diagnostic
+replacement workflow remains off main; parent review precedes remote execution.
