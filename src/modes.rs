@@ -110,6 +110,148 @@ fn scan_page(reply: Reply) -> Result<(u64, Vec<Vec<u8>>), Vec<u8>> {
     Ok((next, keys))
 }
 
+#[cfg(unix)]
+pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
+    enum Input {
+        Chunk(Vec<u8>),
+        End,
+        Error(String),
+    }
+    let (sender, receiver) = std::sync::mpsc::sync_channel(8);
+    std::thread::spawn(move || {
+        let mut stdin = io::stdin().lock();
+        loop {
+            let mut chunk = vec![0; 16384];
+            let input = match stdin.read(&mut chunk) {
+                Ok(0) => Input::End,
+                Ok(size) => {
+                    chunk.truncate(size);
+                    Input::Chunk(chunk)
+                }
+                Err(error) => Input::Error(error_text(&error)),
+            };
+            let stop = matches!(input, Input::End | Input::Error(_));
+            if sender.send(input).is_err() || stop {
+                break;
+            }
+        }
+    });
+    let mut magic = vec![0; 20];
+    // SAFETY: C RNG has no pointer arguments; same marker generation as the reference.
+    unsafe {
+        libc::srand(libc::time(std::ptr::null_mut()) as u32);
+        for byte in &mut magic {
+            *byte = libc::rand() as u8;
+        }
+    }
+    let mut output = Vec::new();
+    let mut position = 0;
+    let mut eof = false;
+    let mut marker_sent = false;
+    let mut errors = 0u64;
+    let mut replies = 0u64;
+    let mut last_read = Instant::now();
+    session.set_nonblocking(true)?;
+    'transfer: loop {
+        if position == output.len() && !eof {
+            match receiver.try_recv() {
+                Ok(Input::Chunk(chunk)) => {
+                    output = chunk;
+                    position = 0;
+                }
+                Ok(Input::End) => eof = true,
+                Ok(Input::Error(message)) => {
+                    eprintln!("Error reading from stdin: {message}");
+                    return Ok(1);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => eof = true,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if eof && position == output.len() && !marker_sent {
+            output = b"\r\n".to_vec();
+            crate::resp::write_command(&mut output, &[b"ECHO".to_vec(), magic.clone()])?;
+            position = 0;
+            marker_sent = true;
+            println!("All data transferred. Waiting for the last reply...");
+            io::stdout().flush()?;
+        }
+        // SSL may already hold decrypted bytes, so drain before waiting on the fd.
+        loop {
+            match session.read() {
+                Ok(Reply::Bulk(value)) if marker_sent && value == magic => {
+                    println!("Last reply received from server.");
+                    break 'transfer;
+                }
+                Ok(reply) => {
+                    last_read = Instant::now();
+                    replies += 1;
+                    if let Reply::Error(error) = reply {
+                        io::stderr().write_all(c_string(&error))?;
+                        eprintln!();
+                        errors += 1;
+                    }
+                }
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock
+                            | io::ErrorKind::TimedOut
+                            | io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    break;
+                }
+                Err(_) => {
+                    eprintln!("Error reading replies from server");
+                    return Ok(1);
+                }
+            }
+        }
+        let write = position < output.len();
+        let mut events = libc::pollfd {
+            fd: session.raw_fd(),
+            events: libc::POLLIN | if write { libc::POLLOUT } else { 0 },
+            revents: 0,
+        };
+        // SAFETY: events is one initialized pollfd. Short wakeups also service the bounded stdin channel.
+        let result = unsafe { libc::poll(&mut events, 1, if write || eof { 1000 } else { 1 }) };
+        if result < 0 {
+            if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(io::Error::last_os_error());
+        }
+        if write && events.revents & libc::POLLOUT != 0 {
+            match session.write_some(&output[position..]) {
+                Ok(0) => {}
+                Ok(size) => position += size,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                    ) => {}
+                Err(error) => {
+                    eprintln!("Error writing to the server: {}", error_text(&error));
+                    return Ok(1);
+                }
+            }
+        }
+        if eof
+            && config.pipe_timeout > 0
+            && last_read.elapsed().as_secs() > config.pipe_timeout as u64
+        {
+            eprintln!("No replies for {} seconds: exiting.", config.pipe_timeout);
+            errors += 1;
+            break;
+        }
+    }
+    session.set_nonblocking(false)?;
+    println!("errors: {errors}, replies: {replies}");
+    Ok(u8::from(errors != 0))
+}
+
+#[cfg(not(unix))]
 pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
     let mut writer = session.writer_clone()?;
     let (done_tx, done_rx) = std::sync::mpsc::channel();

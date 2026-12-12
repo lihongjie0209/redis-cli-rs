@@ -56,6 +56,15 @@ impl Transport {
             Self::Tls(stream) => stream.get_ref().raw_fd(),
         }
     }
+    fn set_nonblocking(&self, enabled: bool) -> io::Result<()> {
+        match self {
+            Self::Tcp(stream) => stream.set_nonblocking(enabled),
+            #[cfg(unix)]
+            Self::Unix(stream) => stream.set_nonblocking(enabled),
+            #[cfg(feature = "tls")]
+            Self::Tls(stream) => stream.get_ref().set_nonblocking(enabled),
+        }
+    }
     fn set_read_timeout(&self, timeout: Option<std::time::Duration>) -> io::Result<()> {
         match self {
             Self::Tcp(stream) => stream.set_read_timeout(timeout),
@@ -146,6 +155,13 @@ impl Session {
 
     pub fn set_read_timeout(&self, timeout: Option<std::time::Duration>) -> io::Result<()> {
         self.stream.set_read_timeout(timeout)
+    }
+
+    pub fn set_nonblocking(&self, enabled: bool) -> io::Result<()> {
+        self.stream.set_nonblocking(enabled)
+    }
+    pub fn write_some(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.stream.write(bytes)
     }
 
     pub fn write_raw(&mut self, data: &[u8]) -> io::Result<()> {
