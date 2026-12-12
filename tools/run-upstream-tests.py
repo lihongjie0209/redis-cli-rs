@@ -88,10 +88,14 @@ def main():
     for path in overlay.glob('tests/tmp/**/stdout'):
         if b'unix socket path too long' in path.read_bytes():
             blockers.append('AF_UNIX path exceeds platform limit: ' + str(path))
-    manifest.update(status=status, timed_out=timed_out, elapsed_seconds=time.monotonic() - started, original_ok_count=log_text.count('[ok]:'), original_error_count=log_text.count('[err]:'), harness_blockers=blockers)
+    manifest.update(status=status, timed_out=timed_out, elapsed_seconds=time.monotonic() - started, harness_blockers=blockers, **log_counts(log_text))
     report.write_text(json.dumps(manifest, indent=2) + '\n')
     print(report)
     return 124 if timed_out else status
+
+
+def log_counts(text):
+    return {name: text.count(marker) for name, marker in [('original_ok_count', '[ok]:'), ('original_error_count', '[err]:'), ('original_exception_count', '[exception]:'), ('original_skip_count', '[skip]:')]}
 
 
 def only_arguments(selectors):

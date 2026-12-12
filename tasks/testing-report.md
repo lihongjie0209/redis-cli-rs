@@ -181,3 +181,19 @@ Original runner --only is repeatable, forwarded verbatim as Tcl argv; unit test
 checks repeated names and regexp preservation. Manifest marks partial selection
 and records selectors. First selected original noninteractive reference run is
 in progress; candidate follows only after reference validation.
+
+### Selected original noninteractive results
+
+Reference partial selection `/Non-interactive non-TTY CLI:`: exit0,16 ok,0 err,
+4.915s, artifacts/upstream-selected-reference/run-g1rdsudr/result.json.
+Candidate same selection: exit1 after10 ok; Tcl exception at requested latency
+percentiles, because --latency is rejected. Not a timeout; hint tests were not
+reached. artifacts/upstream-selected-candidate/run-7c7h0v_q/stdout.log.
+No original assertion changed. Sent concrete option rejection to parent.
+
+Runner previously only counted [err] lines; added failing-then-passing unit
+regression for [exception] evidence and now records exception+skip counts too.
+Seven harness tests pass. Separate reference hints/malformed-help selection
+passed (artifact upstream-help-reference/run-mpw1qc_6); matching candidate run
+in progress. Original RDB/functions, scan, pipe and eval reference selection
+started; candidate awaits parent mode build readiness.

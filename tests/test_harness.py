@@ -56,6 +56,12 @@ class FixtureTests(unittest.TestCase):
 
 
 class OverlayTests(unittest.TestCase):
+    def test_original_log_exception_is_failure_evidence(self):
+        spec = importlib.util.spec_from_file_location('upstream_runner', pathlib.Path(__file__).resolve().parents[1] / 'tools/run-upstream-tests.py')
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        self.assertEqual(runner.log_counts('[ok]: a\n[err]: b\n[exception]: Executing test client: bad\n[skip]: c\n'), {'original_ok_count': 1, 'original_error_count': 1, 'original_exception_count': 1, 'original_skip_count': 1})
+
     def test_only_arguments_preserve_selectors(self):
         spec = importlib.util.spec_from_file_location('upstream_runner', pathlib.Path(__file__).resolve().parents[1] / 'tools/run-upstream-tests.py')
         runner = importlib.util.module_from_spec(spec)

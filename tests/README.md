@@ -35,3 +35,15 @@ are fetched, no assertion is edited, and no build/reference source is reused.
 The disposable source overlay, stdout/stderr and manifest remain for inspection.
 Timeout is a failure (exit124); cleanup targets only this runner's process group.
 The manifest records exact binary hashes, Tcl invocation, source SHA and status.
+
+`--only` on the upstream runner is repeatable and forwarded unchanged to Tcl.
+For example, `--only '/Non-interactive non-TTY CLI:'` runs only matching original
+scenarios; every skipped category remains unresolved. Exit status, exceptions,
+selected names and skip counts are retained; a zero `[err]` count alone cannot
+establish success when Tcl exits on an exception.
+
+The four session integration probes from the input review are permanent:
+
+```
+python3 tools/session-regressions.py --reference /path/to/reference-cli --candidate /path/to/candidate --server /path/to/reference-server --artifacts /tmp/session-probes
+```
