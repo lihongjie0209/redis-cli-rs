@@ -215,6 +215,7 @@ pub(crate) fn reconnecting(
                     tries += 1;
                     write!(out, "\r\x1b[0KReconnecting... {tries}\r")?;
                     out.flush()?;
+                    session.disconnect();
                     let attempt = Session::connect(&reconnect_config);
                     if let Err(error) = &attempt
                         && let Some(message) = tls_reconnect_error(error)
