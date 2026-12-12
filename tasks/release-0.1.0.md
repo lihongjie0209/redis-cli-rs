@@ -222,3 +222,36 @@ against each optimized feature build; no local CLI execution, assertion change
 or DLL/runtime license inference is involved. This measures standalone process
 exit separately from the already passing normal-return smoke, and may expose
 additional real differences rather than declaring all Windows modes accepted.
+
+
+## Third native run: measured MSVC standalone stdout loss
+
+Run48989790719 at8a2683b passes Linux lanes/upstream and Mac ARM default/TLS;
+Mac Intel default also passes. Windows default and TLS build/tests/normal-return
+smoke pass, but both new strict pipe checks fail. The independently inspected
+default summary f412ff27c3a839ebceb8f26089230aafb49c6f812f6af48eeadba7921830c75e
+has exactly stdout=false in both cases: zero bytes instead of the source transfer
+and completion lines. All other twelve assertions per case pass, including
+status1/0, stderr, full RESP, delay and orderly client EOF. No socket-policy or
+source-expectation change is warranted. The old RED receipt remains preserved.
+
+Pinned Rust1.96 source ac68faa shows explicit Windows process::exit calls
+ExitProcess after Rust LineWriter cleanup, whereas normal main returns to CRT
+startup. That path does not supply a static CRT FILE flush guarantee. The narrow
+follow-up explicitly flushes the existing C stdout/stderr streams immediately
+before standalone exit on Windows only, ignoring flush errors like upstream;
+process::exit, live transport ownership and TLS no-close-notify behavior remain.
+It does not emulate all C termination callbacks or modify other immediate-exit
+paths. A bounded native child test writes actual pending LF/NUL/FF C output and
+stderr, invokes this same function, and verifies the complete bytes/status37.
+The actual integration RED precedes this patch; the new native child and unchanged
+pipe fixtures still require hosted CI verification. Local cargo fmt --check and
+git diff --check pass; no local Cargo build or CLI probe is performed.
+
+Separate manual-only branch probe-posix-stdio af8af745833c46fc110a2f8f8a7d58d33ac96ad9
+was reviewed and pushed, then run48990876909 dispatched. It builds only a native
+standard C buffering oracle and default Rust CLI on Linux/Mac ARM/Mac Intel,
+requires healthy C source+repeat before ONE valid held-PONG PUSH observation,
+and uploads explicit source/report/stream files without binaries. Its replacement
+workflow is NOT merged into main. Mac buffering behavior is not inferred before
+its actual result. No0.1.0 release, Windows package gate waiver or cleanup yet.

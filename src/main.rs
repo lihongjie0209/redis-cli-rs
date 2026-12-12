@@ -56,6 +56,14 @@ fn finish_standalone_tool(result: io::Result<u8>) -> ! {
     };
     // Pinned standalone modes call exit(), which flushes stdio without
     // unwinding a live Redis/TLS context and sending an extra close_notify.
+    #[cfg(windows)]
+    {
+        // Rust's Windows process exit does not run the static CRT's exit
+        // cleanup. Flush our actual C FILEs before terminating; ignore write
+        // failures like upstream exit(), and keep live transport ownership.
+        let _ = redis_cli_rs::stdio::stdout().flush();
+        let _ = redis_cli_rs::stdio::stderr().flush();
+    }
     std::process::exit(i32::from(status));
 }
 
@@ -1499,6 +1507,56 @@ fn repeat_delay_micros(seconds: f64) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn standalone_exit_flushes_c_streams_and_keeps_status() {
+        const CHILD: &str = "RCLI_TEST_STANDALONE_CRT_EXIT_CHILD";
+        const PAYLOAD: &[u8] = b"pending standalone output\n\0\xff";
+        if std::env::var_os(CHILD).is_some() {
+            redis_cli_rs::stdio::stdout().write_all(PAYLOAD).unwrap();
+            redis_cli_rs::stdio::stderr()
+                .write_all(b"pending standalone stderr\n")
+                .unwrap();
+            finish_standalone_tool(Ok(37));
+        }
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::standalone_exit_flushes_c_streams_and_keeps_status",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while child.try_wait().unwrap().is_none() {
+            if std::time::Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("owned standalone exit child exceeded its deadline");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(37));
+        // libtest can also emit its own progress text around the child call.
+        assert_eq!(
+            output
+                .stdout
+                .windows(PAYLOAD.len())
+                .filter(|bytes| *bytes == PAYLOAD)
+                .count(),
+            1,
+            "{:?}",
+            output.stdout
+        );
+        assert_eq!(output.stderr, b"pending standalone stderr\n");
+    }
+
     #[test]
     fn missing_hint_file_does_not_initialize_metadata() {
         let result = open_hint_file_then(b"/dev/null/missing-hint-file", || {
