@@ -975,3 +975,23 @@ this local flush-only fix. Owner stdio30 not duplicated. Updated mode ledger
 removes stale scan/handshake GAP descriptions using exact named scoped evidence;
 unknown async, UB, LDBrestart and import allocator domains remain open. No full
 compatibility claim from these finite checks. No source edits.
+
+
+### EVAL script file read behavior bounded pre-fix receipt
+
+New tools/eval-file-regressions.py maps pinned evalMode3894 fopen/fread loop.
+Reference-self5/5 exact passes /tmp/rcli-eval-file-self, current default4/5 at
+artifacts/eval-file-before-fix, frozen SHA256
+9d4a41c1ee6d4b67772356d178b356b8ac9fcc7c581ce0f40ee0d58484c2f29d. Directory-as-script is the sole failure:
+reference fopen succeeds/fread returns no bytes, sends EVAL empty 0, prints raw
+nil LF/emptyerr/exit0. Candidate std::fs::read reports Can't open Is a directory,
+exit1 without EVAL. Parent notified before reader change for unit-first fix.
+Empty file, binary script embeddedNUL/rawFF, missingrawFF filename exact openerror,
+and normal script with comma-separated keys/args (includingrawFF argument) pass.
+Complete RESP requests, explicit expected outputs/status/wire,3s process and
+owned-loopback-peer deadlines, immutable executables retained. Script files are
+owned artifact paths; no external network or Lua engine coverage claimed.
+Parent will handle partial-read-error retention in isolated unit; this bounded
+external stage does not simulate arbitrary filesystem partial failures.
+TLS fclose/exit peer behavior remains protocol-owned stream work; no duplicate.
+Awaiting correctedBUILDREADY for bounded5 rerun, no full91 repeat for this change.
