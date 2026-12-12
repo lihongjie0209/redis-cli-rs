@@ -56,6 +56,9 @@ class Case:
     options: list[str] = dataclasses.field(default_factory=list)
     peer: bool = False
     stdin_gate: bool = False
+    delivery: str = 'communicate'
+    deadline_seconds: float | None = None
+    wire_expectation: str | None = None
     stdin: bytes = b''
     env: dict[str, bytes] = dataclasses.field(default_factory=dict)
     category: str = 'deterministic'
@@ -171,6 +174,22 @@ def build_cases(flags: list[str]):
         ('uri-clears-auth', ['-a', 'stale', '-u', b'redis://@127.0.0.1:{PORT}', 'PING']),
         ('uri-env-fallback', ['-u', b'redis://@127.0.0.1:{PORT}', 'PING']),
     ]
+    for size in (4095, 4096, 8191, 8192, 16384):
+        payload = bytes((i * 37 + 128) % 256 for i in range(size))
+        for password_flag in ('--askpass', '--cluster-from-askpass'):
+            for mode in ('x', 'X'):
+                argv = [password_flag, '-x', 'ECHO'] if mode == 'x' else [password_flag, '-X', 'tag', 'ECHO', 'tag']
+                for delivery in ('communicate', 'after-connect-password', 'after-connect-4k'):
+                    add(f'boundary/{password_flag}/{mode}/{size}/{delivery}', argv,
+                        peer=True, stdin=b'pw\n' + payload, delivery=delivery)
+    add('interval/wrap32-zero', ['-i', '4294.967296', '-r', '2', 'PING'], peer=True, deadline_seconds=1.0)
+    add('interval/submicrosecond', ['-i', '0.0000009', '-r', '2', 'PING'], peer=True, deadline_seconds=1.0)
+    for password_flag in ('--askpass', '--cluster-from-askpass'):
+        for delivery in ('communicate', 'after-connect-password'):
+            add(f'pipe-prefetch/{password_flag}/{delivery}', [password_flag, '--pipe'],
+                peer=True, stdin=b'pw\n*1\r\n$4\r\nPING\r\n', delivery=delivery,
+                category='nondeterministic-pipe-sentinel',
+                wire_expectation='pipe-empty' if delivery == 'communicate' else 'pipe-one-ping')
     for name, argv in wire:
         add('wire/' + name, argv, peer=True, stdin=b'pw\npayload' if 'askpass' in name else b'\xffstdin\x00tail',
             env={'REDISCLI_AUTH': b'\xffenv'} if name == 'uri-env-fallback' else {})
@@ -187,13 +206,17 @@ class Peer:
         self.listener.settimeout(.05)
         self.port = self.listener.getsockname()[1]
         self.stop = threading.Event()
+        self.connected = threading.Event()
         self.commands = []
+        self.received = bytearray()
         self.errors = []
         self.worker = None
 
     def start(self):
         self.stop.clear()
+        self.connected.clear()
         self.commands = []
+        self.received = bytearray()
         self.errors = []
         self.worker = threading.Thread(target=self.serve, daemon=True)
         self.worker.start()
@@ -203,7 +226,7 @@ class Peer:
         self.worker.join(timeout=2)
         if self.worker.is_alive():
             raise RuntimeError('owned peer failed to stop')
-        return {'commands': [[v.hex() for v in row] for row in self.commands], 'errors': self.errors}
+        return {'commands': [[v.hex() for v in row] for row in self.commands], 'received_hex': self.received.hex(), 'errors': self.errors}
 
     def serve(self):
         while not self.stop.is_set():
@@ -215,6 +238,7 @@ class Peer:
                 if not self.stop.is_set(): self.errors.append(repr(error))
                 break
             try:
+                self.connected.set()
                 conn.settimeout(.1)
                 data = b''
                 while not self.stop.is_set():
@@ -222,11 +246,13 @@ class Peer:
                     except socket.timeout: continue
                     if not block: break
                     data += block
+                    self.received.extend(block)
                     while data:
                         parsed = self.frame(data)
                         if parsed is None: break
                         argv, consumed = parsed
                         data = data[consumed:]
+                        if not argv: continue  # Redis ignores a standalone CRLF. Raw bytes retained.
                         self.commands.append(argv)
                         name = argv[0].upper() if argv else b''
                         if name == b'ECHO' and len(argv) == 2:
@@ -243,6 +269,7 @@ class Peer:
 
     @staticmethod
     def frame(data):
+        if data.startswith(b'\r\n'): return [], 2
         end = data.find(b'\r\n')
         if end < 0: return None
         if data[:1] != b'*': raise ValueError('client did not send RESP array')
@@ -266,28 +293,63 @@ def snapshot(path: Path, destination: Path):
     return {'original': str(path.resolve()), 'snapshot': str(destination), 'sha256': hashlib.sha256(data).hexdigest()}
 
 
-def execute(binary: Path, argv, stdin, environment, timeout, outdir, role, stdin_gate=False):
+def execute(binary: Path, argv, stdin, environment, timeout, outdir, role, stdin_gate=False, delivery="communicate", connected=None):
     started = time.monotonic()
+    # Preload an atomic <=PIPE_BUF prefix before exec for delayed cases. Release
+    # payload only AFTER the peer accepts a connection: password parsing MUST
+    # have finished then. This avoids guessing whether libc has prefetched.
+    producer = None
+    producer_errors = []
+    input_fd = None
+    write_fd = None
+    if delivery != 'communicate':
+        if connected is None: raise ValueError('delayed delivery requires owned peer')
+        split = 3 if delivery == 'after-connect-password' else min(4096, len(stdin))
+        initial, remaining_input = stdin[:split], stdin[split:]
+        input_fd, write_fd = os.pipe()
+        if os.write(write_fd, initial) != len(initial): raise RuntimeError('short initial atomic pipe write')
     # Exact argv[0] for BOTH. executable chooses binary without exposing its path to CLI.
     process = subprocess.Popen([b'redis-cli', *argv], executable=os.fsencode(binary),
-                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               stdin=input_fd if input_fd is not None else subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                env=environment, start_new_session=True)
+    if input_fd is not None:
+        os.close(input_fd)
+        def produce():
+            try:
+                if not connected.wait(timeout=max(.1, timeout / 2)):
+                    raise TimeoutError('peer connection barrier before delayed stdin')
+                time.sleep(.05)
+                for position in range(0, len(remaining_input), 4096):
+                    chunk = memoryview(remaining_input)[position:position+4096]
+                    while chunk:
+                        written = os.write(write_fd, chunk)
+                        chunk = chunk[written:]
+                    if position + 4096 < len(remaining_input): time.sleep(.02)
+            except Exception as error: producer_errors.append(repr(error))
+            finally: os.close(write_fd)
+        producer = threading.Thread(target=produce, daemon=True)
+        producer.start()
     expired = False
     early_stderr = b''
     if stdin_gate:
         ready, _, _ = select.select([process.stderr], [], [], min(.5, timeout / 3))
         if ready: early_stderr = os.read(process.stderr.fileno(), 65536)
     remaining = max(.001, timeout - (time.monotonic() - started))
-    try: stdout, stderr = process.communicate(input=stdin, timeout=remaining)
+    try: stdout, stderr = process.communicate(input=stdin if delivery == 'communicate' else None, timeout=remaining)
     except subprocess.TimeoutExpired:
         expired = True
         process.kill()  # Kill only this owned process; candidate is not a process wrapper.
         stdout, stderr = process.communicate(timeout=2)
+    if producer is not None:
+        producer.join(timeout=2)
+        if producer.is_alive(): producer_errors.append('owned stdin producer did not finish')
     stderr = early_stderr + stderr
     (outdir / f'{role}.stdout').write_bytes(stdout)
     (outdir / f'{role}.stderr').write_bytes(stderr)
     return {'returncode': process.returncode, 'timeout': expired,
             'duration_seconds': time.monotonic() - started,
+            'stdin_producer_errors': producer_errors, 'delivery': delivery,
             'early_stderr_hex': early_stderr.hex(),
             'warning_before_stdin_eof': b'Unknown --show-pushes' in early_stderr if stdin_gate else None,
             'stdout_sha256': hashlib.sha256(stdout).hexdigest(),
@@ -299,6 +361,19 @@ def status_expected(label: str, returncode: int):
     if label == 'exit-1': return returncode == 1
     # These are explicit observational cases, not an expected-success claim.
     return returncode in (0, 1, 255)
+
+
+def semantic_wire_checks(case, transcripts):
+    if not case.wire_expectation: return {}
+    checks = {}
+    for role, trace in transcripts.items():
+        commands = [[bytes.fromhex(v) for v in row] for row in trace['commands']]
+        auth = [[b'AUTH', b'pw']] if b'--askpass' in case.argv else []
+        prefix = auth + ([[b'PING']] if case.wire_expectation == 'pipe-one-ping' else [])
+        checks[role] = (len(commands) == len(prefix) + 1 and commands[:-1] == prefix
+                        and len(commands[-1]) == 2 and commands[-1][0] == b'ECHO'
+                        and len(commands[-1][1]) == 20)
+    return checks
 
 
 def main():
@@ -349,7 +424,7 @@ def main():
             for role in ('reference', 'candidate'):
                 if peer: peer.start()
                 outputs[role] = execute(Path(binaries[role]['snapshot']), argv, case.stdin,
-                                        environment, args.timeout, directory, role, case.stdin_gate)
+                                        environment, min(args.timeout, case.deadline_seconds or args.timeout), directory, role, case.stdin_gate, case.delivery, peer.connected if peer else None)
                 if peer: transcripts[role] = peer.finish()
             if peer: peer.listener.close()
             ref, rout, rerr = outputs['reference']; cand, cout, cerr = outputs['candidate']
@@ -357,13 +432,22 @@ def main():
             traffic_exact = not peer or transcripts['reference']['commands'] == transcripts['candidate']['commands']
             unhealthy = ref['timeout'] or cand['timeout'] or ref['returncode'] < 0 or cand['returncode'] < 0
             gate_exact = not case.stdin_gate or (ref['warning_before_stdin_eof'] and cand['warning_before_stdin_eof'])
-            fixture_error = bool(peer and (transcripts['reference']['errors'] or transcripts['candidate']['errors']))
-            exception = unhealthy or fixture_error or case.category != 'deterministic'
+            fixture_error = bool((peer and (transcripts['reference']['errors'] or transcripts['candidate']['errors'])) or ref['stdin_producer_errors'] or cand['stdin_producer_errors'])
+            reference_unhealthy = ref['timeout'] or ref['returncode'] < 0
+            candidate_unhealthy = cand['timeout'] or cand['returncode'] < 0
+            # A healthy reference versus a hung/crashing candidate is a concrete
+            # mismatch. Reference UB/crashes remain retained, never healthy.
+            checks = semantic_wire_checks(case, transcripts)
+            if checks and not checks.get('reference'): fixture_error = True
+            semantic_mismatch = bool(checks.get('reference') and not checks.get('candidate'))
+            exception = reference_unhealthy or fixture_error or case.category != 'deterministic'
             expected = case.expected
             if matrix == 'noTLS' and any(v.decode(errors='ignore') in TLS_FLAGS for v in case.argv[:1]):
                 if case.name.startswith('consume-help/') or case.name.startswith('missing/'): expected = 'exit-1'
-            if exception: outcome = 'retained-exception'; report['exceptions'] += 1
-            elif exact and traffic_exact and gate_exact and status_expected(expected, ref['returncode']):
+            if semantic_mismatch and not reference_unhealthy:
+                outcome = 'mismatch'; report['mismatches'] += 1
+            elif exception: outcome = 'retained-exception'; report['exceptions'] += 1
+            elif not candidate_unhealthy and exact and traffic_exact and gate_exact and status_expected(expected, ref['returncode']):
                 outcome = 'healthy-equal'; report['healthy_equal'] += 1
             else: outcome = 'mismatch'; report['mismatches'] += 1
             record = {'matrix': matrix, 'index': index, 'name': case.name,
@@ -372,7 +456,11 @@ def main():
                       'outcome': outcome, 'byte_tuple_equal': exact, 'wire_equal': traffic_exact, 'stdin_gate_equal': gate_exact,
                       'fixture_error': fixture_error, 'exception_category': case.category if case.category != 'deterministic' else ('unhealthy-process' if unhealthy else ('fixture-error' if fixture_error else None)),
                       'reference': ref, 'candidate': cand, 'artifacts': str(directory)}
-            if peer: record['peer'] = transcripts
+            if peer:
+                record['peer'] = transcripts
+                if checks: record['semantic_wire_assertions'] = checks
+                # Raw sentinel bytes remain intact; semantic checks never turn
+                # random marker equality into a healthy deterministic pass.
             report['records'].append(record)
             for flag in case.options: report['matrices'][matrix]['coverage'][flag].append(index)
             (directory / 'result.json').write_text(json.dumps(record, indent=2) + '\n')
