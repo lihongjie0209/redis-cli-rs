@@ -827,3 +827,25 @@ writing child stdout/stderr/status. Added RED/GREEN persistence regression;
 now fixtureerrors are retained in role.json and force unhealthy/FAIL while child
 diagnostics survive. They are not suppressed or normalized. Python24 pass;
 diff-check pass. No broad original rerun and no source edits.
+
+
+### Integrated PUSH callback validation
+
+Filtered initialHELLOPush now passes default and TLS-enabled frozen builds at
+artifacts/push-ready-default and push-ready-tls. Same previously failing fixture,
+no expectation changes. New tools/push-command-regressions.py reference-self39/39
+passes /tmp/rcli-push-command-self, then default39/39 and TLS-feature39/39 exact
+at artifacts/push-command-default and push-command-tls. Complete requests and
+raw stdout/stderr/status retained, finite4s process deadlines, fixtureerrors fail.
+36cases cover direct COMMANDDOCS, SCAN and CONFIGGET with standard/raw/CSV/JSON/
+quotedJSON/custom-d/-D modes, showpushesyes/no. Push includes rawFF/NUL nested
+array payload. Three setup HELLO/AUTH/SELECT push cases prove even explicit
+showpushesyes discards before successful initialization. All status0/emptyerr;
+wire is exact, HELLO keys remain bulkstrings. These direct metadata command
+cases do not substitute for HELP cache/metadata-validation tests. Plain TCP on
+both build variants; no encrypted-PUSH claim. Candidate hashes:
+default: 3415df4013359b5c180c5bb78c5b12efc85556628738b034a61212674ccb60b2
+tls: 193c289b9d2325cfc6808b0a2126a41eb15af23a59ef2194abcf362a423fe6e2
+No full original rerun while known help metadata validation work settles.
+Next bounded fixture is original nilCOMMANDDOCS HELPGET behavior, parent default
+ready/TLS refresh pending. Parent source fix uses unit-first regression.
