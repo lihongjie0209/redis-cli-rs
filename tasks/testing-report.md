@@ -388,3 +388,19 @@ DNS lists use spaces, not commas; missing CA diagnostic is Invalid CA Certificat
 File/Directory. Initial self-test failures were harness defects, not candidate
 bugs; initial /tmp/rcli-tls-self remains retained. No candidate assertions weakened.
 Original Tcl TLS suite remains separately blocked on missing Tcl tls1.6 package.
+
+### Integrated cluster original suite accepted at scenario scope
+
+Immutable candidate original unit/cluster/cli20/20 ok, exit0 in41.412s, matching
+reference20/20. Manifest artifacts/upstream-cluster-ready/run-mqqzx_nh/result.json;
+Exact CLI snapshot hash is retained in the authoritative manifest and
+tests/upstream-results.json. No assertions changed. Parent and cluster
+agent informed immediately. All original scenarios include node create/reshard,
+blocking-command movement/failover, endpoint fallback, IPv6 check, function
+transfer, last-slot migration, rebalance auth variants, and -4 cluster-port paths.
+
+Earlier --cluster-yes rejection resolved for this build's20 scenarios; remaining
+manager commands/flags/observable output gaps from implementation report remain
+unaccepted. Coverage ledger updated only for options exercised by retained
+original scenarios or controlled byte fixtures; other options remain explicit
+GAP. Waiting key-analysis integration to run original18 then full same-build91.

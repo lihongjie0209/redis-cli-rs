@@ -43,9 +43,11 @@ lines = ['# CLI coverage ledger', '', f'Reference: `{sha}`. Source: `/root/code/
          '## Complete literal options inventory', '',
          'Extracted from all option literals in pinned `src/redis-cli.c`, including undocumented aliases and cluster-manager flags. A listed flag may be compile-time gated; presence does not imply support in the Rust candidate.', '',
          '| Option | Validation status |', '|---|---|']
-covered = {'--help','--version','--raw','--no-raw','--csv','--json','--quoted-json','--quoted-input','-d','-D','-x','-X','-r','-h','-p','-s'}
+covered = {'--name','--askpass','-4','--scan','--count','--pattern','--quoted-pattern','--eval','--pipe','--rdb','--functions-rdb','--latency','--latency-percentiles','--test_hint_file','--test_hint','--user','-a','--no-auth-warning','-u','-n','--help','--version','--raw','--no-raw','--csv','--json','--quoted-json','--quoted-input','-d','-D','-x','-X','-r','-h','-p','-s'}
+cluster_covered = set(re.findall(r'--cluster[A-Za-z0-9_-]*', source('tests/unit/cluster/cli.tcl')))
+covered.update(cluster_covered)
 for option in options:
-    lines.append(f'| `{option}` | ' + ('Partial differential cases; edge cases remain gaps' if option in covered else 'GAP: no executable differential coverage yet') + ' |')
+    lines.append(f'| `{option}` | ' + ('Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps' if option in covered else 'GAP: no executable differential coverage yet') + ' |')
 lines += ['', '## Modes and behavioral gaps', '',
           '| Mode | Status |', '|---|---|',
           '| Redirected command / binary arguments / stdin -x and -X | Executable partial coverage |',
@@ -56,7 +58,7 @@ lines += ['', '## Modes and behavioral gaps', '',
           '| Real isolated Redis / sorted key+DUMP state | Executable partial coverage; other state effects GAP |',
           '| AUTH/URI | Eight real URI regressions; ACL variants beyond default user remain GAP |',
           '| RESP negotiation/reconnect | GAP (fixture supports handshake, not assertions for every path) |',
-          '| Cluster redirect and cluster manager | Original reference cluster20 passed; candidate exception before first scenario; ASK redirect basic original test passes |',
+          '| Cluster redirect and cluster manager | Original reference and integrated candidate cluster20 passed; ASK redirect basic original test passes; remaining manager paths/output fidelity unresolved |',
           '| Scan | Original reference and candidate scenario passed; controlled byte fixture validation ongoing |',
           '| Bigkeys, memkeys, keystats, hotkeys | Reference original cases passed; candidate unresolved |',
           '| Latency | Integrated original nonTTY16 passed including percentile numeric/monotonic and invalid-list assertions; timing outputs are semantic only |',
@@ -67,7 +69,7 @@ lines += ['', '## Modes and behavioral gaps', '',
           '', '## Upstream migration inventory', '',
           'Read the pinned integration, cluster, support and hint files. The support helper strips trailing newlines; this harness preserves them. No server-engine tests count as CLI coverage. Pure rendering assertions are being migrated by the protocol agent; these external tests remain independent.', '',
           'Integration mappings: lines 378–393 → `real-repl-quotes`, `real-repl-invalid`, `real-repl-adjacent`; lines 496–510 and 607–621 → `real-stdin-binary`, `real-stdin-tag`; lines 587–594 → `real-quoted-input`; lines 1539–1615 → all eight `real-uri-*` cases (original PONG/NOAUTH assertions retained). These are adaptations to raw byte and server-state checks, not claims that each original Tcl assertion was ported verbatim.', '',
-          'Original unchanged suite execution: reference integration/redis-cli exit0 with 91 assertions; candidate timed out at 45s after eight interactive reverse-search/history failures. See tasks/testing-report.md for retained manifests. Full original reference cluster unit passed 20 scenarios; candidate exited on --cluster-yes rejection before its first scenario completed. Execution does not mean migration of every assertion into this repository. Named outcomes with exact binary hashes are retained in tests/upstream-results.json; historical outcomes refer to their recorded build, not every future candidate.', '',
+          'Original unchanged suite execution: reference integration/redis-cli exit0 with 91 assertions; candidate timed out at 45s after eight interactive reverse-search/history failures. See tasks/testing-report.md for retained manifests. Full original reference and integrated candidate cluster unit both passed 20 scenarios; earlier option rejection remains historical evidence. Execution does not mean migration of every assertion into this repository. Named outcomes with exact binary hashes are retained in tests/upstream-results.json; historical outcomes refer to their recorded build, not every future candidate.', '',
           'Every upstream declaration below remains unmigrated unless explicitly mapped above. Loop-generated variants also remain gaps; listing declarations is not a count of runtime tests.', '', '| Source:line | Upstream declaration | Status |', '|---|---|---|']
 for path in ['tests/integration/redis-cli.tcl', 'tests/unit/cluster/cli.tcl', 'tests/support/cli.tcl', 'tests/assets/test_cli_hint_suite.txt']:
     for number, line in enumerate(source(path).splitlines(), 1):

@@ -10,15 +10,15 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 
 | Option | Validation status |
 |---|---|
-| `--askpass` | GAP: no executable differential coverage yet |
+| `--askpass` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--bigkeys` | GAP: no executable differential coverage yet |
 | `--cacert` | GAP: no executable differential coverage yet |
 | `--cacertdir` | GAP: no executable differential coverage yet |
 | `--cert` | GAP: no executable differential coverage yet |
-| `--cluster` | GAP: no executable differential coverage yet |
+| `--cluster` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--cluster-copy` | GAP: no executable differential coverage yet |
 | `--cluster-fix-with-unreachable-masters` | GAP: no executable differential coverage yet |
-| `--cluster-from` | GAP: no executable differential coverage yet |
+| `--cluster-from` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--cluster-from-askpass` | GAP: no executable differential coverage yet |
 | `--cluster-from-pass` | GAP: no executable differential coverage yet |
 | `--cluster-from-user` | GAP: no executable differential coverage yet |
@@ -31,90 +31,90 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | `--cluster-search-multiple-owners` | GAP: no executable differential coverage yet |
 | `--cluster-simulate` | GAP: no executable differential coverage yet |
 | `--cluster-slave` | GAP: no executable differential coverage yet |
-| `--cluster-slots` | GAP: no executable differential coverage yet |
+| `--cluster-slots` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--cluster-threshold` | GAP: no executable differential coverage yet |
-| `--cluster-timeout` | GAP: no executable differential coverage yet |
-| `--cluster-to` | GAP: no executable differential coverage yet |
+| `--cluster-timeout` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--cluster-to` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--cluster-use-empty-masters` | GAP: no executable differential coverage yet |
-| `--cluster-weight` | GAP: no executable differential coverage yet |
-| `--cluster-yes` | GAP: no executable differential coverage yet |
-| `--count` | GAP: no executable differential coverage yet |
-| `--csv` | Partial differential cases; edge cases remain gaps |
+| `--cluster-weight` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--cluster-yes` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--count` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--csv` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--cursor` | GAP: no executable differential coverage yet |
-| `--eval` | GAP: no executable differential coverage yet |
-| `--functions-rdb` | GAP: no executable differential coverage yet |
-| `--help` | Partial differential cases; edge cases remain gaps |
+| `--eval` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--functions-rdb` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--help` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--hotkeys` | GAP: no executable differential coverage yet |
 | `--insecure` | GAP: no executable differential coverage yet |
 | `--intrinsic-latency` | GAP: no executable differential coverage yet |
-| `--json` | Partial differential cases; edge cases remain gaps |
+| `--json` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--key` | GAP: no executable differential coverage yet |
 | `--keystats` | GAP: no executable differential coverage yet |
 | `--keystats-samples` | GAP: no executable differential coverage yet |
-| `--latency` | GAP: no executable differential coverage yet |
+| `--latency` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--latency-dist` | GAP: no executable differential coverage yet |
 | `--latency-history` | GAP: no executable differential coverage yet |
-| `--latency-percentiles` | GAP: no executable differential coverage yet |
+| `--latency-percentiles` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--ldb` | GAP: no executable differential coverage yet |
 | `--ldb-sync-mode` | GAP: no executable differential coverage yet |
 | `--lru-test` | GAP: no executable differential coverage yet |
 | `--memkeys` | GAP: no executable differential coverage yet |
 | `--memkeys-samples` | GAP: no executable differential coverage yet |
 | `--mono` | GAP: no executable differential coverage yet |
-| `--name` | GAP: no executable differential coverage yet |
-| `--no-auth-warning` | GAP: no executable differential coverage yet |
-| `--no-raw` | Partial differential cases; edge cases remain gaps |
+| `--name` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--no-auth-warning` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--no-raw` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--no-verify-hostname` | GAP: no executable differential coverage yet |
 | `--pass` | GAP: no executable differential coverage yet |
-| `--pattern` | GAP: no executable differential coverage yet |
-| `--pipe` | GAP: no executable differential coverage yet |
+| `--pattern` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--pipe` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--pipe-timeout` | GAP: no executable differential coverage yet |
-| `--quoted-input` | Partial differential cases; edge cases remain gaps |
-| `--quoted-json` | Partial differential cases; edge cases remain gaps |
-| `--quoted-pattern` | GAP: no executable differential coverage yet |
-| `--raw` | Partial differential cases; edge cases remain gaps |
-| `--rdb` | GAP: no executable differential coverage yet |
+| `--quoted-input` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--quoted-json` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--quoted-pattern` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--raw` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--rdb` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--replica` | GAP: no executable differential coverage yet |
-| `--scan` | GAP: no executable differential coverage yet |
+| `--scan` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--show-pushes` | GAP: no executable differential coverage yet |
 | `--slave` | GAP: no executable differential coverage yet |
 | `--sni` | GAP: no executable differential coverage yet |
 | `--stat` | GAP: no executable differential coverage yet |
-| `--test_hint` | GAP: no executable differential coverage yet |
-| `--test_hint_file` | GAP: no executable differential coverage yet |
+| `--test_hint` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `--test_hint_file` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--tls` | GAP: no executable differential coverage yet |
 | `--tls-ciphers` | GAP: no executable differential coverage yet |
 | `--tls-ciphersuites` | GAP: no executable differential coverage yet |
 | `--tls-expected-peer-name` | GAP: no executable differential coverage yet |
 | `--tls-groups` | GAP: no executable differential coverage yet |
 | `--top` | GAP: no executable differential coverage yet |
-| `--user` | GAP: no executable differential coverage yet |
+| `--user` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--verbose` | GAP: no executable differential coverage yet |
-| `--version` | Partial differential cases; edge cases remain gaps |
+| `--version` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `--vset-recall` | GAP: no executable differential coverage yet |
 | `--vset-recall-count` | GAP: no executable differential coverage yet |
 | `--vset-recall-ef` | GAP: no executable differential coverage yet |
 | `--vset-recall-ele` | GAP: no executable differential coverage yet |
 | `-2` | GAP: no executable differential coverage yet |
 | `-3` | GAP: no executable differential coverage yet |
-| `-4` | GAP: no executable differential coverage yet |
+| `-4` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `-6` | GAP: no executable differential coverage yet |
-| `-D` | Partial differential cases; edge cases remain gaps |
-| `-X` | Partial differential cases; edge cases remain gaps |
-| `-a` | GAP: no executable differential coverage yet |
+| `-D` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `-X` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `-a` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `-c` | GAP: no executable differential coverage yet |
-| `-d` | Partial differential cases; edge cases remain gaps |
+| `-d` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `-e` | GAP: no executable differential coverage yet |
-| `-h` | Partial differential cases; edge cases remain gaps |
+| `-h` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `-i` | GAP: no executable differential coverage yet |
-| `-n` | GAP: no executable differential coverage yet |
-| `-p` | Partial differential cases; edge cases remain gaps |
-| `-r` | Partial differential cases; edge cases remain gaps |
-| `-s` | Partial differential cases; edge cases remain gaps |
+| `-n` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `-p` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `-r` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
+| `-s` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `-t` | GAP: no executable differential coverage yet |
-| `-u` | GAP: no executable differential coverage yet |
+| `-u` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 | `-v` | GAP: no executable differential coverage yet |
-| `-x` | Partial differential cases; edge cases remain gaps |
+| `-x` | Partial executable evidence (byte fixtures or original semantic scenarios); combinations/edges remain gaps |
 
 ## Modes and behavioral gaps
 
@@ -128,7 +128,7 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | Real isolated Redis / sorted key+DUMP state | Executable partial coverage; other state effects GAP |
 | AUTH/URI | Eight real URI regressions; ACL variants beyond default user remain GAP |
 | RESP negotiation/reconnect | GAP (fixture supports handshake, not assertions for every path) |
-| Cluster redirect and cluster manager | Original reference cluster20 passed; candidate exception before first scenario; ASK redirect basic original test passes |
+| Cluster redirect and cluster manager | Original reference and integrated candidate cluster20 passed; ASK redirect basic original test passes; remaining manager paths/output fidelity unresolved |
 | Scan | Original reference and candidate scenario passed; controlled byte fixture validation ongoing |
 | Bigkeys, memkeys, keystats, hotkeys | Reference original cases passed; candidate unresolved |
 | Latency | Integrated original nonTTY16 passed including percentile numeric/monotonic and invalid-list assertions; timing outputs are semantic only |
@@ -143,7 +143,7 @@ Read the pinned integration, cluster, support and hint files. The support helper
 
 Integration mappings: lines 378–393 → `real-repl-quotes`, `real-repl-invalid`, `real-repl-adjacent`; lines 496–510 and 607–621 → `real-stdin-binary`, `real-stdin-tag`; lines 587–594 → `real-quoted-input`; lines 1539–1615 → all eight `real-uri-*` cases (original PONG/NOAUTH assertions retained). These are adaptations to raw byte and server-state checks, not claims that each original Tcl assertion was ported verbatim.
 
-Original unchanged suite execution: reference integration/redis-cli exit0 with 91 assertions; candidate timed out at 45s after eight interactive reverse-search/history failures. See tasks/testing-report.md for retained manifests. Full original reference cluster unit passed 20 scenarios; candidate exited on --cluster-yes rejection before its first scenario completed. Execution does not mean migration of every assertion into this repository. Named outcomes with exact binary hashes are retained in tests/upstream-results.json; historical outcomes refer to their recorded build, not every future candidate.
+Original unchanged suite execution: reference integration/redis-cli exit0 with 91 assertions; candidate timed out at 45s after eight interactive reverse-search/history failures. See tasks/testing-report.md for retained manifests. Full original reference and integrated candidate cluster unit both passed 20 scenarios; earlier option rejection remains historical evidence. Execution does not mean migration of every assertion into this repository. Named outcomes with exact binary hashes are retained in tests/upstream-results.json; historical outcomes refer to their recorded build, not every future candidate.
 
 Every upstream declaration below remains unmigrated unless explicitly mapped above. Loop-generated variants also remain gaps; listing declarations is not a count of runtime tests.
 
@@ -235,24 +235,24 @@ Every upstream declaration below remains unmigrated unless explicitly mapped abo
 | `tests/integration/redis-cli.tcl:1578` | test "redis-cli -u with empty userinfo overrides previously set -a" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
 | `tests/integration/redis-cli.tcl:1606` | test "redis-cli -u with empty userinfo skips AUTH" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
 | `tests/integration/redis-cli.tcl:1612` | test "redis-cli -u with empty password skips AUTH" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/unit/cluster/cli.tcl:31` | test {Create 3 node cluster} { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:46` | test "Run blocking command on cluster node3" { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:58` | test "Perform a Resharding" { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:65` | test "Verify command got unblocked after resharding" { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:75` | test "Wait for cluster to be stable" { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:93` | test "use previous hostip in \"cluster-preferred-endpoint-type unknown-endpoint\" mode" { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:110` | test "Sanity test push cmd after resharding" { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:130` | test "Run blocking command again on cluster node1" { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:143` | test "Kill a cluster node and wait for fail state" { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:155` | test "Verify command got unblocked after cluster failure" { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:169` | test {redis-cli --cluster check accepts bracketed IPv6 address} { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:187` | test {Functions are added to new node on redis-cli cluster add-node} { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:247` | test {Migrate the last slot away from a node using redis-cli} { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:356` | test {Rebalance without --user and without -a should succeed} { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:372` | test {Rebalance with --user but no -a should not CROSSSLOT} { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:392` | test {Rebalance with --user and -a should succeed} { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:425` | test "redis-cli -4 --cluster create using $ip_or_localhost with cluster-port" { | reference ok (cluster-reference) |
-| `tests/unit/cluster/cli.tcl:445` | test "redis-cli -4 --cluster add-node using $ip_or_localhost with cluster-port" { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:31` | test {Create 3 node cluster} { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:46` | test "Run blocking command on cluster node3" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:58` | test "Perform a Resharding" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:65` | test "Verify command got unblocked after resharding" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:75` | test "Wait for cluster to be stable" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:93` | test "use previous hostip in \"cluster-preferred-endpoint-type unknown-endpoint\" mode" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:110` | test "Sanity test push cmd after resharding" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:130` | test "Run blocking command again on cluster node1" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:143` | test "Kill a cluster node and wait for fail state" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:155` | test "Verify command got unblocked after cluster failure" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:169` | test {redis-cli --cluster check accepts bracketed IPv6 address} { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:187` | test {Functions are added to new node on redis-cli cluster add-node} { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:247` | test {Migrate the last slot away from a node using redis-cli} { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:356` | test {Rebalance without --user and without -a should succeed} { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:372` | test {Rebalance with --user but no -a should not CROSSSLOT} { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:392` | test {Rebalance with --user and -a should succeed} { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:425` | test "redis-cli -4 --cluster create using $ip_or_localhost with cluster-port" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:445` | test "redis-cli -4 --cluster add-node using $ip_or_localhost with cluster-port" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
 | `tests/support/cli.tcl:1` | proc rediscli_tls_config {testsdir} { | GAP: helper behavior not independently asserted |
 | `tests/support/cli.tcl:15` | proc rediscli {host port {opts {}}} { | GAP: helper behavior not independently asserted |
 | `tests/support/cli.tcl:23` | proc rediscli_unixsocket {unixsocket {opts {}}} { | GAP: helper behavior not independently asserted |
