@@ -849,3 +849,19 @@ tls: 193c289b9d2325cfc6808b0a2126a41eb15af23a59ef2194abcf362a423fe6e2
 No full original rerun while known help metadata validation work settles.
 Next bounded fixture is original nilCOMMANDDOCS HELPGET behavior, parent default
 ready/TLS refresh pending. Parent source fix uses unit-first regression.
+
+
+### Nil COMMAND DOCS HELP metadata edge
+
+New tools/help-metadata-regressions.py retains parent nil-DOCS repro plus RESP2
+bulk/array nil and push-before-nil variants. Reference-self4/4 exact passes
+/tmp/rcli-help-nil-self; refreshed default4/4 exact passes artifacts/help-nil-default.
+HELPGET requires exactly COMMANDDOCS once, stdoutCRLF, empty stderr, exit0;
+INFO+COMMAND fallback or builtinGET help is a failure. showpushesno also confirms
+callback consumes prefixPush before returning nil metadata. Snapshot SHA256
+a059cab75f71c63e25201437ee4f2ea448e7bd6092099c40d018f0923efa311e.
+Complete RESP requests,4s deadlines, immutable copies, fixtureerrors fail; no
+production edits. Parent's original pre-fix repro/unit evidence retained by
+parent; this tester run is after fix. TLS nil4 remains unrun until rebuildready;
+malformed metadata assertions/INFO guard remain separate owner work. No full
+original rerun while that known work is pending.
