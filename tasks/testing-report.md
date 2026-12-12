@@ -748,3 +748,20 @@ original suite rerun for prelude-only fix. TLS new prelude helper binary is not
 rebuilt yet, so this37 acceptance is default only. Write-side abrupt failures,
 PSYNC partial command-stream variants and remaining replication combinations
 are not exhausted by this bounded stage.
+
+
+### Cluster ASKING failure and finite MOVED redirect regression
+
+Persisted parent complete-RESP probes as tools/redirect-regressions.py.
+Reference-self3/3 exact passes /tmp/rcli-redirect-self-exact, then default
+candidate3/3 exact at artifacts/redirect-197c3bf. Snapshot SHA256
+e08cbd284e0e3cf49c1889c7a5a6de5fd94e78aea146c2d94df313d29e6f013f.
+ASKING -NOPERM rawFF requires stdoutempty, stderr exactly
+ASKING failed: NOPERM rawFF LF Error: SPACE LF, exit1; wire is PING then ASKING
+with no user command on the second connection. ASKING EOF requires newline
+I/O error newline plus Error: Server closed the connection newline, exit1 and
+the same exact wire. Finite101 MOVED redirects then PONG requires102 complete
+PING requests, stdoutPONG LF, stderrempty and exit0. Explicit expected tuples
+protect reference-self health; each process has5s deadline, fixture errors fail,
+and binaries are snapshotted. Parent owns unit-first ASKING fix and removal of
+private100-hop cap. No production edits, normalization or broad reruns.
