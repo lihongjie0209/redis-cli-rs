@@ -1,10 +1,13 @@
 //! Diagnostic mode formatting and sampling; time-dependent checks are semantic.
 use crate::args::Config;
+use crate::extra_diagnostics::{
+    COutput, IgnoredWrites, RawOutput, now, pause, reconnecting, stdout_buffer_size,
+};
+use crate::input::interval_micros;
 use crate::output::OutputMode;
 use crate::session::Session;
 use hdrhistogram::Histogram;
-use std::io::{self, Write};
-use std::time::{Duration, Instant};
+use std::io::{self, IsTerminal, Write};
 
 #[derive(Default)]
 struct Latencies {
@@ -29,7 +32,7 @@ impl Latencies {
         &self,
         mode: OutputMode,
         percentiles: &[(Vec<u8>, f64)],
-        histogram: &Histogram<u64>,
+        histogram: Option<&Histogram<u64>>,
     ) -> Vec<u8> {
         let min = self.min as f64 / 1000.0;
         let max = self.max as f64 / 1000.0;
@@ -51,7 +54,7 @@ impl Latencies {
             line.push_str(", \"percentiles\": {");
         }
         for (index, (label, percentile)) in percentiles.iter().enumerate() {
-            let value = source_percentile(histogram, *percentile) as f64 / 1000.0;
+            let value = histogram.map_or(0, |h| source_percentile(h, *percentile)) as f64 / 1000.0;
             match mode {
                 OutputMode::Standard => line.push_str(&format!(
                     ", p{}: {value:.3}",
@@ -102,63 +105,108 @@ fn source_percentile(histogram: &Histogram<u64>, percentile: f64) -> u64 {
     0
 }
 
+// redis-cli stores -i in signed microseconds before dividing to milliseconds.
+fn intervals(seconds: f64) -> (i64, i64) {
+    let micros = interval_micros(seconds);
+    if micros == 0 {
+        (1000, 15000)
+    } else {
+        (micros / 1000, micros / 1000)
+    }
+}
+fn history_range(milliseconds: i64) -> Vec<u8> {
+    format!(" -- {:.2} seconds range\n", milliseconds as f32 / 1000.0).into_bytes()
+}
+fn sample_duration(start: i64, end: i64) -> u64 {
+    end.saturating_sub(start).max(0) as u64
+}
+
 pub fn latency(session: &mut Session, config: &Config, mode: OutputMode) -> io::Result<u8> {
-    let mut histogram = Histogram::<u64>::new_with_bounds(1, 60_000_000, 3)
-        .map_err(|_| io::Error::other("Failed to initialize latency histogram"))?;
-    let mut window = Instant::now();
-    let interval = if config.interval == 0.0 {
-        Duration::from_secs(1)
-    } else {
-        Duration::from_secs_f64(config.interval.max(0.0))
+    let mut raw = RawOutput;
+    let mut out = COutput::new(&mut raw, io::stdout().is_terminal(), stdout_buffer_size());
+    let mut errors = IgnoredWrites(io::stderr().lock());
+    let result = latency_loop(session, config, mode, &mut out);
+    let status = match result {
+        Ok(()) => 0,
+        Err(error) => {
+            errors.write_all(&error.0)?;
+            1
+        }
     };
-    let history_interval = if config.interval == 0.0 {
-        Duration::from_secs(15)
+    out.flush()?;
+    Ok(status)
+}
+fn latency_loop(
+    session: &mut Session,
+    config: &Config,
+    mode: OutputMode,
+    out: &mut impl Write,
+) -> Result<(), crate::extra_diagnostics::Failure> {
+    let (interval, history_interval) = intervals(config.interval);
+    let mut window = now() / 1000;
+    let mut histogram = if config.latency_percentiles.is_empty() {
+        None
     } else {
-        interval
+        Some(
+            Histogram::<u64>::new_with_bounds(1, 60_000_000, 3).map_err(|_| {
+                crate::extra_diagnostics::Failure(
+                    b"Failed to initialize latency histogram\n".to_vec(),
+                )
+            })?,
+        )
     };
     let mut values = Latencies::default();
     loop {
-        let start = Instant::now();
-        if session.command(&[b"PING".to_vec()]).is_err() {
-            eprintln!("\nI/O error");
-            return Ok(1);
-        }
-        let elapsed = start.elapsed().as_micros().min(u64::MAX as u128) as u64;
+        let start = now();
+        reconnecting(session, config, &[b"PING".to_vec()], out)?;
+        let elapsed = sample_duration(start, now());
         values.add(elapsed);
-        let _ = histogram.record(elapsed.min(60_000_000));
+        if let Some(histogram) = &mut histogram {
+            let _ = histogram.record(elapsed.min(60_000_000));
+        }
         if matches!(mode, OutputMode::Standard) {
-            print!("\x1b[0G\x1b[2K");
-            io::stdout().write_all(&values.format(
-                mode,
-                &config.latency_percentiles,
-                &histogram,
-            ))?;
-            io::stdout().flush()?;
-        } else if config.latency_history || window.elapsed() > interval {
-            io::stdout().write_all(&values.format(
-                mode,
-                &config.latency_percentiles,
-                &histogram,
-            ))?;
+            out.write_all(b"\x1b[0G\x1b[2K")?;
+            out.write_all(&values.format(mode, &config.latency_percentiles, histogram.as_ref()))?;
+            out.flush()?;
+        } else if config.latency_history || now() / 1000 - window > interval {
+            out.write_all(&values.format(mode, &config.latency_percentiles, histogram.as_ref()))?;
             if !config.latency_history {
-                return Ok(0);
+                return Ok(());
             }
         }
-        if config.latency_history && window.elapsed() > history_interval {
-            println!(
-                " -- {:.2} seconds range",
-                window.elapsed().as_millis() as f64 / 1000.0
-            );
-            window = Instant::now();
+        if config.latency_history && now() / 1000 - window > history_interval {
+            out.write_all(&history_range(now() / 1000 - window))?;
+            window = now() / 1000;
             values = Latencies::default();
-            histogram.reset();
+            if let Some(histogram) = &mut histogram {
+                histogram.reset();
+            }
         }
-        std::thread::sleep(Duration::from_millis(10));
+        pause(10_000);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    // redis-cli.c latencyMode: signed microseconds, integer milliseconds,
+    // strict greater-than comparison, and float history range arithmetic.
+    #[test]
+    fn upstream_latency_integer_intervals_and_clock_rollback() {
+        assert_eq!(super::intervals(0.0), (1000, 15000));
+        assert_eq!(super::intervals(0.0000009), (1000, 15000));
+        assert_eq!(super::intervals(0.0019999), (1, 1));
+        assert_eq!(super::intervals(-0.0019999), (-1, -1));
+        for seconds in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e100] {
+            assert_eq!(
+                super::intervals(seconds),
+                (i64::MIN / 1000, i64::MIN / 1000)
+            );
+        }
+        assert_eq!(super::sample_duration(20, 19), 0);
+        assert_eq!(super::sample_duration(19, 21), 2);
+        assert_eq!(super::history_range(1065), b" -- 1.07 seconds range\n");
+    }
+
     use super::*;
     #[test]
     fn deterministic_latency_fields_match_original_csv_and_raw_bytes() {
@@ -169,11 +217,11 @@ mod tests {
             hist.record(n).unwrap();
         }
         assert_eq!(
-            values.format(OutputMode::Csv, &[], &hist),
+            values.format(OutputMode::Csv, &[], Some(&hist)),
             b"0.100,0.300,0.200,3\n"
         );
         assert_eq!(
-            values.format(OutputMode::Raw, &[], &hist),
+            values.format(OutputMode::Raw, &[], Some(&hist)),
             b"0.100 0.300 0.200 3\n"
         );
     }
@@ -187,7 +235,7 @@ mod tests {
         }
         assert!(
             values
-                .format(OutputMode::Csv, &[(b"60".to_vec(), 60.0)], &histogram)
+                .format(OutputMode::Csv, &[(b"60".to_vec(), 60.0)], Some(&histogram))
                 .ends_with(b",0.001\n")
         );
     }
@@ -197,6 +245,6 @@ mod tests {
         let mut hist = Histogram::<u64>::new_with_bounds(1, 60_000_000, 3).unwrap();
         values.add(100);
         hist.record(100).unwrap();
-        assert_eq!(values.format(OutputMode::Json,&[(b"099.90".to_vec(),99.9)],&hist),b"{\"min\": 0.100, \"max\": 0.100, \"avg\": 0.100, \"count\": 1, \"percentiles\": {\"099.90\": 0.100}}\n");
+        assert_eq!(values.format(OutputMode::Json,&[(b"099.90".to_vec(),99.9)],Some(&hist)),b"{\"min\": 0.100, \"max\": 0.100, \"avg\": 0.100, \"count\": 1, \"percentiles\": {\"099.90\": 0.100}}\n");
     }
 }

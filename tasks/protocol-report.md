@@ -226,3 +226,51 @@ Concrete remaining differences/private bounds (no implicit acceptance):
 - HDR bound1..10001/significant2,31latency buckets,1000intrinsic compute steps,250LRU batch size,glibc31word RNG,nonpositive vset tuning->1 are ALL SOURCE limits/constants. COutput8192max/fstatblock size matches pinned libc stdio allocation, not a private output truncation. No mode loop/query/key/dimension cap exists.
 
 Earlier report's nondefault inheritedSIGPIPE gap is CLOSED for inherited default/ignore dispositions after parent's runtime capture. Hostile assertion/null-pointer cases above remain OPEN parity defects, not acceptable final alternatives. Existing protocol caps remain outside this ownership and unchanged.
+
+
+## Registered cargo result correction and main synchronization
+
+Code follow-up ae2667b3a1067e5a054eddb29736436967c22eb1 integrated by parent as925b869. CORRECTION: the prior paragraph claiming registered cargo test passed was premature. The actual captured result at stale sync base8bada89 was159passed/18failed. All17extra module tests passed. All failures were args::push_warning_regressions lost-warning cases below; parent confirms warning fix a2e5605 makes them green on main. All-features clippy and fmt did pass. No other owned module was edited to address these failures. Exact names sent to parent before further changes:
+
+- args::push_warning_regressions::multiple_raw_warnings_retain_original_order_before_fatal
+- args::push_warning_regressions::warning_before_cluster_weight_duplicate
+- args::push_warning_regressions::warning_before_invalid_connection_timeout
+- args::push_warning_regressions::warning_before_invalid_percentile
+- args::push_warning_regressions::warning_before_invalid_port
+- args::push_warning_regressions::warning_before_invalid_quoted_pattern
+- args::push_warning_regressions::warning_before_invalid_unsigned_cursor
+- args::push_warning_regressions::warning_before_invalid_unsigned_top
+- args::push_warning_regressions::warning_before_invalid_uri_percent_encoding
+- args::push_warning_regressions::warning_before_invalid_uri_scheme
+- args::push_warning_regressions::warning_before_key_analysis_conversion_error
+- args::push_warning_regressions::warning_before_key_analysis_negative_samples
+- args::push_warning_regressions::warning_before_ldb_missing_eval_controlled_argv0
+- args::push_warning_regressions::warning_before_ldb_sync_missing_eval_controlled_argv0
+- args::push_warning_regressions::warning_before_missing_value
+- args::push_warning_regressions::warning_before_resp_conflict
+- args::push_warning_regressions::warning_before_socket_cluster_conflict
+- args::push_warning_regressions::warning_before_unknown_option
+
+Registered rerun after clean merge b234847e96582b2335b9bb540acd6ab6b1b4c937: cargo test --locked PASSED177library+12binary tests,0failures, plus doc tests. Confirmed all18 prior args::push_warning_regressions failures green with parent fix. cargo clippy --all-targets --all-features --locked -- -D warnings and cargo fmt --check also passed. No cross-owner implementation edits were made; only authorized main merge and report-only conflict resolution retaining all sections.
+
+## Ordinary latency ownership active
+
+Parent hands off src/diagnostics.rs ordinary latency; extras may change only for concrete TLS reconnect defect. Parent owns modes.rs/key_analysis.rs now. Synced main (already current). Will preserve public latency(&mut Session,&Config,OutputMode)->io::Result<u8>, reuse source reconnect/UI/stdio implementation, restore signedlong microsecond interval->integer-ms semantics, default1s/history15s, wallclock negative-delta clamp and interrupted usleep. Parent HDR nearest-rank helper already present and retained. Tester notified for independent reconnect fixture; timing remains semantic/injected, not unqualified byte equality.
+
+COUNT CORRECTION: successful registered run after b234847 was179library+12binary tests (tool log), not177; earlier failure159+18 referred to its older baseline. Counts in prior updates were conservative/stale; no test was skipped or failure reclassified. Exact current test log /tmp/rcli-extra-current-main-test.log is179/12/0docs.
+
+## Ordinary latency source port and reconnect candidate
+
+Owned changes: diagnostics.rs ordinary latency and extras shared reconnect/stdio support. Source provenance: pinned redis-cli.c `latencyModePrint`, `latencyMode` (8810–8974), `reconnectingRedisCommand` (2707 onward), plus cliSecureConnection error-string contract. Existing HDR nearest-rank source fix retained unchanged. Public latency API unchanged.
+
+Implemented: reconnect retries with exact UI and 1s interrupted-usleep delay, TCP global configuration after initial Unix transport, no replay of AUTH/SELECT/HELLO, sample duration including reconnect, negative wallclock delta clamp, wallclock integer millisecond strict-greater scheduling, microsecond truncation before division, default 1s/history15s, float32 history-range arithmetic, optional HDR allocation, stdout full/line buffering and explicit flush only where upstream flushes. Shared C-style stdio helpers are crate-visible, not a new public external API. Fatal TLS identity/configuration errors now emit `TLS Error: ...\n` before sleep; generic SSL_connect handshake failures still retry because source leaves the detailed error pointer NULL.
+
+Minimal unit regressions: upstream_latency_integer_intervals_and_clock_rollback covers submicrosecond default, fractional milliseconds, negative intervals, clock rollback and exact1065ms=>1.07 history range; upstream_reconnect_tls_error_string_is_fatal_only_when_supplied covers fatal TLS string versus retryable generic handshake/network errors. Interval NaN/infinity/out-of-long conversion is delegated to parent's forthcoming PUBLIC input::interval_micros(seconds:f64)->i64; no edits to input.rs here. A temporary C oracle at /tmp/rcli-latency-interval-oracle.c independently verifies the exact interval/range assertions against source expressions, including pinned x86 LONG_MIN conversion.
+
+External unchanged tester tools/latency-reconnect-regression.py: all8 PASS against rebuilt candidate; artifacts /tmp/rcli-latency-reconnect-final/summary.json. Four exact cases preserve stdout/stderr/status/wire for plain/auth+db/RESP3/initialUnix→TCP; four timing-semantic CSV cases preserve wire and count1 with >=900ms sample (not a claim of timing byte equality). Reference/candidate snapshots and hashes retained in fixture artifacts. Source NOAUTH after unauthenticated reconnect counts as reply, confirmed. Earlier full original91 green does not itself cover these latency cases. Original upstream timing loops are migrated through deterministic units and this independent fixture, not rewritten upstream assertions.
+
+Concrete remaining evidence gaps: live TLS certificate-rotation-after-good-connection scenario not yet exercised (classification unit only); wallclock rollback and interrupted-usleep scheduling are deterministic source assertions, not an injected system-clock integration run. Existing parser safety caps and malformed-source crash differences remain open compatibility defects in earlier ledger; this work does not reclassify them. No new runtime caps added. Parent owns repeat/modes/key_analysis conversion integration.
+
+Shared dependency verified: merged committed main through5e7051c (no parent session workingtree copied), then removed private conversion and called PUBLIC crate::input::interval_micros from both diagnostics/extras. Final registered verification using isolated CARGO_TARGET_DIR=/tmp/rcli-latency-target: cargo test --locked184library+12binary+0docs PASS; cargo clippy --all-targets --all-features --locked -- -D warnings PASS; cargo fmt --check PASS; cargo build --locked PASS. Prior pre-sync181/12 tests also passed. Final fixture rerun after shared helper integration recorded separately at /tmp/rcli-latency-reconnect-shared-final. No source/args/session/main edits by this role.
+
+Final unchanged reconnect fixture result:8/8 PASS after shared helper merge, exit0; /tmp/rcli-latency-reconnect-shared-final/summary.json. Exact and timing-semantic case categories retained independently. Atomic implementation commit follows; receipt SHA recorded next.

@@ -128,7 +128,7 @@ fn args(parts: &[&[u8]]) -> Vec<Vec<u8>> {
     parts.iter().map(|b| b.to_vec()).collect()
 }
 #[derive(Debug)]
-struct Failure(Vec<u8>);
+pub(crate) struct Failure(pub(crate) Vec<u8>);
 type Result<T> = std::result::Result<T, Failure>;
 impl From<io::Error> for Failure {
     fn from(_: io::Error) -> Self {
@@ -138,13 +138,13 @@ impl From<io::Error> for Failure {
 fn failure(parts: &[&[u8]]) -> Failure {
     Failure(parts.concat())
 }
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|v| v.as_micros() as i64)
         .unwrap_or(0)
 }
-fn pause(micros: i64) {
+pub(crate) fn pause(micros: i64) {
     // SAFETY: usleep's duration is an integer, and its interrupted return is
     // intentionally not retried, matching the source loops.
     unsafe {
@@ -152,7 +152,7 @@ fn pause(micros: i64) {
     }
 }
 fn configured_interval(config: &Config) -> i64 {
-    (config.interval * 1_000_000.0) as i64
+    crate::input::interval_micros(config.interval)
 }
 fn text_float(value: f64, precision: usize) -> String {
     if value.is_nan() {
@@ -177,10 +177,16 @@ fn reply_string(reply: &Reply) -> Option<&[u8]> {
     }
 }
 
+// cliSecureConnection only supplies an error string for TLS configuration or
+// identity failures. Generic SSL_connect failures leave it NULL and retry.
+fn tls_reconnect_error(error: &io::Error) -> Option<String> {
+    error.to_string().strip_prefix("TLS: ").map(str::to_owned)
+}
+
 /// Reconnect only transport failures, without replaying AUTH/SELECT/HELLO,
 /// as reconnectingRedisCommand does. The source reconnect uses TCP even if
 /// the first connection was a Unix socket.
-fn reconnecting(
+pub(crate) fn reconnecting(
     session: &mut Session,
     config: &Config,
     command: &[Vec<u8>],
@@ -210,6 +216,11 @@ fn reconnecting(
                     write!(out, "\r\x1b[0KReconnecting... {tries}\r")?;
                     out.flush()?;
                     let attempt = Session::connect(&reconnect_config);
+                    if let Err(error) = &attempt
+                        && let Some(message) = tls_reconnect_error(error)
+                    {
+                        return Err(failure(&[b"TLS Error: ", message.as_bytes(), b"\n"]));
+                    }
                     pause(1_000_000);
                     if let Ok(replacement) = attempt {
                         *session = replacement;
@@ -221,7 +232,7 @@ fn reconnecting(
     }
 }
 
-struct RawOutput;
+pub(crate) struct RawOutput;
 impl Write for RawOutput {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         // SAFETY: fd1 is stdout; bytes remains valid throughout write.
@@ -239,7 +250,7 @@ impl Write for RawOutput {
 // These source modes ignore printf/fprintf/fflush return values. Inherited
 // SIGPIPE policy is restored by main; a default signal still terminates in
 // the underlying write, while SIG_IGN must not become a new exit1 diagnostic.
-struct IgnoredWrites<W: Write>(W);
+pub(crate) struct IgnoredWrites<W: Write>(pub(crate) W);
 impl<W: Write> Write for IgnoredWrites<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let _ = self.0.write_all(bytes);
@@ -250,14 +261,14 @@ impl<W: Write> Write for IgnoredWrites<W> {
         Ok(())
     }
 }
-struct COutput<'a, W: Write> {
+pub(crate) struct COutput<'a, W: Write> {
     writer: &'a mut W,
     line_buffered: bool,
     capacity: usize,
     pending: Vec<u8>,
 }
 impl<'a, W: Write> COutput<'a, W> {
-    fn new(writer: &'a mut W, line_buffered: bool, capacity: usize) -> Self {
+    pub(crate) fn new(writer: &'a mut W, line_buffered: bool, capacity: usize) -> Self {
         Self {
             writer,
             line_buffered,
@@ -294,7 +305,7 @@ impl<W: Write> Write for COutput<'_, W> {
         Ok(())
     }
 }
-fn stdout_buffer_size() -> usize {
+pub(crate) fn stdout_buffer_size() -> usize {
     #[cfg(unix)]
     {
         // SAFETY: fstat initializes this valid stat allocation on success.
@@ -1184,6 +1195,27 @@ fn vset_recall(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn upstream_reconnect_tls_error_string_is_fatal_only_when_supplied() {
+        let configured = std::io::Error::other("TLS: Server identity does not match");
+        assert_eq!(
+            super::tls_reconnect_error(&configured).as_deref(),
+            Some("Server identity does not match")
+        );
+        assert_eq!(
+            super::tls_reconnect_error(&std::io::Error::other(
+                "SSL_connect failed: handshake failure"
+            )),
+            None
+        );
+        assert_eq!(
+            super::tls_reconnect_error(&std::io::Error::from(
+                std::io::ErrorKind::ConnectionRefused
+            )),
+            None
+        );
+    }
+
     use super::*;
     #[test]
     fn redirected_output_waits_for_full_buffer_or_explicit_flush() {
