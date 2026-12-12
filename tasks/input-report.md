@@ -50,3 +50,40 @@ Final verification:
 - Required project `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features --locked -- -D warnings`: pass. This worktree's parent skeleton has no module registrations and runs 0 tests; standalone tests above are the meaningful checks. Parent separately reported initial integrated app had 35 passing tests.
 
 Known unsupported modes and numeric hex-float gap from initial report remain; no new compatibility claim. No blockers. Waiting for parent feedback after delivering commit.
+
+## Parent input integration review and helper follow-up
+
+Status: helpers and read-only review complete; awaiting parent instructions. Parent files were not edited. Reviewed main.rs SHA256 125080287b90363e4e925e742df1025df9ed697922e6e342367933b7bad5a276 and session.rs SHA256 24820cf2fb620c30ad9f83b80c9751bebbb50e7d6c17a6b05ff9bcc354e3d84a. Parent is actively changing integration; these identify the reviewed baseline.
+
+New public APIs in input.rs (explicit parent request):
+- `repeat_prefix(value: &[u8]) -> Option<Result<i64, RepeatError>>`. None means ordinary command token; Some(Ok(n)) means positive repeat; errors distinguish NonPositive and Overflow. Caller applies only when argc > 1. Mirrors Linux x86_64 C strtol decimal semantics: C whitespace, optional sign, full C-string consumption, saturation detection. Overflow followed by trailing junk is None, matching upstream endptr-first check. Empty token / initial NUL is NonPositive despite no numeric conversion; whitespace-only and sign-only tokens are None.
+- `c_string(value: &[u8]) -> &[u8]` returns prefix before first NUL. Parent can use for -X strcmp and AUTH's `%s` values. Do not apply globally to binary command payloads, whose lengths upstream preserves.
+- Existing split_args now reuses c_string; no tokenization behavior changes.
+
+Minimal unit regressions precede integration reruns: 4 new tests cover confirmed REPL regressions, numeric boundaries/junk/whitespace/NUL, and tag/password C-string views. Provenance: upstream src/redis-cli.c:3726-3743 (`repl` strtol block), :3833 (`-X` strcmp), :1656-1660 (`AUTH %s`). Previously migrated TCL test projections remain intact.
+
+### Concrete differential findings for parent and tester
+
+Verification used `/root/code/redis-cli-rs/artifacts/reference/redis-cli` and `/root/code/redis-cli-rs/target/debug/redis-cli` against pinned reference. All processes had 3-second subprocess/socket deadlines. Tests start a private redis-server with `--port 0 --unixsocket SOCKET --save '' --appendonly no`; cleanup terminates only owned PIDs. Commands below use executable CLI and `-s SOCKET` unless noted. Environment removes REDISCLI_AUTH, FAKETTY, FAKETTY_WITH_PROMPT. Outputs use Python bytes notation. Reference/candidate order is explicit. Repro driver retained at /tmp/rcli-input-review.py (temporary, not a repository artifact).
+
+1. **REPL repeat parser: overflow, empty, and quoted leading space.** No argv command; stdin `b'9223372036854775808 PING\n'`: reference `(exit=0, stdout=b'Invalid redis-cli repeat command option value.\n', stderr=b'')`; candidate `(0, b"ERR unknown command '9223372036854775808', with args beginning with: 'PING' \n\n", b'')`. stdin `b'"" PING\n'`: same reference rejection; candidate sends empty command and prints `b"ERR unknown command '', with args beginning with: 'PING' \n\n"`. stdin `b'" 2" PING\n'`: reference stdout `b'PONG\nPONG\n'`; candidate `b"ERR unknown command ' 2', with args beginning with: 'PING' \n\n"`; both exit 0, empty stderr. Root: main::repl uses Rust parse::<i64> instead of C strtol. Fixed helper above ready for parent consumption.
+
+2. **-X C-string comparison after quoted decoding.** argv `['--quoted-input', '-X', 'tag', 'ECHO', '"tag\\x00suffix"']`, stdin `b'replaced'`. Reference `(0, b'replaced\n', b'')`; candidate `(1, b'', b'Using -X option but stdin tag not match.\n')`. Parent compares full Vec; upstream strcmp sees tag before NUL. Replace only first matching argument as upstream does; helper c_string supports this without truncating emitted data globally.
+
+3. **URI AUTH C-string truncation.** Start private server additionally with `--requirepass pw`. argv `['--no-auth-warning', '-u', 'redis://:pw%00suffix@', 'PING']` (empty host after @ intentionally keeps -s socket and no alternate endpoint). Reference `(0, b'PONG\n', b'')`; candidate `(0, b'NOAUTH Authentication required.\n\n', b'AUTH failed: WRONGPASS invalid username-password pair or user is disabled.\n')`. Root: initialize sends complete decoded password; upstream cliAuth formats user/password using `%s`. Both username and password should use C views; parse should continue preserving decoded bytes.
+
+4. **Manual AUTH does not retry desired database after failed startup SELECT.** Private server requires pw. Setup using reference `--no-auth-warning -a pw -n 1 SET marker db-one`. Test argv `['-n', '1']`, stdin `b'AUTH pw\nGET marker\n'`. Reference `(0, b'OK\ndb-one\n', b'SELECT 1 failed: NOAUTH Authentication required.\n')`; candidate `(0, b'OK\n\n', same stderr)`. Upstream cliSendCommand:2646-2648 calls cliSelect after AUTH argc 2 or 3; candidate execute has no corresponding logic. This changes observable database effects, not just formatting.
+
+5. **Initialization I/O failure aborts before quoted validation.** Controlled fake TCP server accepts a connection, reads full AUTH RESP command, calls shutdown(SHUT_WR), drains to EOF, then closes. Invoke CLI `-p PORT --no-auth-warning -a pw --quoted-input '"unterminated'` with empty stdin. Reference `(1, b'Invalid quoted string\n', b'\nI/O error\n')`; candidate `(1, b'', b'Error: Server closed the connection\n')`. Reference main ignores cliConnect(CC_QUIET) result and proceeds to noninteractive; candidate initialize's ? exits run early. Upstream generic initialization I/O stderr differs as well. Fixture must read full request before half-close to avoid platform-dependent ECONNRESET.
+
+6. **stdin read-error diagnostics and non-TTY REPL exit status.** Pass a directory FD as stdin (`os.open(tempdir, os.O_RDONLY|os.O_DIRECTORY)`), with reachable private server. argv `['-x','ECHO']`: reference `(1,b'',b'Reading from standard input: Is a directory\n')`; candidate `(1,b'',b'Error: Is a directory\n')`. With no argv command: reference `(0,b'',b'')`; candidate `(1,b'',b'Error: Is a directory\n')`. Upstream readArgFromStdin uses perror-specific prefix; linenoiseNoTTY treats fgetc failure as EOF. Candidate propagates both through generic run error handling.
+
+No known unsupported option/mode is counted as a baseline finding above. Warning sequencing for ordinary command-line/environment auth and early option failures matched source; no additional warning bug claimed.
+
+Verification for helper commit:
+- `rustfmt --edition 2024 src/input.rs`: pass.
+- `rustc --edition=2024 --test src/input.rs -o /tmp/rcli-input-tests; timeout 10 /tmp/rcli-input-tests`: 8 passed.
+- standalone owned-module Clippy harness: all targets/all features/locked/-D warnings passes.
+- Differential repro script: all six issue groups confirmed; source CR trimming and repeat-prefixed QUIT controls matched and are not reported as bugs.
+
+Commit SHA: the commit containing this section (resolve git log -1); prior implementation commits a170e53 and 45d24e4 already delivered. Parent owns main/session fixes and full compatibility acceptance. No blockers; waiting after commit delivery.

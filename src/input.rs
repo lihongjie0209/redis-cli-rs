@@ -1,10 +1,66 @@
 //! Binary-safe Redis SDS command tokenizer.
 
+/// View bytes as a C string, stopping at the first NUL byte.
+pub fn c_string(value: &[u8]) -> &[u8] {
+    &value[..value.iter().position(|&c| c == 0).unwrap_or(value.len())]
+}
+
+/// Rejection reasons for a numeric REPL repetition prefix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepeatError {
+    NonPositive,
+    Overflow,
+}
+
+/// Interpret the REPL's first token as upstream `strtol(..., 10)` does.
+/// The caller applies this only when there is a following command argument.
+/// `None` means trailing bytes or no conversion leave a nonnumeric command.
+/// The empty C string is an upstream special case: no conversion leaves the
+/// end pointer at NUL, so it is rejected as a zero repetition prefix.
+pub fn repeat_prefix(value: &[u8]) -> Option<Result<i64, RepeatError>> {
+    let value = c_string(value);
+    if value.is_empty() {
+        return Some(Err(RepeatError::NonPositive));
+    }
+    let mut p = 0;
+    while p < value.len() && space(value[p]) {
+        p += 1;
+    }
+    let negative = value.get(p) == Some(&b'-');
+    if negative || value.get(p) == Some(&b'+') {
+        p += 1;
+    }
+    let start = p;
+    let limit = i64::MAX as u64 + u64::from(negative);
+    let mut number = 0_u64;
+    let mut overflow = false;
+    while let Some(c @ b'0'..=b'9') = value.get(p) {
+        let digit = u64::from(c - b'0');
+        if number > (limit - digit) / 10 {
+            overflow = true;
+        } else if !overflow {
+            number = number * 10 + digit;
+        }
+        p += 1;
+    }
+    // strtol leaves endptr at the ORIGINAL pointer if it consumed no digits.
+    if p == start || p != value.len() {
+        return None;
+    }
+    if overflow {
+        Some(Err(RepeatError::Overflow))
+    } else if negative || number == 0 {
+        Some(Err(RepeatError::NonPositive))
+    } else {
+        Some(Ok(number as i64))
+    }
+}
+
 /// Split using the pinned upstream `sdssplitargs` grammar. A literal NUL ends input.
 /// Errors describe the interactive CLI diagnostic; callers may need a different
 /// diagnostic (notably `--quoted-input`, which prints to stdout).
 pub fn split_args(line: &[u8]) -> Result<Vec<Vec<u8>>, Vec<u8>> {
-    let line = &line[..line.iter().position(|&c| c == 0).unwrap_or(line.len())];
+    let line = c_string(line);
     let mut args = Vec::new();
     let mut p = 0;
     while p < line.len() {
@@ -145,5 +201,83 @@ mod tests {
             split_args(br#"set key"" bar"#).unwrap(),
             vec![b"set".to_vec(), b"key".to_vec(), b"bar".to_vec()]
         );
+    }
+    #[test]
+    fn repeat_prefix_accepts_c_whitespace_sign_and_nul_termination() {
+        for value in [
+            b"2".as_slice(),
+            b"+2",
+            b" 2",
+            b"\t\r\n\x0b\x0c +2",
+            b"2\0suffix",
+        ] {
+            assert_eq!(repeat_prefix(value), Some(Ok(2)), "{value:?}");
+        }
+        assert_eq!(repeat_prefix(b"9223372036854775807"), Some(Ok(i64::MAX)));
+    }
+    #[test]
+    fn repeat_prefix_distinguishes_commands_from_invalid_numeric_tokens() {
+        for value in [
+            b"PING".as_slice(),
+            b"2tail",
+            b"2 ",
+            b"+",
+            b"-",
+            b" ",
+            b"\t+",
+            b"0x2",
+            b"999999999999999999999999tail",
+        ] {
+            assert_eq!(repeat_prefix(value), None, "{value:?}");
+        }
+        for value in [
+            b"".as_slice(),
+            b"\0suffix",
+            b"0",
+            b"-0",
+            b"-2",
+            b"-9223372036854775808",
+        ] {
+            assert_eq!(
+                repeat_prefix(value),
+                Some(Err(RepeatError::NonPositive)),
+                "{value:?}"
+            );
+        }
+        for value in [
+            b"9223372036854775808".as_slice(),
+            b"-9223372036854775809",
+            b"999999999999999999999999",
+        ] {
+            assert_eq!(
+                repeat_prefix(value),
+                Some(Err(RepeatError::Overflow)),
+                "{value:?}"
+            );
+        }
+    }
+    // Differential regressions against pinned redis-cli.c:3726-3743.
+    // Non-TTY lines: `9223372036854775808 PING`, `"" PING`, and `" 2" PING`.
+    #[test]
+    fn confirmed_non_tty_repeat_regressions() {
+        for (line, expected) in [
+            (
+                b"9223372036854775808 PING".as_slice(),
+                Some(Err(RepeatError::Overflow)),
+            ),
+            (br#""" PING"#, Some(Err(RepeatError::NonPositive))),
+            (br#"" 2" PING"#, Some(Ok(2))),
+        ] {
+            let args = split_args(line).unwrap();
+            assert_eq!(repeat_prefix(&args[0]), expected);
+        }
+    }
+    #[test]
+    fn c_string_reproduces_tag_and_uri_auth_c_views() {
+        assert_eq!(c_string(b"tag\0suffix"), b"tag");
+        assert_eq!(c_string(b"pw\0suffix"), b"pw");
+        assert_eq!(c_string(b"\0"), b"");
+        assert_eq!(c_string(b""), b"");
+        assert_eq!(c_string(b"unmodified"), b"unmodified");
     }
 }
