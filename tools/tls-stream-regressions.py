@@ -296,12 +296,145 @@ def run(binary, case, directory, assets, timeout):
     return result
 
 
+def resp_command(values):
+    return b'*%d\r\n' % len(values) + b''.join(b'$%d\r\n' % len(value) + value + b'\r\n' for value in values)
+
+
+def pipe_cases():
+    return [dict(name='pipe-' + name, phase='pipe', closure='peer', mode='pipe',
+                 destination='stdout', pipe_error=name == 'server-error', pipe_empty=name == 'empty')
+            for name in ('empty', 'payload', 'server-error')]
+
+
+class RecordedStream:
+    def __init__(self, stream):
+        self.stream = stream
+        self.chunks = []
+
+    def readline(self):
+        data = self.stream.readline()
+        self.chunks.append(data)
+        return data
+
+    def read(self, size):
+        data = self.stream.read(size)
+        self.chunks.append(data)
+        return data
+
+
+class PipeTransfer(Transfer):
+    def serve(self):
+        self.decrypted = b''
+        try:
+            while not self.stop.is_set():
+                try:
+                    raw, _ = self.listener.accept()
+                    break
+                except socket.timeout:
+                    continue
+            else:
+                return
+            raw.settimeout(self.timeout)
+            conn = self.context.wrap_socket(raw, server_side=True, suppress_ragged_eofs=False)
+            self.connection = conn
+            self.event('TLS-handshake-complete', protocol=conn.version(), cipher=conn.cipher())
+            with conn, conn.makefile('rb', buffering=0) as stream:
+                recorded = RecordedStream(stream)
+                while not self.stop.is_set():
+                    # Redis ignores the source pipe sentinel's leading CRLF.
+                    line = recorded.readline()
+                    while line in (b'\r\n', b'\n'):
+                        line = recorded.readline()
+                    if not line:
+                        return
+                    if not line.startswith(b'*'):
+                        raise ValueError(repr(line))
+                    values = []
+                    for _ in range(int(line[1:])):
+                        length = recorded.readline()
+                        if not length.startswith(b'$'):
+                            raise ValueError(repr(length))
+                        size = int(length[1:])
+                        data = recorded.read(size)
+                        if len(data) != size or recorded.read(2) != b'\r\n':
+                            raise ValueError('partial encrypted pipe request')
+                        values.append(data)
+                    self.wire.append(record(values))
+                    self.event('full-pipe-command', args_hex=[value.hex() for value in values])
+                    if values[0] == b'ECHO':
+                        if len(values) != 2 or len(values[1]) != 20:
+                            raise ValueError('invalid pipe sentinel shape')
+                        marker = values[1]
+                        conn.sendall(b'$20\r\n' + marker + b'\r\n')
+                        self.decrypted = b''.join(recorded.chunks)
+                        self.observe_close(conn)
+                        return
+                    if values[0] == b'SET':
+                        conn.sendall(b'-ERR deliberate\r\n' if self.case['pipe_error'] else b'+OK\r\n')
+                    elif values == [b'PING']:
+                        conn.sendall(b'+PONG\r\n')
+                    else:
+                        raise ValueError(repr(values))
+        except (OSError, ValueError) as error:
+            if not self.stop.is_set():
+                self.errors.append(repr(error))
+        finally:
+            self.listener.close()
+
+
+def run_pipe(binary, case, directory, assets, timeout):
+    commands = [] if case['pipe_empty'] else [[b'SET', b'key', b'\x00\xffvalue'], [b'PING']]
+    payload = b''.join(resp_command(command) for command in commands)
+    fixture = PipeTransfer(case, assets, timeout)
+    argv = [b'redis-cli', b'--tls', b'--cacert', os.fsencode(assets / 'ca.crt'), b'-h', b'127.0.0.1',
+            b'-p', str(fixture.port).encode(), b'--pipe', b'--pipe-timeout', b'1']
+    process = None
+    expired = False
+    try:
+        process = subprocess.Popen(argv, executable=os.fsencode(binary), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, env={**{key: value for key, value in os.environ.items()
+                                                               if not key.startswith('REDISCLI_') and key not in ('FAKETTY', 'FAKETTY_WITH_PROMPT')}, 'LC_ALL': 'C'},
+                                   restore_signals=True)
+        try:
+            out, err = process.communicate(payload, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            expired = True
+            process.kill()
+            out, err = process.communicate(timeout=2)
+    finally:
+        if process and process.poll() is None:
+            process.kill()
+            process.communicate(timeout=2)
+        fixture.close()
+    marker = None
+    if fixture.wire and fixture.wire[-1] and fixture.wire[-1]['kind'] == 'RESP':
+        values = [bytes.fromhex(value) for value in fixture.wire[-1]['args_hex']]
+        if len(values) == 2 and values[0] == b'ECHO' and len(values[1]) == 20:
+            marker = values[1]
+    known_wire_valid = marker is not None and fixture.wire[:-1] == [record(command) for command in commands]
+    if marker is not None:
+        known_wire_valid = known_wire_valid and fixture.decrypted == payload + b'\r\n' + resp_command([b'ECHO', marker])
+    expected_out = (b'All data transferred. Waiting for the last reply...\n'
+                    b'Last reply received from server.\nerrors: %d, replies: %d\n' %
+                    (int(case['pipe_error']), len(commands)))
+    expected_err = b'ERR deliberate\n' if case['pipe_error'] else b''
+    valid = (out, err, process.returncode) == (expected_out, expected_err, int(case['pipe_error']))
+    valid = valid and known_wire_valid and not expired and not fixture.errors and fixture.peer_close is not None and fixture.peer_close['kind'] not in ('unexpected-application-data', 'observation-error')
+    return dict(stdout=out, stderr=err, status=process.returncode, timeout=expired, wire=fixture.wire,
+                filename_hex=None, file_bytes=None, file_mode=None, peer_close=fixture.peer_close,
+                events=fixture.events, fixture_errors=fixture.errors, expected_application_state_valid=valid,
+                random_sentinel_semantic_valid=known_wire_valid,
+                random_sentinel_hex=marker.hex() if marker is not None else None,
+                decrypted_bytes_hex=fixture.decrypted.hex(),
+                comparison_note='Exact known wire bytes and command payload; independently validated randomized20byte ECHO sentinel retained raw, not claimed byte-equal')
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ('reference', 'candidate', 'artifacts'):
         parser.add_argument('--' + key, required=True, type=pathlib.Path)
     parser.add_argument('--cert-assets', type=pathlib.Path, default=DEFAULT_ASSETS)
     parser.add_argument('--timeout', type=float, default=5)
+    parser.add_argument('--with-pipe', action='store_true', help='Add three separately classified randomized-sentinel encrypted pipe probes')
     parser.add_argument('--only', default='', help='Case-name prefix, without weakening expectations')
     args = parser.parse_args()
     if args.timeout <= 0:
@@ -322,14 +455,14 @@ def main():
     resource.setrlimit(resource.RLIMIT_CORE, (0, resource.getrlimit(resource.RLIMIT_CORE)[1]))
     os.umask(0o022)
     rows = []
-    for case in cases():
+    for case in cases() + (pipe_cases() if args.with_pipe else []):
         if not case['name'].startswith(args.only):
             continue
         directory = root / case['name']
         directory.mkdir()
         observations = {}
         for role in ('reference', 'candidate'):
-            observation = run(binaries[role]['snapshot'], case, directory, assets, args.timeout)
+            observation = (run_pipe if case['phase'] == 'pipe' else run)(binaries[role]['snapshot'], case, directory, assets, args.timeout)
             observations[role] = observation
             for stream in ('stdout', 'stderr'):
                 (directory / (role + '.' + stream)).write_bytes(observation[stream])
@@ -338,7 +471,9 @@ def main():
             metadata = {key: value for key, value in observation.items() if key not in ('stdout', 'stderr', 'file_bytes')}
             metadata['file_bytes_hex'] = observation['file_bytes'].hex() if observation['file_bytes'] is not None else None
             (directory / (role + '.json')).write_text(json.dumps(metadata, indent=2) + '\n')
-        exact_fields = ('stdout', 'stderr', 'status', 'timeout', 'wire', 'file_bytes', 'file_mode')
+        exact_fields = ('stdout', 'stderr', 'status', 'timeout', 'file_bytes', 'file_mode')
+        if case['phase'] != 'pipe':
+            exact_fields += ('wire',)
         differences = [key for key in exact_fields if observations['reference'][key] != observations['candidate'][key]]
         # Peer TLS close is an independently labeled protocol observation, not a
         # comparison of randomized encrypted record bytes or event timestamps.
@@ -346,16 +481,17 @@ def main():
         close_candidate = observations['candidate']['peer_close'] or {}
         close_equal = all(close_reference.get(key) == close_candidate.get(key) for key in ('kind', 'reason', 'bytes_hex', 'errno'))
         valid = all(observation['expected_application_state_valid'] for observation in observations.values())
-        row = dict(case=case['name'], category='defined-encrypted-stream-and-file-effects',
+        row = dict(case=case['name'], category='encrypted-pipe-random-sentinel-semantic' if case['phase'] == 'pipe' else 'defined-encrypted-stream-and-file-effects',
+                   raw_decrypted_wire_equal=observations['reference']['wire'] == observations['candidate']['wire'],
                    expected_application_states_valid=valid, exact_application_state_equal=not differences,
                    exact_difference_fields=differences, peer_tls_close_semantics_equal=close_equal,
                    passed=valid and not differences and close_equal)
         rows.append(row)
         print(('PASS ' if row['passed'] else 'FAIL ') + case['name'] + ' ' + ','.join(differences) + ('' if close_equal else ' TLS-peer-close'), flush=True)
-    (root / 'summary.json').write_text(json.dumps(dict(source=PIN + ':src/redis-cli.c sendReplconf/sendSync/getRDB',
+    (root / 'summary.json').write_text(json.dumps(dict(source=PIN + ':src/redis-cli.c sendReplconf/sendSync/getRDB' + ('/pipeMode' if args.with_pipe else ''),
                                                      binaries=binaries, cases=rows,
                                                      extends='plain replication-stage37 and RDB-body14, unchanged',
-                                                     excluded='optional encrypted pipe not yet covered; TLS random records and monotonic timestamps are not byte-equality claims'), indent=2) + '\n')
+                                                     excluded=('Three optional encrypted pipe probes separately classify randomized20byte ECHO sentinel; ' if args.with_pipe else 'Optional encrypted pipe not covered; ') + 'TLS random records and monotonic timestamps are not byte-equality claims'), indent=2) + '\n')
     print('ARTIFACTS ' + str(root), flush=True)
     return int(not rows or any(not row['passed'] for row in rows))
 
