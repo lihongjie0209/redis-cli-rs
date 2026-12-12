@@ -899,10 +899,19 @@ mod tests {
             tls_read_result(0, 0).unwrap_err().kind(),
             io::ErrorKind::UnexpectedEof
         );
+        #[cfg(not(windows))]
         assert_eq!(
             tls_read_result(-1, libc::EINTR).unwrap_err().kind(),
             io::ErrorKind::Interrupted
         );
+        #[cfg(windows)]
+        for code in [4, 10004, 10035, 995] {
+            // Preserve the Windows error domain and let std classify it.
+            // CRT EINTR and WSAEINTR do not map to Interrupted on Windows.
+            let error = tls_read_result(-1, code).unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(code));
+            assert_eq!(error.kind(), io::Error::from_raw_os_error(code).kind());
+        }
         assert_eq!(tls_read_result(3, 0).unwrap(), 3);
     }
 
