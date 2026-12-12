@@ -443,6 +443,21 @@ fn fix_open_needs_count(node: &NodeInfo, slot: u16) -> bool {
     node.master() && !node.slots.contains(&slot)
 }
 
+#[derive(Clone, Copy)]
+enum MoveSlotState {
+    Importing,
+    Migrating,
+    Node,
+}
+fn move_slot_setslot_args<'a>(slot: &'a str, state: MoveSlotState, peer: &'a str) -> [&'a str; 5] {
+    let state = match state {
+        MoveSlotState::Importing => "importing",
+        MoveSlotState::Migrating => "migrating",
+        MoveSlotState::Node => "node",
+    };
+    ["CLUSTER", "SETSLOT", slot, state, peer]
+}
+
 struct Node {
     info: NodeInfo,
     session: Session,
@@ -1650,8 +1665,14 @@ impl Manager<'_> {
             crate::stdio::stdout().flush()?;
         }
         if !cold {
-            self.cmd(dst, &["CLUSTER", "SETSLOT", &s, "IMPORTING", &source.id])?;
-            self.cmd(src, &["CLUSTER", "SETSLOT", &s, "MIGRATING", &target.id])?;
+            self.cmd(
+                dst,
+                &move_slot_setslot_args(&s, MoveSlotState::Importing, &source.id),
+            )?;
+            self.cmd(
+                src,
+                &move_slot_setslot_args(&s, MoveSlotState::Migrating, &target.id),
+            )?;
         }
         loop {
             let reply = self.cmd(
@@ -1728,7 +1749,10 @@ impl Manager<'_> {
                             "*** Slot was not served, setting owner to node {}.",
                             target.address()
                         );
-                        self.cmd(src, &["CLUSTER", "SETSLOT", &s, "NODE", &target.id])?;
+                        self.cmd(
+                            src,
+                            &move_slot_setslot_args(&s, MoveSlotState::Node, &target.id),
+                        )?;
                     }
                     reply = self.nodes[src].session.command(&cmd)?;
                 }
@@ -1747,17 +1771,25 @@ impl Manager<'_> {
             }
         }
         if !cold {
-            self.cmd(dst, &["CLUSTER", "SETSLOT", &s, "NODE", &target.id])?;
-            if let Err(error) = self.cmd(src, &["CLUSTER", "SETSLOT", &s, "NODE", &target.id])
-                && !error
-                    .to_string()
-                    .contains("ERR Please use SETSLOT only with masters.")
+            self.cmd(
+                dst,
+                &move_slot_setslot_args(&s, MoveSlotState::Node, &target.id),
+            )?;
+            if let Err(error) = self.cmd(
+                src,
+                &move_slot_setslot_args(&s, MoveSlotState::Node, &target.id),
+            ) && !error
+                .to_string()
+                .contains("ERR Please use SETSLOT only with masters.")
             {
                 return Err(error);
             }
             for i in 0..self.nodes.len() {
                 if i != src && i != dst && self.nodes[i].info.master() {
-                    self.cmd(i, &["CLUSTER", "SETSLOT", &s, "NODE", &target.id])?;
+                    self.cmd(
+                        i,
+                        &move_slot_setslot_args(&s, MoveSlotState::Node, &target.id),
+                    )?;
                 }
             }
         }
@@ -3388,6 +3420,21 @@ mod tests {
         assert!(fix_open_needs_count(&node, 2));
         node.flags.push("slave".into());
         assert!(!fix_open_needs_count(&node, 2));
+    }
+    // Pinned redis-cli.c5545–5590 and5429 pass lower-case state strings
+    // into clusterManagerSetSlot5095. Direct STABLE commands are separate.
+    #[test]
+    fn move_slot_setslot_requests_preserve_source_state_bytes() {
+        for (state, expected) in [
+            (MoveSlotState::Importing, b"*5\r\n$7\r\nCLUSTER\r\n$7\r\nSETSLOT\r\n$1\r\n2\r\n$9\r\nimporting\r\n$4\r\npeer\r\n".as_slice()),
+            (MoveSlotState::Migrating, b"*5\r\n$7\r\nCLUSTER\r\n$7\r\nSETSLOT\r\n$1\r\n2\r\n$9\r\nmigrating\r\n$4\r\npeer\r\n".as_slice()),
+            (MoveSlotState::Node, b"*5\r\n$7\r\nCLUSTER\r\n$7\r\nSETSLOT\r\n$1\r\n2\r\n$4\r\nnode\r\n$4\r\npeer\r\n".as_slice()),
+        ] {
+            let args = move_slot_setslot_args("2", state, "peer");
+            let mut wire = Vec::new();
+            crate::resp::write_command(&mut wire, &words(&args)).unwrap();
+            assert_eq!(wire, expected);
+        }
     }
     fn ordered_metadata_node(importing: bool) -> NodeInfo {
         let marker = if importing { "-<-" } else { "->-" };
