@@ -21,3 +21,5 @@ At source 26c2a2d (production code e30575b), the parent ran offline, locked, def
 - x86_64-pc-windows-msvc: failed with E0425 at extra_diagnostics.rs:151, key_analysis.rs:698 and modes.rs:430: libc::usleep is unavailable. terminal.rs:30 also reported an unused import. A scoped portability fix is assigned; this is retained pre-fix evidence, not an accepted Windows build.
 
 Commands used `cargo check --locked --offline --target TARGET --target-dir /tmp/redis-cli-platform-check-TARGET`. TLS cross compilation/linking remains untested. Successful cargo check alone does not prove a downloadable executable or runtime compatibility.
+
+The connected GitHub account was read-only verified as lihongjie0209. No repository has been created or selected yet. The project release version must remain separate from the emulated Redis CLI --version output; changing that output to 0.1.0 would break the existing compatibility contract.
