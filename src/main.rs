@@ -1222,6 +1222,11 @@ fn repl(config: Config) -> io::Result<u8> {
     repl_session(config, session)
 }
 
+fn flushed_repl_message(message: &[u8], output: &mut impl Write) -> io::Result<()> {
+    output.write_all(message)?;
+    output.flush()
+}
+
 fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<u8> {
     let history = io::stdin().is_terminal() || std::env::var_os("FAKETTY_WITH_PROMPT").is_some();
     let mut help = if io::stdin().is_terminal()
@@ -1282,7 +1287,7 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
         let mut command = match redis_cli_rs::debugger::split_line(&line, debugging) {
             Ok(command) => command,
             Err(_) => {
-                redis_cli_rs::cli_println!("Invalid argument(s)");
+                flushed_repl_message(b"Invalid argument(s)\n", &mut redis_cli_rs::stdio::stdout())?;
                 if history {
                     editor.add_history(&line, false);
                     let _ = editor.save_history();
@@ -1335,7 +1340,10 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
                     "redis-cli restart",
                 ));
             }
-            redis_cli_rs::cli_println!("Use 'restart' only in Lua debugging mode.");
+            flushed_repl_message(
+                b"Use 'restart' only in Lua debugging mode.\n",
+                &mut redis_cli_rs::stdio::stdout(),
+            )?;
             continue;
         }
         if command.len() == 3 && equal(&command[0], b"CONNECT") {
@@ -1349,7 +1357,11 @@ fn repl_session(mut config: Config, mut session: Option<Session>) -> io::Result<
             continue;
         }
         if command.len() == 1 && equal(&command[0], b"CLEAR") {
-            redis_cli_rs::cli_print!("\x1b[H\x1b[2J");
+            // linenoiseClearScreen writes directly to the descriptor, without
+            // flushing other pending stdio output.
+            let mut raw = io::stdout().lock();
+            let _ = raw.write_all(b"\x1b[H\x1b[2J");
+            let _ = raw.flush();
             continue;
         }
         if skip == 1 {
@@ -1435,6 +1447,28 @@ mod tests {
     // NULL; command ERROR/EOF returns sdsempty. Original reference fixture JSON
     // artifacts/help-info-before-review/info-missing-version/reference.json
     // SHA256 dc98a0ad9fdd8e026ffedc5317ec06a52bc32d587023962194b14b823e449ed9.
+    #[test]
+    fn local_repl_diagnostic_flushes_before_the_next_input_read() {
+        #[derive(Default)]
+        struct Output {
+            bytes: Vec<u8>,
+            flushes: usize,
+        }
+        impl Write for Output {
+            fn write(&mut self, value: &[u8]) -> io::Result<usize> {
+                self.bytes.extend_from_slice(value);
+                Ok(value.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                self.flushes += 1;
+                Ok(())
+            }
+        }
+        let mut out = Output::default();
+        flushed_repl_message(b"Invalid argument(s)\n", &mut out).unwrap();
+        assert_eq!(out.bytes, b"Invalid argument(s)\n");
+        assert_eq!(out.flushes, 1);
+    }
     #[test]
     fn connected_info_error_and_missing_key_have_distinct_versions() {
         assert_eq!(
