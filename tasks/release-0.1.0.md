@@ -292,3 +292,53 @@ linkage packaging gates, especially selected static MSVC CRT evidence. All
 previous compatibility limits, held upstream undefined faults and unmeasured
 platform behavior remain open. No0.1.0 tag/release or project cache/worktree
 cleanup occurs at this checkpoint; native builds continue in GitHub CI.
+
+## Actual full verbose + map native receipt (first format, not closure acceptance)
+
+READONLY audit run **48996868144**, job **150704066437** terminalSUCCESS, head **dac2ff25d8427a2d6387bba0096de237b21947ec** / branchprobe-msvc-map / productionbase **ab225fcd5836a864f9c09994e9f0f7a0134df555**. Nativecode unchanged frombase; only approved diagnosticworkflow/test/report differ. Connected job/artifactmetadata and logs FIRST; exactlynamed **msvc-default-map-evidence16626087229**, size592537/outerSHA256 **8b3b6e269af0c56e79776aaa49501eb698ca7f924aaa55dde58082ca9c5ee574** verified BEFORE35member listing. Explicitallowlisted metadata/mapTEXT/rawdriver/CargoJSON/smokeJSON+streams materialized under **/tmp/rcli-msvc-map-audit-48996868144/reports** only, no extractall/binary/library/object/fullnotice/sourcepayload downloads or executions. No local probe/build/CIaction/production/parser/schema edit. Firstactualformat andCRTidentitypaths sentparent BEFORE any parser/schema proposal; no proposal made.
+
+Source/ref/repo/defaulttarget/+crt-static metadata checked; unchanged fourinputpins independently match both exacthead/base Gitobjects. Actual rustc1.96.0/ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96/nativeMSVChost/LLVM22.1.2/rawvVhash match. NativeWindowsPython3.13.17/AMD64, 11diagnostic guards passed. VSproduct remains Enterprise2026/productIdMicrosoft.VisualStudio.Product.Enterprise/instance0b793446/installationVersion18.12.12412.261/catalog18.12.1 and18.12.1+12412.261; inventory defaulttoolset14.52.37025/28metadata candidates/skips[] retained, not terms approval.
+
+All warm/final/smokedriver records status0/timeoutfalse/failurenull/cleanupnull with original600/240/90deadlines; final3.110s. Final structuredargs full/VERBOSE + /MAP:D:\a\redis-cli-rs\redis-cli-rs\artifacts\native-final-link.map match captureddrivercommand. ActualCargo stdout16508bytes/SHA **423577f15d284cb30a47550ae421a2dc4fed51ce22f945401dbb3e06a947c763**, 23validJSONmessages. One actualCLI artifact freshfalse, optimizedprofile3/debuginfo0/debugassertionsfalse/overflowchecksfalse/testfalse, features[default], successfulbuildfinished. Cargo publishes release\redis-cli.exe; loggedlinkerOUT remains release\deps\redis_cli.exe, distinct paths recorded honestly/no aliasbytes assumption.
+
+Final executable reported size1910784/SHA **45b633fa3e08a8deb359cd2b84988a47d1376a98b9aff52137ce09e48adff59e**, warmSHA87159c5eda8fde3eeab4a2e309522719849786c2f8ba50599e7894642bf01253. Finalpin matches snapshotmanifest and final-check aftersmoke. All5smoke cases independently rawreadback: version/help5assertionseach, PING/binaryECHO/stdin8each ALLTRUE, exactstdout/stderr/hash/pinnedhelp9038/exactversion, nativeDWORD0/noUnixsignal/timeout/failure, completeknownRESP/NUL+FF/stdin bytes/singleconnection/threadstopped/nopeererrors. DefaultplainTCPonly. ManifestSHA **a24e44e04b1a7af3543096597544d7ac8441e294c47c18a55561efa1bfd01911**, summarySHA **707529b5ce7468fcf2fe4365115fd67e136d41d0bc41c0b291e5ec9712282644**. No binarydownload means producerpin consistency, not locally rehashed executable attestation; no compatibility promotion.
+
+Actualmap **1928353rawbytes**, nonempty strictUTF8/noNUL, **SHA25671b4b4bc43778204d14d3c3ce47fa09bb042040571342e9d4aa1a7e7f9b6443f**,9982textlines. Path/size/hash/encoding/statusunparsed equal final-binary.native_map and final-check.native_map_sha256. Pinnedworkflow rejects pre-existingpath before final link and recomputes exactmaprecord AFTERsamepin smoke; successfulrun and records establish that producerfreshness/unchanged check, not independent historicalfilesystem attestation. No text/newline normalization. Map header redis_cli/preferredloadaddress140000000; sections Start/Length/Name/Class, **Address/Publics by Value/Rva+Base/Lib:Object**, entrypoint and **Static symbols** retained; timestamp observed SatDec12 16:21:23UTC2026, not used as sole identityproof.
+
+ActualfullVERBOSE trace **5626965rawbytes/SHA2562d0428571d04fcc8c98559000bc7eb1c471a808ece1e67e8877f523f57a566f6**,36050lines, matched final-binary.raw_linker_trace_sha256. Compilerinfo command names **C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64\link.exe**, then reportingMsvc(No), linkerstdout and Startingpass1. Unlike first /VERBOSE:LIB receipt47eba43/search-only, this actual fullVERBOSE contains native **Found / Referenced in / Loaded archive(member)** format. Exactexamples (rawtrace line numbers retained in independent exact-trace-excerpts.json):
+
+```text
+     Searching C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\lib\x64\libcmt.lib:
+         Loaded libcmt.lib(fltused.obj)
+     Searching C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\lib\x64\libvcruntime.lib:
+         Loaded libvcruntime.lib(memcpy.obj)
+     Searching C:\Program Files (x86)\Windows Kits\10\lib\10.0.26100.0\ucrt\x64\libucrt.lib:
+       Found atoi
+         Referenced in libredis_cli_rs-855514494ac37d8c.rlib(redis_cli_rs-855514494ac37d8c.redis_cli_rs.53c71e966b25cd86-cgu.05.rcgu.o)
+         Referenced in libredis_cli_rs-855514494ac37d8c.rlib(redis_cli_rs-855514494ac37d8c.redis_cli_rs.53c71e966b25cd86-cgu.00.rcgu.o)
+         Loaded libucrt.lib(atox.obj)
+```
+
+These are exactseparate excerpts, not fabricatedadjacentlines: firstLoadedCRTlines831/979/1115, searchedfullpaths803/945/1111. Fullrawtrace records all interveningFound/reference/directive rows. 964Found and964Loaded rawlineoccurrences include backendrepeatedoutput; NOT964uniqueconsumedobjects or an exhaustiveness count. Context identifies observedloadedmembers from libcmt/libvcruntime/libucrt, which is stronger than searched-only. Compiler command/output remains producerRUSTC_LOGbeforepossible responsefile rewriting, NOTkernelprocessattestation.
+
+Exactmaprows include:
+
+```text
+ 0001:001064c0       mainCRTStartup             00000001401074c0 f   libcmt:exe_main.obj
+ 0001:00106f00       ?FrameUnwindToEmptyState@__FrameHandler3@@SAXPEA_KPEAU_xDISPATCHER_CONTEXT@@PEBU_s_FuncInfo@@@Z 0000000140107f00 f   libvcruntime:risctrnsctrl.obj
+ 0001:001096a4       ??$parse_integer@KV?$c_string_character_source@D@__crt_strtox@@$00@__crt_strtox@@YAKAEAV__crt_cached_ptd_host@@V?$c_string_character_source@D@0@H_N@Z 000000014010a6a4 f i libucrt:atox.obj
+```
+
+Rawmap/exact-map-excerpts.json retain originalspacing, complete symbols and addresses; rows describe observedmapped/surviving publicsymbol/object owners, NOTallloadedmembers. Some loaded input contributions may not survive optimization or appear as publicsymbols. Searched legacy_stdio_definitions.lib has NO Loaded legacy line and NOmapowner in this capture; it remainssearched-only here. Inventory libcpmtcandidate is NOTimplicitly consumed. No generalized grammar/classification or exhaustive selectedCRTclosure inferred, no terms/notice grant from paths/edition/inventoryhashes. Actualarchivehash correspondence/applicablefullterms/nativepackaging gates remainOPEN; selected_inputs_status staysunparsed-awaiting-native-format-review, compatibility_statusnot-accepted.
+
+Firstnative Searching-only receipt47eba43/run48995419426 remainsunchanged; this separate fullVERBOSE/MAPreceipt does not rewrite it or claim identical oldbinarySHA. Independentreadback review.py/independent-review.json/exactrawexcerpts+metadata/memberinventory retained inNEWownedroot. No TLS/allmode/fullcompat/release acceptance, no newtests/probes/jobs. Report-onlycommit onprobe-msvc-map; parentowns furtherprovenance decisions and no diagnosticworkflowmerge to main. Wait.
+
+
+## User-requested development stop
+
+On 2026-12-13 the user explicitly stopped development and requested submission
+of current code. The active implementation goal is paused, not marked complete.
+Completed helper/test/oracle files and reviewed receipts are saved; diagnostic
+replacement workflows remain on their separate branches. No further features,
+probes, local builds, manual CI dispatch or release are started as part of this
+submission. The normal push-triggered CI may run for the submitted snapshot.
