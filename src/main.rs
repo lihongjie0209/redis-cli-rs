@@ -636,6 +636,27 @@ fn emit(reply: &Reply, config: &Config, command: &[Vec<u8>]) -> io::Result<()> {
     out.flush()
 }
 
+fn asking_reply(reply: io::Result<Reply>, errors: &mut impl Write) -> io::Result<bool> {
+    match reply {
+        Ok(Reply::Error(error)) => {
+            errors.write_all(
+                &[
+                    b"ASKING failed: ".as_slice(),
+                    c_string(&error),
+                    b"\nError: \n",
+                ]
+                .concat(),
+            )?;
+            Ok(false)
+        }
+        Ok(_) => Ok(true),
+        Err(error) => {
+            errors.write_all(b"\nI/O error\n")?;
+            Err(error)
+        }
+    }
+}
+
 fn execute(
     session: &mut Session,
     config: &mut Config,
@@ -672,7 +693,6 @@ fn execute(
             println!("Entering replica output mode...  (press Ctrl-C to quit)");
             return modes::replica(session, false, false);
         }
-        let mut redirects = 0;
         let mut confirmations = if is_subscription_command(name) {
             command.len().saturating_sub(1).max(1)
         } else {
@@ -688,7 +708,6 @@ fn execute(
             if let Reply::Error(error) = &reply
                 && config.cluster
                 && (error.starts_with(b"MOVED ") || error.starts_with(b"ASK "))
-                && redirects < 100
                 && let Some((slot, host, port, asking)) = redirect(error, &config.host)
             {
                 config.host_bytes = host.as_bytes().to_vec();
@@ -705,11 +724,12 @@ fn execute(
                 };
                 *session = new_session;
                 initialize(session, config)?;
-                if asking {
-                    let _ = session.command(&[b"ASKING".to_vec()])?;
+                if asking
+                    && !asking_reply(session.command(&[b"ASKING".to_vec()]), &mut io::stderr())?
+                {
+                    return Ok(1);
                 }
                 session.send(command)?;
-                redirects += 1;
                 continue;
             }
             if (session.subscribed || confirmations > 0) && is_pubsub_reply(&reply) {
@@ -1421,6 +1441,15 @@ mod tests {
             redirect(b"MOVED 42 :6380", "localhost"),
             Some(("42".into(), "localhost".into(), 6380, false))
         );
+    }
+    #[test]
+    fn rejected_asking_does_not_authorize_the_redirected_command() {
+        let mut errors = Vec::new();
+        assert!(!asking_reply(Ok(Reply::Error(b"NOPERM \xff".to_vec())), &mut errors).unwrap());
+        assert_eq!(errors, b"ASKING failed: NOPERM \xff\nError: \n");
+        errors.clear();
+        assert!(asking_reply(Err(io::ErrorKind::UnexpectedEof.into()), &mut errors).is_err());
+        assert_eq!(errors, b"\nI/O error\n");
     }
     #[test]
     fn asking_ipv6_endpoint_is_parsed() {
