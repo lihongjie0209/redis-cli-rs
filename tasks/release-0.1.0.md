@@ -109,3 +109,26 @@ for source/lock text and no conversion for data/original notices. Both real-Git
 checkout regressions pass; original payloads and tracked object hashes remain
 unchanged. This is a reproduced configuration hazard, not a claim that a hosted
 Windows run has already failed or passed.
+
+## Registered Windows pipe and private package checkpoint
+
+Windows GNU default pipe now passes the two unchanged native strict fixtures,
+including orderly peer EOF. The later TLS pipe fix closes only the owned inner
+TCP socket while preserving the outer SSL context; owner encrypted1/plain2/TLS7
+receipts pass. Parent registered full native TLS tests now pass263 library plus22
+binary tests at c98c411. Independent registered-root native encrypted1/plain2/TLS7
+validation is in progress; owner results are not transferred to a different build.
+The earlier encrypted pipe reset10054 strict failure remains recorded at055d340.
+
+The actual private Linux TLS packaging rehearsal from exact4a6f8c5 is integrated
+at e9f5b98. Parent independently verified archive SHA3247b508d399db834c117ae5881631acb7997082ad92080671757362d87faf8a,
+all84 regular members, metadata and147 checksum entries across the root and
+nested dependency bundles. Fresh/extracted positive smoke7 pass; --release
+correctly rejects not-accepted compatibility status. This is a private rehearsal,
+not a published release or a public source offer.
+
+Windows CRT metadata inventory416ce94 passes12 native PowerShell5.1 synthetic
+guards. It inventories candidate files only; no license grant, actual hosted
+linker selection or complete MSVC static-runtime redistribution acceptance is
+implied. Public development repository creation before final acceptance is a
+pending user timing choice. No remote, tag, upload, release or cleanup has occurred.
