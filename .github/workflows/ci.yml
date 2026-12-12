@@ -101,7 +101,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_msvc_link_probe.py -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Warm dependencies then force one final verbose native CLI link
+      - name: Trace one final native link and smoke its exact executable
         shell: pwsh
         run: |
           @'
@@ -110,33 +110,47 @@ jobs:
           out = Path('artifacts')
           target = 'x86_64-pc-windows-msvc'
           binary = Path('target') / target / 'release/redis-cli.exe'
-          def invoke(name, args, trace=False):
+          def invoke(name, args, trace=False, timeout_seconds=600):
               env = dict(os.environ)
               env.pop('RUSTC_LOG', None)
               if trace:
                   env['RUSTC_LOG'] = 'rustc_codegen_ssa::back::link=info'
               started = time.monotonic()
-              status, expired = None, False
-              with (out / (name + '.stdout')).open('xb') as stdout, (out / (name + '.stderr')).open('xb') as stderr:
-                  proc = subprocess.Popen(args, stdout=stdout, stderr=stderr, env=env)
-                  try:
-                      status = proc.wait(timeout=600)
-                  except subprocess.TimeoutExpired:
-                      expired = True
-                      subprocess.run(['taskkill.exe', '/PID', str(proc.pid), '/T', '/F'],
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
-                      proc.wait(timeout=15)
-              result = dict(command=args, status=status, timeout=expired,
-                            elapsed_seconds=time.monotonic()-started, trace_scope='final invocation only' if trace else 'dependency warmup')
-              (out / (name + '.json')).write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
-              if expired or status != 0:
+              status, expired, failure, cleanup = None, False, None, None
+              try:
+                  with (out / (name + '.stdout')).open('xb') as stdout, (out / (name + '.stderr')).open('xb') as stderr:
+                      proc = subprocess.Popen(args, stdout=stdout, stderr=stderr, env=env)
+                      try:
+                          status = proc.wait(timeout=timeout_seconds)
+                      except subprocess.TimeoutExpired:
+                          expired, cleanup = True, {}
+                          try:
+                              killed = subprocess.run(['taskkill.exe', '/PID', str(proc.pid), '/T', '/F'],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+                              cleanup['tree_kill_status'] = killed.returncode
+                          except (OSError, subprocess.SubprocessError) as error:
+                              cleanup['tree_kill_error'] = type(error).__name__
+                          try:
+                              status = proc.wait(timeout=15)
+                          except subprocess.TimeoutExpired:
+                              cleanup['parent_kill_fallback'] = True
+                              proc.kill()
+                              status = proc.wait(timeout=15)
+              except (OSError, subprocess.SubprocessError) as error:
+                  failure = type(error).__name__
+              finally:
+                  result = dict(command=args, status=status, timeout=expired, failure=failure, cleanup=cleanup,
+                                timeout_seconds=timeout_seconds, elapsed_seconds=time.monotonic()-started,
+                                trace_scope='final invocation only' if trace else 'untraced diagnostic command')
+                  (out / (name + '.json')).write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+              if expired or failure is not None or status != 0:
                   raise SystemExit('Build prerequisite failed: ' + name)
           invoke('warm-build', ['cargo', 'build', '--locked', '--release', '--target', target,
                                '--bin', 'redis-cli', '--features', 'default', '--message-format=json'])
           before = hashlib.sha256(binary.read_bytes()).hexdigest()
           invoke('final-link', ['cargo', 'rustc', '--locked', '--release', '--target', target,
                                '--bin', 'redis-cli', '--features', 'default', '--message-format=json',
-                               '--', '-C', 'link-arg=/VERBOSE:LIB'], trace=True)
+                               '--', '-C', 'link-arg=/VERBOSE:LIB'], trace=True, timeout_seconds=240)
           messages = [json.loads(line) for line in (out / 'final-link.stdout').read_text(encoding='utf-8').splitlines() if line]
           artifacts = [m for m in messages if m.get('reason') == 'compiler-artifact'
                        and m.get('target', {}).get('name') == 'redis-cli'
@@ -158,15 +172,6 @@ jobs:
                         selected_inputs_status='unparsed-awaiting-native-format-review',
                         scope='Actual final binary plus compiler/linker output; not all-loaded-input classification or license acceptance')
           (out / 'final-binary.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
-          '@ | python -
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Inspect and smoke the exact traced executable
-        shell: pwsh
-        run: |
-          @'
-          from pathlib import Path
-          import hashlib, json, os, subprocess
-          out = Path('artifacts')
           def verify_smoke_binding(expected_pin, actual_pin, manifest, summary):
               if manifest['candidate']['sha256'] != expected_pin or actual_pin != expected_pin:
                   raise ValueError('Smoke does not bind the traced executable')
@@ -191,8 +196,8 @@ jobs:
           with (out / 'native-linkage.txt').open('xb') as log:
               subprocess.run([str(llvm), '--file-header', '--needed-libs', '--coff-imports', str(binary)],
                              stdout=log, stderr=subprocess.STDOUT, check=True, timeout=30)
-          subprocess.run(['python', 'tools/platform-smoke.py', '--candidate', str(binary),
-                          '--artifacts', str(out / 'native-smoke')], check=True, timeout=60)
+          invoke('smoke-driver', ['python', 'tools/platform-smoke.py', '--candidate', str(binary),
+                                 '--artifacts', str(out / 'native-smoke')], timeout_seconds=90)
           manifest = json.loads((out / 'native-smoke/manifest.json').read_text(encoding='utf-8'))
           summary = json.loads((out / 'native-smoke/summary.json').read_text(encoding='utf-8'))
           verify_smoke_binding(record['binary_sha256'], pin(), manifest, summary)
@@ -221,6 +226,9 @@ jobs:
             artifacts/final-link.stdout
             artifacts/final-link.stderr
             artifacts/final-link.json
+            artifacts/smoke-driver.stdout
+            artifacts/smoke-driver.stderr
+            artifacts/smoke-driver.json
             artifacts/final-binary.json
             artifacts/final-check.json
             artifacts/native-linkage.txt

@@ -333,3 +333,16 @@ review precedes push/manual dispatch, and actual logs precede consumed-library
 classification or redistribution decisions. Packaging remains not accepted;
 source/lock/compiler/hash bindings and full applicable native notices still
 require completion. Existing CI4/RED evidence is preserved independently.
+
+
+Independent diagnostic review flags timeout handling before actual execution:
+old taskkill/wait errors could bypass driver result JSON, and an outer smoke
+subprocess timeout did not explicitly terminate its tree. Added smallest fake-
+process regressions: both errors reproduce before the fix. The shared invocation
+function now always records spawn/timeout/status/cleanup failures in finally,
+uses only owned PID tree termination, and records any fallback/unknown cleanup
+rather than claiming success. The exact traced smoke now uses that same driver
+in the build step; no second unprotected supervisor timeout remains. Seven
+focused guards pass (including fallback owned-parent kill); updated two embedded
+Python ASTs and four independently counted native PowerShell syntax blocks pass.
+Build/CLI native capture remains unrun here; no selected-input/terms claims.

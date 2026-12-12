@@ -1,7 +1,12 @@
 """Offline contract tests for the diagnostic branch's final-link smoke binding."""
 import ast
 import copy
+import json
 from pathlib import Path
+import subprocess
+import tempfile
+import time
+from types import SimpleNamespace
 import unittest
 
 
@@ -10,15 +15,15 @@ PIN = "7" * 64
 CASES = ("version", "help", "ping", "binary-echo", "stdin-echo")
 
 
-def load_validator():
+def load_function(name, scope=None):
     text = WORKFLOW.read_text()
     for block in text.split("          @'\n")[1:]:
         body = block.split("\n          '@ | python -", 1)[0]
         source = "\n".join(line[10:] if line.startswith("          ") else line for line in body.splitlines())
         tree = ast.parse(source)
         for node in tree.body:
-            if isinstance(node, ast.FunctionDef) and node.name == "verify_smoke_binding":
-                scope = {}
+            if isinstance(node, ast.FunctionDef) and node.name == name:
+                scope = {} if scope is None else scope
                 exec(compile(ast.Module(body=[node], type_ignores=[]), str(WORKFLOW), "exec"), scope)
                 return scope[node.name]
     raise AssertionError("diagnostic workflow is missing its smoke binding validator")
@@ -26,7 +31,7 @@ def load_validator():
 
 class LinkProbeSmokeContract(unittest.TestCase):
     def setUp(self):
-        self.verify = load_validator()
+        self.verify = load_function("verify_smoke_binding")
         self.manifest = {"candidate": {"sha256": PIN}}
         self.summary = {
             "all_passed": True, "passed": 5, "total": 5,
@@ -55,3 +60,72 @@ class LinkProbeSmokeContract(unittest.TestCase):
         self.summary["results"][-1]["case"] = "version"
         with self.assertRaises(ValueError):
             self.verify(PIN, PIN, self.manifest, self.summary)
+
+
+class LinkProbeDriverCleanup(unittest.TestCase):
+    def test_timeout_fallback_kills_owned_parent_and_retains_cleanup_result(self):
+        killed = []
+        class Process:
+            pid = 424242
+            waits = 0
+            def wait(self, timeout):
+                self.waits += 1
+                if self.waits < 3:
+                    raise subprocess.TimeoutExpired("owned-fake-driver", timeout)
+                return 1
+            def kill(self):
+                killed.append(self.pid)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            api = SimpleNamespace(Popen=lambda *a, **k: Process(),
+                                  run=lambda *a, **k: SimpleNamespace(returncode=0),
+                                  TimeoutExpired=subprocess.TimeoutExpired,
+                                  SubprocessError=subprocess.SubprocessError, DEVNULL=subprocess.DEVNULL)
+            invoke = load_function("invoke", {"out": root, "os": __import__("os"),
+                                             "time": time, "subprocess": api, "json": json})
+            with self.assertRaises(SystemExit):
+                invoke("timeout", ["owned-fake-driver"])
+            result = json.loads((root / "timeout.json").read_text())
+            self.assertEqual(killed, [424242])
+            self.assertTrue(result["cleanup"]["parent_kill_fallback"])
+            self.assertEqual(result["cleanup"]["tree_kill_status"], 0)
+
+    def test_timeout_retains_result_even_when_taskkill_cannot_start(self):
+        class Process:
+            pid = 424242
+            waits = 0
+            def wait(self, timeout):
+                self.waits += 1
+                if self.waits == 1:
+                    raise subprocess.TimeoutExpired("owned-fake-driver", timeout)
+                return 1
+        def cannot_start(*args, **kwargs):
+            raise OSError("owned synthetic taskkill failure")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            api = SimpleNamespace(Popen=lambda *a, **k: Process(), run=cannot_start,
+                                  TimeoutExpired=subprocess.TimeoutExpired,
+                                  SubprocessError=subprocess.SubprocessError, DEVNULL=subprocess.DEVNULL)
+            invoke = load_function("invoke", {"out": root, "os": __import__("os"),
+                                             "time": time, "subprocess": api, "json": json})
+            with self.assertRaises(SystemExit):
+                invoke("timeout", ["owned-fake-driver"])
+            result = json.loads((root / "timeout.json").read_text())
+            self.assertTrue(result["timeout"])
+            self.assertEqual(result["status"], 1)
+            self.assertEqual(result["cleanup"]["tree_kill_error"], "OSError")
+
+    def test_spawn_failure_is_recorded_without_claiming_success(self):
+        def missing(*args, **kwargs):
+            raise FileNotFoundError("owned synthetic missing executable")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            api = SimpleNamespace(Popen=missing, TimeoutExpired=subprocess.TimeoutExpired,
+                                  SubprocessError=subprocess.SubprocessError)
+            invoke = load_function("invoke", {"out": root, "os": __import__("os"),
+                                             "time": time, "subprocess": api, "json": json})
+            with self.assertRaises(SystemExit):
+                invoke("missing", ["owned-fake-driver"])
+            result = json.loads((root / "missing.json").read_text())
+            self.assertEqual(result["failure"], "FileNotFoundError")
+            self.assertIsNone(result["status"])
