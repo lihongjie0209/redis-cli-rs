@@ -1,0 +1,3 @@
+#[path="cluster_dict.rs"] mod cluster_dict;
+use std::io::{self,Read,Write};
+fn main(){let mut input=io::stdin().lock();let mut output=io::BufWriter::new(io::stdout().lock());loop{let mut b=[0;4];if input.read_exact(&mut b).is_err(){break}let n=u32::from_le_bytes(b);let mut keys=Vec::new();for _ in 0..n{input.read_exact(&mut b).unwrap();let mut k=vec![0;u32::from_le_bytes(b)as usize];input.read_exact(&mut k).unwrap();keys.push(k)}let ordered=cluster_dict::ordered_keys(&keys);output.write_all(&(ordered.len()as u32).to_le_bytes()).unwrap();for key in ordered{output.write_all(&(key.len()as u32).to_le_bytes()).unwrap();output.write_all(&key).unwrap()}}}
