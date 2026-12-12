@@ -376,7 +376,7 @@ fn connect_unix(path: &[u8], timeout: f64) -> io::Result<UnixStream> {
     // SAFETY: socket returned a new live descriptor, transferred exactly once.
     let fd = unsafe { OwnedFd::from_raw_fd(raw) };
     unix_set_blocking(fd.as_raw_fd(), false)?;
-    let timeout_ms = unix_timeout_millis(timeout)?;
+    let timeout_ms = connect_timeout_millis(timeout)?;
     // SAFETY: all-zero is a valid initialized representation for sockaddr_un.
     let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
     address.sun_family = libc::AF_UNIX as libc::sa_family_t;
@@ -427,8 +427,7 @@ fn unix_set_blocking(fd: std::os::fd::RawFd, blocking: bool) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
-fn unix_timeout_millis(seconds: f64) -> io::Result<i32> {
+fn connect_timeout_millis(seconds: f64) -> io::Result<i32> {
     // parseOptions first truncates into timeval seconds/microseconds; wrapper
     // treats an all-zero timeval as no timeout. Hiredis rounds microseconds UP
     // to milliseconds, checks long overflow, then clamps to poll's INT_MAX.
@@ -639,15 +638,22 @@ fn tcp_addresses(host: &[u8], port: i32) -> io::Result<Vec<std::net::SocketAddr>
         .map(Iterator::collect)
 }
 
+fn tcp_timeout_duration(seconds: f64) -> io::Result<Option<std::time::Duration>> {
+    let millis = connect_timeout_millis(seconds)?;
+    Ok(if millis < 0 {
+        None
+    } else {
+        Some(std::time::Duration::from_millis(millis as u64))
+    })
+}
+
 fn connect_tcp(config: &Config) -> io::Result<TcpStream> {
+    let timeout = tcp_timeout_duration(config.connect_timeout)?;
     let mut last = io::Error::from(io::ErrorKind::AddrNotAvailable);
     for address in tcp_addresses(&config.host_bytes, config.port)? {
         // -4/-6 affect cluster hostname discovery only in the pinned CLI.
-        let result = if config.connect_timeout > 0.0 && config.connect_timeout.is_finite() {
-            TcpStream::connect_timeout(
-                &address,
-                std::time::Duration::from_secs_f64(config.connect_timeout.max(0.000001)),
-            )
+        let result = if let Some(timeout) = timeout {
+            TcpStream::connect_timeout(&address, timeout)
         } else {
             TcpStream::connect(address)
         };
@@ -856,10 +862,14 @@ mod tests {
             (0.999999, 1000),
             (2147483.648, i32::MAX),
         ] {
-            assert_eq!(unix_timeout_millis(seconds).unwrap(), expected, "{seconds}");
+            assert_eq!(
+                connect_timeout_millis(seconds).unwrap(),
+                expected,
+                "{seconds}"
+            );
         }
         assert_eq!(
-            unix_timeout_millis(1e16).unwrap_err().to_string(),
+            connect_timeout_millis(1e16).unwrap_err().to_string(),
             "Invalid timeout specified"
         );
     }
@@ -870,7 +880,7 @@ mod tests {
         // C casts are undefined by the language; this regression records the
         // pinned x86 binary's observed MIN conversion, not portable C behavior.
         for seconds in [f64::INFINITY, 1e100] {
-            assert_eq!(unix_timeout_millis(seconds).unwrap(), i32::MAX);
+            assert_eq!(connect_timeout_millis(seconds).unwrap(), i32::MAX);
         }
     }
 
@@ -1023,6 +1033,36 @@ mod tests {
         assert_eq!(
             error_text(&io::Error::from(io::ErrorKind::TimedOut)),
             "Connection timed out"
+        );
+    }
+    #[test]
+    fn tcp_timeout_uses_source_microsecond_truncation_and_millisecond_rounding() {
+        assert_eq!(tcp_timeout_duration(0.0000009).unwrap(), None);
+        assert_eq!(
+            tcp_timeout_duration(0.020001).unwrap(),
+            Some(std::time::Duration::from_millis(21))
+        );
+        assert_eq!(
+            tcp_timeout_duration(1e16).unwrap_err().to_string(),
+            "Invalid timeout specified"
+        );
+        // The pinned x86 cast policy must also avoid a Rust Duration panic.
+        assert_eq!(
+            tcp_timeout_duration(1e100).unwrap(),
+            Some(std::time::Duration::from_millis(i32::MAX as u64))
+        );
+    }
+    #[test]
+    fn invalid_tcp_timeout_is_reported_before_invalid_host_resolution() {
+        let config = Config {
+            host: "bad host".into(),
+            host_bytes: b"bad host".to_vec(),
+            connect_timeout: 1e16,
+            ..Config::default()
+        };
+        assert_eq!(
+            connect_tcp(&config).unwrap_err().to_string(),
+            "Invalid timeout specified"
         );
     }
     #[test]
