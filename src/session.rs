@@ -229,6 +229,51 @@ impl Session {
         }
     }
 
+    /// One redisBufferRead-style step, separate from parsing pending replies.
+    /// Pipe mode must drain its reader even after this reports a transport error.
+    pub fn read_buffer_once(&mut self) -> io::Result<()> {
+        self.check_error()?;
+        let mut bytes = [0; 16384];
+        match self.stream.read(&mut bytes) {
+            Ok(0) => Err(self.record_error(io::ErrorKind::UnexpectedEof.into())),
+            Ok(count) => {
+                self.pending.extend_from_slice(&bytes[..count]);
+                Ok(())
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) =>
+            {
+                Ok(())
+            }
+            Err(error) => Err(self.record_error(error)),
+        }
+    }
+
+    /// Nonblocking redisGetReply reader step; a transport error does not erase
+    /// replies already buffered before that error.
+    pub fn buffered_command_reply(&mut self) -> io::Result<Option<Reply>> {
+        loop {
+            match self
+                .buffered_reply()
+                .map_err(|error| self.record_error(error))?
+            {
+                Some(reply @ Reply::Push(_)) => {
+                    if let Some(handler) = &mut self.push_handler {
+                        handler(&reply);
+                    }
+                }
+                reply => return Ok(reply),
+            }
+        }
+    }
+
+    pub fn last_error(&self) -> Option<io::Error> {
+        self.error.as_ref().map(copy_error)
+    }
+
     pub fn writer_clone(&self) -> io::Result<Box<dyn Write + Send>> {
         match &self.stream {
             Transport::Closed => Err(io::ErrorKind::NotConnected.into()),
@@ -719,6 +764,49 @@ mod tests {
     use std::thread;
 
     #[cfg(unix)]
+    #[test]
+    fn pipe_drains_buffered_replies_after_transport_eof() {
+        let (mut session, worker) = push_peer(Vec::new());
+        session.send(&[b"PING".to_vec()]).unwrap();
+        worker.join().unwrap();
+        session
+            .pending
+            .extend_from_slice(b">1\r\n+notice\r\n-ERR before EOF\r\n+OK\r\n");
+        assert_eq!(
+            session.read_buffer_once().unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            session.last_error().unwrap().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            session.buffered_command_reply().unwrap(),
+            Some(Reply::Error(b"ERR before EOF".to_vec()))
+        );
+        assert_eq!(
+            session.buffered_command_reply().unwrap(),
+            Some(Reply::Simple(b"OK".to_vec()))
+        );
+        assert_eq!(session.buffered_command_reply().unwrap(), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pipe_nonblocking_empty_read_does_not_poison_context() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut session = Session::connect(&Config {
+            port: i32::from(listener.local_addr().unwrap().port()),
+            ..Config::default()
+        })
+        .unwrap();
+        let (_peer, _) = listener.accept().unwrap();
+        session.set_nonblocking(true).unwrap();
+        session.read_buffer_once().unwrap();
+        assert!(session.last_error().is_none());
+        assert!(session.buffered_command_reply().unwrap().is_none());
+    }
+
     #[cfg(feature = "tls")]
     #[test]
     fn tls_zero_read_is_eof_even_after_an_openssl_protocol_error() {
