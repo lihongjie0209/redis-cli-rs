@@ -204,7 +204,7 @@ Every upstream declaration below remains unmigrated unless explicitly mapped abo
 | `tests/integration/redis-cli.tcl:985` | test "redis-cli bounds hostile legacy help entries and arities" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
 | `tests/integration/redis-cli.tcl:1050` | test "Dumping an RDB - functions only: $functions_only" { | reference ok (modes-reference); candidate ok (modes-candidate) |
 | `tests/integration/redis-cli.tcl:1063` | test "Scan mode" { | reference ok (modes-reference); candidate ok (modes-candidate) |
-| `tests/integration/redis-cli.tcl:1101` | test "Connecting as a replica" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1101` | test "Connecting as a replica" { | reference ok (reference-original-cli); candidate ok (replica-ready) |
 | `tests/integration/redis-cli.tcl:1112` | test "Piping raw protocol" { | reference ok (modes-reference); candidate ok (modes-candidate) |
 | `tests/integration/redis-cli.tcl:1144` | test "Options -X with illegal argument" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
 | `tests/integration/redis-cli.tcl:1152` | test "DUMP RESTORE with -x option" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |

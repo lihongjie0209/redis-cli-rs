@@ -349,3 +349,20 @@ requiring the named exact signal result and rejecting SIGABRT/noise/timeouts.
 Ten harness tests pass. This does not relax ordinary fixture health assertions.
 Replica-ready original disk/diskless single scenario launched; key18 candidate
 and full cluster20 still await integration.
+
+### Replica and TLS preparation
+
+Original Connecting as a replica scenario1/1 passes/exit0 in3.931s at
+artifacts/upstream-replica-ready/run-14j_135j; checks disk/diskless,100 updates,
+and expected EOF diagnostic unchanged. Parent informed. Full original candidate
+integration now pending key-analysis18 only, plus same-build full rerun.
+Cluster manager20 remains unaccepted candidate-side.
+
+Portable reference builder now has --tls: isolated .reference/tls-source and
+separate default artifacts/reference-tls (explicit shared output selected), never
+replacing default BUILD_TLS=no binaries. Pinned-SHA release metadata remains
+explicit. BUILD_TLS=yes reference build is in progress. OpenSSL3.0.13 installed;
+Tcl TLS original-suite prerequisite is missing (`package require tls 1.6` fails).
+No packages installed or original assertions edited. TLS original suite is
+BLOCKED by Tcl dependency until provisioned; stdlib ssl fixture tests can still
+exercise success/failure once candidate TLS feature build is ready.

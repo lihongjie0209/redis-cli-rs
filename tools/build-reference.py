@@ -8,13 +8,16 @@ import shutil
 import subprocess
 
 parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--tls', action='store_true', help='build separate BUILD_TLS=yes reference in .reference/tls-source')
 parser.add_argument('--output', type=pathlib.Path, help='shared artifact directory (default: repository artifacts/reference)')
 args = parser.parse_args()
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 pin = json.loads((ROOT / 'docs/reference.json').read_text())
 sha = subprocess.check_output(['git', '-C', pin['source'], 'rev-parse', pin['commit']]).decode().strip()
 work = ROOT / '.reference'
-work.mkdir(exist_ok=True)
+if args.tls:
+    work = work / 'tls-source'
+work.mkdir(parents=True, exist_ok=True)
 archive = subprocess.Popen(['git', '-C', pin['source'], 'archive', sha], stdout=subprocess.PIPE)
 subprocess.run(['tar', '-x', '-C', str(work)], stdin=archive.stdout, check=True)
 archive.stdout.close()
@@ -33,10 +36,10 @@ if archive.wait():
 # copy only, after explicitly writing the pinned header above.
 (work / 'src/mkreleasehdr.sh').write_text('#!/bin/sh\nexit 0\n')
 (work / 'src/release.o').unlink(missing_ok=True)
-flags = ['MALLOC=libc', 'BUILD_TLS=no', 'OPT=-O2', 'release_hdr=']
+flags = ['MALLOC=libc', 'BUILD_TLS=yes' if args.tls else 'BUILD_TLS=no', 'OPT=-O2', 'release_hdr=']
 with (work / 'build.log').open('wb') as log:
     subprocess.run(['make', '-C', str(work / 'src'), '-j4', *flags, 'redis-cli', 'redis-server'], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=600)
-out = (args.output or ROOT / 'artifacts/reference').resolve()
+out = (args.output or ROOT / ('artifacts/reference-tls' if args.tls else 'artifacts/reference')).resolve()
 out.mkdir(parents=True, exist_ok=True)
 manifest = {'source': pin['source'], 'commit': sha, 'flags': flags, 'binaries': {}}
 for name in ('redis-cli', 'redis-server'):

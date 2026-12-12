@@ -1768,5 +1768,38 @@
         "outcome": "ok"
       }
     ]
+  },
+  {
+    "label": "replica-ready",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-replica-ready/run-14j_135j/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/target/debug/redis-cli",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-replica-ready/run-14j_135j/binaries/redis-cli",
+        "sha256": "bc83a0f8179d4e0a23e1774f435f6db089a7589864d2d3feaed56e1205dece71"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-replica-ready/run-14j_135j/binaries/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "Connecting as a replica"
+    ],
+    "partial_selection": true,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 3.9312695630069356,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Connecting as a replica",
+        "outcome": "ok"
+      }
+    ]
   }
 ]
