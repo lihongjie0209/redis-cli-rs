@@ -1634,3 +1634,39 @@ sent beforecandidateinterpretation, no productionhelperexpectedvalues or code
 proposal. Tool snapshotsbinary/requestparser and hashes/provenance;5schild/2speer/
 3sthread bounds withownedcleanup. pycompile/diffcheck PASS. Rawbyte-ID operational
 failures remain protocol-owned OPEN, notwaived by thisASCII case.
+
+
+### Coherent byte-ID registerede30575b ALL4 targeted receipt BEFOREoriginal20
+
+ParentALL4BUILDREADY frozenall at byte-ids-root-e30575b-pins/manifest.json.
+Unchangedowner tools/cluster-raw-ids.py defaultFF40byte and opt-inNBSP40byte,
+plus cluster-byte-id-ops.py Case3/delnode, strict allrawCLI/status/wire/filename/
+files/effects across debug/release xdefault/TLSfeature. Feature-matched24/24PASS:
+FFbackup8+NBSPbackup8 (dumb/xterm eachprofile), operationalCase3/delnode8. Each
+sourcevalid/refself exact. Toolsrequirepaircandidates andone sharedreference;
+ranbothsourcefeatures perbuildprofile to retain correctmatchedlabels. Auxiliary
+24cross-reference comparisons alsoPASS, allpreserved separately, no rowfiltering
+or claim auxiliarypairs arematchingfeatures. Fullcombinedtargeted-summary.json
+underpins embeds everyownertoolsummary andcontrol receipt. Backuproots
+byte-ids-root-{debug,release}-reference-{default,tls}-{ff,nbsp}; opsroots
+byte-ids-root-ops-{debug,release}-reference-{default,tls}. AllrunnersEXIT0,
+sourceexpectations valid, no timeout/fixtureerrors. LiteralFF/NBSP display/name/
+RDBfilename and rawpeerIDs/FORGET query nowexact; oldRED receipts remain intact.
+AllTLS-feature targetedtransport is plainTCP, syntheticRDBpayload noengineclaim.
+
+Requested debugcontrols unchanged: owner21/21, independentunion8/8, repair5/5,
+ASCIIquery1/1 EACHfeature=35/35 EACH/70 controlcasesPASS withfullsource/wire/files
+invariants. Rootsbyte-ids-root-control-{owner21,union8,query}-{default,tls} and
+byte-ids-root-control-repair-{scenario}-{default,tls}. ASCIIweight1 case onlyproves
+sharedprefixacceptance onbalancedpath; runtimefirst-vs-last remainsunobservable,
+sourcefirstmatchcontractprovenance unchanged. No ownertool/dependency/assertion
+edits, productionhelperexpectedvalues or UTF8parse/normalization ofrawnodesJSON.
+Snapshots:
+default-debug SHA256 bbef66b017c094f15febb350c34055075d6ad08f1f3f8f1cc48cb526ff37dfe2
+default-release SHA256 9245edf5d1590554f5d15da4c676f5e47a812c1fde423b74ea82b04751d16589
+tls-debug SHA256 b1d29b1f3f5dff31bdb30a40391c939a3e27421c5e92f0037f0322dc9f642003
+tls-release SHA256 09a32caaf2b34e9aa9e88befd8793f4686c7b2e05c80e5013f17f5251f0c487f
+Thisreceipt sent BEFOREauthorized originalcluster20 DEFAULToptimized onSAME
+releasepin. No91/82/CLI13/150 repeats. NEWrawreplica/passiveFFFEcollision/locale
+categories remain explicitlyUNCLAIMED, protocoltoolsreservednotduplicated;
+passing targetedcases neverpromotes those separate unrun/active dimensions.
