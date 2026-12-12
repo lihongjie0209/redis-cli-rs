@@ -1202,3 +1202,38 @@ No TLS-feature/plainTCP inference, tag/assertion edits, dependency installs or
 defaultcluster20 repeat. Actual encrypted cluster-manager validation would need
 a separately authorized controlledfixture or explicit upstream-test adaptation;
 that would not be unchanged originalcluster20 evidence. No production edits.
+
+
+### New actual-encryption live three-master cluster semantic smoke
+
+Approved NEW tools/tls-cluster-smoke.py; not an originalcluster20 adaptation.
+Two explicit phases enforce source-first validity beforecandidate; all CLI/server
+binaries and validatedcertassets copied/hashrecorded before firstphase. Only
+create3masters/replicas0, check, callPING. Six independently reserved free TLS/
+busports, port0 (plaintextdisabled), actualcluster-port plusannouncebus, tls-cluster
+and tls-replication yes, ownedTLSreference servers/processgroups/datadirs. TLS
+client queries verify CA/localhost identity and clientcert, allobservedTLSv1.3.
+Startup5s/node, CLIcreate25s/check10s/call10s, query2s and converge12s bounds;
+finallyowned cleanup/logsretained, no dependencyinstalls/sourceedits.
+
+First source-only fixture attempt failedSETUP dueannouncebus without actual
+cluster-port, letting defaultTLSport+10000 exceedlimit. No CLIstage/candidate
+executed; artifactlive-tls-cluster-smoke/reference retained as HARNESSDEFECT,
+notreference/candidatebehavior. Added unitREDmissingnetworkhelper→GREEN verifies
+actualboundbus equalsreservedadvertisedbus evenTLSport60000. Corrected source
+phase VALID (reportedparent BEFOREcandidatephase): create/check/call all0;
+all3nodes cluster_stateOK,16384assigned+unique completeSLOTScoverage,3masters,
+3knownnodes/directPONG, CONFIGport0 and plaintextprobesnoPONG. Calloutput has3PONG.
+Sourcephase2.816s. Then SAME frozen candidate passes same independent predicates,
+all3CLIstage0,2.738s. Artifactroot:
+artifacts/live-tls-cluster-smoke-corrected/{reference,candidate}/result.json;
+raw CLI.stdout/.stderr, statuses/argv/timeouts, states/completeTLSquerytranscripts,
+configs/serverlogs and manifest retained. Summarysource_expectations_valid=true,
+candidate_semantic_valid=true, raw_tuple_equal=FALSE. No streamnormalization;
+IDs/ports/order/timingvary, so classified SEMANTIC actual-encryption evidence,
+NOT byteparity, unchangedoriginal20 or broaderclusteracceptance.
+CandidateSHA2568086a3d7a536dd30cdb7feb461d0307a9986129a67e1998cf743581cbd1def54;
+referenceTLSCLI6c136c98f2a1269e4a59eeb99d669d21b2d3fa5ad26efe49ae830bc4dd613d29;
+referenceTLSserver676c40ea93f3e0bbe82b4fb220e01560d6e76b47cf150ac474a0bfd577772020.
+Python26 tests pass, py_compile/diff-check pass. No reshard/backup stages, original
+assertion/tag edits, othermatrixreruns or productionchanges.

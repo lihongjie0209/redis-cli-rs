@@ -288,3 +288,15 @@ class InfoFallbackTests(unittest.TestCase):
         module_spec.loader.exec_module(module)
         self.assertNotEqual(module.expected_output_digest('info-missing-version'), module.expected_output_digest('info-error'))
         self.assertEqual(module.expected_output_digest('info-eof'), module.expected_output_digest('info-error'))
+
+class TlsClusterNetworkTests(unittest.TestCase):
+    def test_actual_cluster_bus_matches_owned_advertised_port(self):
+        path = pathlib.Path(__file__).resolve().parents[1] / 'tools/tls-cluster-smoke.py'
+        module_spec = importlib.util.spec_from_file_location('tls_cluster', path)
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        lines = module.network_config(60000, 21001)
+        self.assertIn('port 0', lines)
+        self.assertIn('tls-port 60000', lines)
+        self.assertIn('cluster-port 21001', lines)
+        self.assertIn('cluster-announce-bus-port 21001', lines)
