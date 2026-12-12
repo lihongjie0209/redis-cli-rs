@@ -10,7 +10,7 @@ Required deliverables:
 - Reproducible versioned executable archives, checksums, build/source provenance, and clean-environment smoke tests. Each TLS artifact must record its OpenSSL linkage/runtime requirements.
 - Tag and GitHub release 0.1.0 with downloadable archives, documented supported platforms and accurately scoped compatibility results. Do not describe unvalidated platform behavior or held upstream faults as exact parity.
 
-Current status: compatibility work remains active; no Git remote or public release has been created. A native CI workflow is prepared and locally linted, but has not run on GitHub. Cargo package version is already 0.1.0; publish=false concerns Cargo registry publication and does not itself prevent GitHub executable releases.
+Current status: compatibility work remains active. The user has now explicitly authorized creating the public development repository and running native GitHub CI before final compatibility acceptance. Creation/run receipts will be recorded after the actual remote operations; no0.1.0 release has been published. Cargo package version is already0.1.0; publish=false concerns Cargo registry publication and does not itself prevent GitHub executable releases.
 
 ## Initial platform compile check
 
@@ -140,3 +140,29 @@ or actual linker provenance. Local native PowerShell5.1 self-checks and local
 actionlint1.7.12 pass; no hosted job has run. Root Linux all-feature291+22,
 formatting, locked all-target/all-feature Clippy and Python129 pass after the
 registered test-domain correction. Windows packaging remains fail-closed.
+
+## Linux CI package and extracted-program gate prepared
+
+Prepared Linux native matrix jobs now stage four verbatim OpenSSL notice texts,
+verify actual header/ssl/crypto/copyright dpkg owners against one source package
+and source version, collect producer records, package without --release, verify
+all archive members/pins, and smoke the extracted executable from an empty CWD.
+Only explicitly selected successful Linux CI archives/reports are uploaded;
+macOS/Windows packaging remains gated. A real shared multiarch dpkg copyright
+record exposed an owner-parser bug: unit-first3 tests retained RED7 assertions,
+then all3 pass; exact YAML staging succeeds for all4 inputs. Substituting an owned
+symlink to the installed zlib archive rejects source mismatch before any notice
+output. Staged/working source changes are compared to GITHUB_SHA; archive version
+comes from the bound producer record, not mutable Cargo.toml.
+
+Parent independently ran new verifier b86027c against unchanged real private
+archive3247b508d399db834c117ae5881631acb7997082ad92080671757362d87faf8a:
+84members and embedded producer/license/source/binary pins pass. The exact new
+YAML verifier/extracted-smoke body also succeeds locally, extracted TLS7/7,
+clean CWD and binary14c digest preserved, compatibility_status stays not-accepted.
+Receipt artifacts/ci-linux-extracted-gate/summary.json; provider positive/negative
+receipts ci-linux-provider-staging and ci-linux-provider-mismatch. This is local
+script execution using the older exact4a6f8c5 archive, not a hosted matrix result
+or current-commit binary claim. Root Python164, syntax/fmt/actionlint pass.
+User authorization to create the public development repository and run native
+CI was received after these local checks. No release/cleanup is implied.

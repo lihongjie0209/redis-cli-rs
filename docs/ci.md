@@ -34,8 +34,9 @@ using ephemeral loopback assets from the unchanged pinned upstream generator
 and SNI `localhost`, which matches its server certificate SAN. These two
 checks require actual TLS and decrypted request equality; they do not compare
 random TLS records or prove shutdown/error-path parity. Snapshot executables
-and private TLS fixture keys stay within the job; only selected JSON and raw
-stdout/stderr reports are uploaded. Existing local Linux and GNU Windows
+and private TLS fixture keys stay within the job. Selected JSON and raw
+stdout/stderr reports are uploaded; verified Linux executable archives are
+handled separately below. Existing local Linux and GNU Windows
 smoke receipts do not establish the as-yet-unrun hosted matrix.
 
 Linux statically links the runner's packaged OpenSSL archives, with explicit
@@ -76,11 +77,23 @@ not persist credentials. Jobs have read-only repository permission. Report
 uploads select only upstream result JSON and stdout/stderr logs, excluding
 source overlays, binaries and generated certificates/private keys.
 
-Executable archive creation, the full license/runtime bundle, native smoke
-receipts and a verified publication workflow are still release work. The
-current workflow does not upload incomplete executable bundles or create a
-release/tag. The project version 0.1.0 remains separate from the emulated
-Redis `--version` output. See [release requirements](../tasks/release-0.1.0.md).
+Linux jobs collect a hash-bound producer record and create versioned CI archives
+with source, Rust/dependency and explicit native notices. TLS inputs must have
+exact dpkg ownership records, all associated with the same OpenSSL source
+package/version; shared multiarch copyright owners are checked individually.
+The source URL uses the source-package version, not a guessed library version.
+The archive verifier checks every member, checksum and internal binding before
+writing a fresh extraction. The extracted binary then passes native smoke5/7
+from an empty directory, with its digest matched to the verified archive.
+Only successful Linux jobs upload those explicit archives and producer reports.
+They remain `not-accepted` CI artifacts, not an accepted compatibility release.
+
+macOS and Windows archive publication remains gated on actual native notice
+and linkage review. MSVC producer collection and packaging currently reject
+missing reviewed static CRT provenance, even for a hand-written record. The
+workflow does not create a release/tag. Project version0.1.0 remains separate
+from the emulated Redis `--version` output. See
+[release requirements](../tasks/release-0.1.0.md).
 
 Windows jobs also run the bounded CRT inventory self-test and retain logical
 notice/archive candidate metadata. The inventory never exports license contents

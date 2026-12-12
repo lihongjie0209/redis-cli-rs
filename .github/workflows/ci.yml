@@ -188,6 +188,172 @@ jobs:
               command.extend(['--registry-source-root', str(root)])
           subprocess.run(command, check=True)
           PY
+      - name: Stage explicit Linux OpenSSL notices
+        if: runner.os == 'Linux' && matrix.features == 'tls'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          def owners_for(rows, path):
+              claims = [row.rsplit(': ', 1)[0] for row in rows if row.endswith(': ' + path)]
+              if len(claims) != 1:
+                  raise SystemExit('Selected OpenSSL input lacks one exact ownership record')
+              owners = claims[0].split(', ')
+              if (len(set(owners)) != len(owners)
+                      or not all(re.fullmatch(r'[a-z0-9][a-z0-9+.-]*(?::[a-z0-9][a-z0-9-]*)?', owner)
+                                 for owner in owners)):
+                  raise SystemExit('Selected OpenSSL input has invalid package owners')
+              return owners
+          def provider(package):
+              raw = subprocess.check_output([
+                  'dpkg-query', '-W', '-f=${Version}\t${source:Package}\t${source:Version}',
+                  package], text=True).strip().split('\t')
+              if len(raw) != 3 or not all(re.fullmatch(r'[A-Za-z0-9.+:~_-]+', item) for item in raw):
+                  raise SystemExit('Unexpected installed OpenSSL provider identity')
+              return dict(package_version=raw[0], source_package=raw[1], source_version=raw[2])
+          identity = provider('libssl-dev')
+          if identity['source_package'] != 'openssl':
+              raise SystemExit('Unexpected OpenSSL source package')
+          inputs = []
+          for role, path in [
+              ('header', Path(os.environ['OPENSSL_INCLUDE_DIR']) / 'openssl/opensslv.h'),
+              ('ssl-archive', Path(os.environ['OPENSSL_LIB_DIR']) / 'libssl.a'),
+              ('crypto-archive', Path(os.environ['OPENSSL_LIB_DIR']) / 'libcrypto.a'),
+              ('copyright', Path('/usr/share/doc/libssl-dev/copyright')),
+          ]:
+              resolved = path.resolve(strict=True)
+              rows = subprocess.check_output(['dpkg-query', '-S', str(resolved)], text=True).splitlines()
+              owners = owners_for(rows, str(resolved))
+              if not resolved.is_file():
+                  raise SystemExit('Selected OpenSSL input is not a regular file')
+              providers = [dict(package=owner, **provider(owner)) for owner in owners]
+              for actual in providers:
+                  if any(actual[key] != identity[key] for key in ('source_package', 'source_version')):
+                      raise SystemExit('Selected OpenSSL input/provider source mismatch')
+              data = resolved.read_bytes()
+              inputs.append(dict(role=role, owners=providers,
+                                 source_package=identity['source_package'], source_version=identity['source_version'],
+                                 sha256=hashlib.sha256(data).hexdigest(), size=len(data)))
+          selected = [
+              ('OpenSSL package copyright', Path('/usr/share/doc/libssl-dev/copyright')),
+              ('Apache-2.0 full text', Path('/usr/share/common-licenses/Apache-2.0')),
+              ('Artistic full text', Path('/usr/share/common-licenses/Artistic')),
+              ('GPL-1 full text', Path('/usr/share/common-licenses/GPL-1')),
+          ]
+          output = Path('artifacts/native-notices')
+          output.mkdir(exist_ok=False)
+          parts, records = [], []
+          for label, path in selected:
+              resolved = path.resolve(strict=True)
+              if not resolved.is_file():
+                  raise SystemExit('Selected native notice is not a regular file')
+              data = resolved.read_bytes()
+              if not data:
+                  raise SystemExit('Selected native notice is empty')
+              parts.append(('=== ' + label + ' ===\n').encode() + data + b'\n')
+              records.append({'label': label, 'sha256': hashlib.sha256(data).hexdigest(),
+                              'size': len(data)})
+          notice = b''.join(parts)
+          (output / 'openssl.txt').write_bytes(notice)
+          (output / 'openssl-provenance.json').write_text(json.dumps({
+              'provider': 'Ubuntu libssl-dev', **identity, 'inputs': inputs, 'files': records,
+              'notice_sha256': hashlib.sha256(notice).hexdigest(),
+              'policy': 'Verbatim selected notices and referenced full texts; no license-option substitution.'
+          }, sort_keys=True, indent=2) + '\n')
+          with open(os.environ['GITHUB_ENV'], 'a') as environment:
+              environment.write('OPENSSL_SOURCE_URL=https://launchpad.net/ubuntu/+source/openssl/' + identity['source_version'] + '\n')
+          PY
+      - name: Collect Linux producer record
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          FEATURE_SET: ${{ matrix.features }}
+          BUILD_TARGET: ${{ matrix.platform.target }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code "$GITHUB_SHA" --
+          native=()
+          if [[ "$FEATURE_SET" == tls ]]; then
+            native=(--openssl-header "$OPENSSL_INCLUDE_DIR/openssl/opensslv.h"
+                    --libssl "$OPENSSL_LIB_DIR/libssl.a"
+                    --libcrypto "$OPENSSL_LIB_DIR/libcrypto.a"
+                    --openssl-notice artifacts/native-notices/openssl.txt
+                    --openssl-source-url "$OPENSSL_SOURCE_URL")
+          fi
+          python3 tools/collect-build-record.py \
+            --binary "target/$BUILD_TARGET/release/redis-cli" \
+            --source . --commit "$GITHUB_SHA" \
+            --repository-url "https://github.com/$GITHUB_REPOSITORY" \
+            --target "$BUILD_TARGET" --features "$FEATURE_SET" \
+            --license-bundle artifacts/native-license-bundle \
+            --smoke-dir artifacts/native-smoke \
+            --dependency-report artifacts/native-linkage.txt --inspection llvm-readobj \
+            --output artifacts/native-producer "${native[@]}"
+      - name: Package Linux CI executable
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          FEATURE_SET: ${{ matrix.features }}
+          BUILD_TARGET: ${{ matrix.platform.target }}
+        run: |
+          set -euo pipefail
+          record=artifacts/native-producer/build-record.json
+          pin=$(sha256sum "$record" | cut -d ' ' -f1)
+          version=$(python3 -c 'import json; print(json.load(open("artifacts/native-producer/build-record.json"))["artifact"]["version"])')
+          mkdir artifacts/native-package
+          archive="artifacts/native-package/redis-cli-rs-$version-$BUILD_TARGET-$FEATURE_SET.tar.gz"
+          native=()
+          if [[ "$FEATURE_SET" == tls ]]; then native=(--native-notice openssl=artifacts/native-notices/openssl.txt); fi
+          # No --release: native smoke is not full compatibility acceptance.
+          python3 tools/package-executable.py \
+            --binary "target/$BUILD_TARGET/release/redis-cli" \
+            --build-record "$record" --build-record-sha256 "$pin" --source . \
+            --license-bundle artifacts/native-license-bundle \
+            --smoke-manifest artifacts/native-smoke/manifest.json \
+            --smoke-summary artifacts/native-smoke/summary.json \
+            --linkage-report artifacts/native-producer/linkage.json \
+            --format tar.gz --output "$archive" "${native[@]}"
+          (cd artifacts/native-package && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
+      - name: Verify Linux archive and smoke extracted executable
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          FEATURE_SET: ${{ matrix.features }}
+        run: |
+          set -euo pipefail
+          archives=(artifacts/native-package/*.tar.gz)
+          test "${#archives[@]}" -eq 1
+          archive="${archives[0]}"
+          pin=$(cut -d ' ' -f1 "$archive.sha256")
+          python3 tools/verify-executable-package.py \
+            --archive "$archive" --archive-sha256 "$pin" --format tar.gz \
+            --output artifacts/native-extracted > artifacts/native-package-verification.json
+          relative=$(python3 -c 'import json; print(json.load(open("artifacts/native-package-verification.json"))["binary_relpath"])')
+          features=()
+          if [[ "$FEATURE_SET" == tls ]]; then features=(--tls-feature --tls-assets "$GITHUB_WORKSPACE/.ci-tls-reference/tests/tls"); fi
+          smoke_cwd=$(mktemp -d "$RUNNER_TEMP/rcli-extracted-smoke.XXXXXX")
+          (cd "$smoke_cwd" && python3 "$GITHUB_WORKSPACE/tools/platform-smoke.py" \
+            --candidate "$GITHUB_WORKSPACE/artifacts/native-extracted/$relative" \
+            --artifacts "$GITHUB_WORKSPACE/artifacts/native-extracted-smoke" "${features[@]}")
+          python3 - "$smoke_cwd" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+          verified = json.loads(Path('artifacts/native-package-verification.json').read_text())
+          manifest = json.loads(Path('artifacts/native-extracted-smoke/manifest.json').read_text())
+          summary = json.loads(Path('artifacts/native-extracted-smoke/summary.json').read_text())
+          if (verified['compatibility_status'] != 'not-accepted'
+                  or manifest['candidate']['sha256'] != verified['binary_sha256']
+                  or summary['all_passed'] is not True or any(Path(sys.argv[1]).iterdir())):
+              raise SystemExit('Extracted executable/hash/clean-cwd verification failed')
+          PY
       - name: Inventory Windows CRT notice candidates
         if: runner.os == 'Windows'
         shell: pwsh
@@ -214,8 +380,26 @@ jobs:
             artifacts/native-smoke/*/first.stderr
             artifacts/native-linkage.txt
             artifacts/windows-crt-inventory.json
-      # Executable archives are added only with their complete license/linkage
-      # bundles and native smoke receipts. A green cross-check is insufficient.
+      - name: Preserve verified Linux CI packages
+        if: success() && runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: executable-ci-${{ matrix.platform.target }}-${{ matrix.features }}
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            artifacts/native-package/*.tar.gz
+            artifacts/native-package/*.sha256
+            artifacts/native-package-verification.json
+            artifacts/native-producer/build-record.json
+            artifacts/native-producer/linkage.json
+            artifacts/native-producer/producer-evidence.json
+            artifacts/native-producer/SHA256SUMS
+            artifacts/native-notices/openssl-provenance.json
+            artifacts/native-extracted-smoke/manifest.json
+            artifacts/native-extracted-smoke/summary.json
+      # macOS and Windows archives await actual native notice/linkage review.
+      # CI packages remain not-accepted; this workflow never publishes a release.
 
   upstream:
     name: Unchanged Linux upstream / ${{ matrix.features }}
