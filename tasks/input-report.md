@@ -138,3 +138,26 @@ Final checks after correction:
 - Re-generated commands.json to /tmp using pinned git archive and compared with cmp: identical; no runtime source dependency.
 
 Unmigrated scope remains full command engine/TTY editing/remote network behavior outside these files. Completion algorithm has direct pure tests; protocol agent owns PTY completion/hints wiring and tests. All requested original hint vectors and targeted malformed DOCS/legacy help assertions are migrated. No edits outside the five owned files. No blockers; awaiting parent instructions after delivering follow-up.
+
+## Cluster manager stage 1
+
+New ownership: src/cluster.rs and this report ONLY. Synced via `git merge --no-edit main`, no conflicts or data loss. No parent files edited.
+
+Public API ready: `ClusterOptions: Default + Clone + Debug`, `enabled() -> bool`; `parse_option(&mut ClusterOptions, &[Vec<u8>], index) -> Result<Option<usize>, Vec<u8>>` returns next index after consumed tokens; `run(&ClusterOptions, &crate::args::Config) -> io::Result<u8>`. Parent registers module, adds Config.cluster_manager and dispatches before ordinary command/REPL.
+
+All pinned --cluster and --cluster-* parser options implemented, including contiguous command argv, multiple weight values and exact duplicate-weight warning, C atoi/atof prefixes, explicit timeout marker, defaults timeout60000/pipeline10/threshold2, flags, source auth, env REDISCLI_CLUSTER_YES. Missing-value/unrecognized options return None for parent diagnostics. Repeated or missing --cluster returns existing pinned usage bytes (stderr/exit1). Parent must handle upstream's late nonflag adoption when manager command initially has no argv. stdin -x/-X currently belongs to parent preprocessing (upstream reads at --cluster parse point; order-sensitive).
+
+Initial runnable paths for all 13 manager commands: create, check, info, fix, reshard, rebalance, add-node, del-node, call, set-timeout, import, backup, help. Creates and maintains actual Rust RESP connections; no official CLI subprocess implementation. Auth uses per-node C-string user/password. Source inspection confirms manager stays DB0 (ignores global -n), unlike ordinary connection handshake. Custom bus ports and -4/-6 hostname discovery supported. Topology CLUSTER NODES parsing, slot ranges/open states, signature agreement and coverage; FUNCTION DUMP/LIST/RESTORE on master add-node; replica assignment/delete reparent; reshard planning; version-based ASM minimum8.4 (IMPORT ranges + dual task polling/cancel on timeout) and legacy MIGRATE with conditional AUTH/AUTH2 only when password exists; weighted rebalance/simulate; source import SCAN + hash tags; backup reuses Rust RDB downloader and writes nodes.json; help output preserves upstream exit1.
+
+Unit tests: 7 added tests pass: parser contiguous args, weight multi-values/duplicate warning, missing values/numeric prefixes, bracketed IPv6 (original cluster test provenance), topology slots/open markers and invalid data, slot range compression, exact hash fixture knowledge from tests/unit/cluster/cli.tcl (tags 06S/Qi/5L5, key9184688->10923, foo->12182). Temporary full-module Cargo harness /tmp/rcli-cluster-validation: inherited63 tests pass plus these7. All-target all-feature locked Clippy -D warnings pass; rustfmt edition2024 pass.
+
+Owned live smoke verification /tmp/rcli-cluster-smoke.py uses private temporary 3-node fixture, startup deadlines and subprocess30s deadlines; only owned PIDs terminated. Pinned server additionally needs cluster-bus-port-protected-mode no, as original Tcl infrastructure configures. Candidate temporary Rust example /tmp/rcli-cluster-validation/examples/cluster-probe.rs uses this module plus parent's parser for ordinary flags. Verified create3 assigns [0-5460],[5461-10922],[10923-16383]; full check coverage; real ASM reshard10923 node3->node1; final check correct coverage and slot counts. All status0, empty stderr. Reference CLI used only by test fixture introspection, never candidate implementation.
+
+Stage1 is NOT full fidelity claim. Remaining work continuing:
+- exact replica anti-affinity optimizer (currently interleaving/host selection but no upstream randomized optimization passes), dirty-replica display, TERM-dependent manager color wrappers;
+- full upstream fix case distinctions/prompts/random uncovered-slot assignment, owner election conflict/digest verification and legacy BUSYKEY retry handling; initial conservative common repairs present;
+- detailed reply/error/validation ordering for import and set-timeout (initial dispatch loads topology first), source --from-askpass mask UI;
+- all error-path byte fidelity, backup cluster_errors exact count and JSON unsafe byte escaping parity; timeout/unreachable long-wait diagnostics; order-sensitive -x/-X manager input parent coordination;
+- full original20 cluster integration suite and controlled operation/error byte fixtures still required. Do not infer compatibility from smoke; source functions span large state space. TLS not yet supported as agreed initial nonTLS scope.
+
+Commit SHA: initial cluster stage commit containing this report section (git log -1). Ready for parent integration to unblock original20; continuing remaining behavior after first atomic commit.
