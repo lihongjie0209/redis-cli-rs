@@ -415,22 +415,19 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
         return Ok(1);
     }
     let filename = config.rdb.as_deref().unwrap_or(b"-");
-    session.write_raw(b"SYNC\r\n")?;
-    let mut header = session.read_line_raw()?;
-    while header == b"\n" || header == b"\r\n" {
-        header = session.read_line_raw()?;
-    }
-    if header.starts_with(b"-") {
-        eprintln!(
-            "SYNC with master failed: {}",
-            String::from_utf8_lossy(c_string(&header)).trim_end()
-        );
-        return Ok(1);
-    }
-    if header.starts_with(b"+FULLRESYNC") {
-        header = session.read_line_raw()?;
-    }
-    let (length, marker) = rdb_header(&header)?;
+    let header = match crate::replication::send_sync(session, true, &mut io::stderr()) {
+        Ok(header) => header,
+        Err(error) => {
+            io::stderr().write_all(&error.0)?;
+            return Ok(1);
+        }
+    };
+    let length = header.length;
+    // getRDB passes no full-mode output to sendSync, so CONTINUE's zero
+    // return takes the same static zero-marker path as a numeric zero.
+    let marker = header
+        .marker
+        .or_else(|| (!header.full_mode).then_some([0; 40]));
     io::stderr().write_all(&rdb_started(filename, length))?;
     let mut file = if filename == b"-" {
         None
@@ -472,7 +469,7 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
             if tail.len() > marker.len() {
                 tail.drain(..tail.len() - marker.len());
             }
-            if tail == *marker {
+            if tail.as_slice() == marker {
                 count -= marker.len() as u64;
                 break;
             }
@@ -525,56 +522,22 @@ fn write_rdb(file: &mut Option<std::fs::File>, bytes: &[u8]) -> io::Result<bool>
         }
     }
 }
-fn rdb_header(header: &[u8]) -> io::Result<(Option<u64>, Option<Vec<u8>>)> {
-    let trimmed = header.strip_suffix(b"\r\n").unwrap_or(header);
-    if let Some(marker) = trimmed.strip_prefix(b"$EOF:") {
-        if marker.len() < 40 {
-            return Err(io::Error::other("Invalid RDB EOF marker"));
-        }
-        Ok((None, Some(marker[..40].to_vec())))
-    } else if let Some(size) = trimmed.strip_prefix(b"$") {
-        let size = String::from_utf8_lossy(size)
-            .parse()
-            .map_err(|_| io::Error::other("Invalid RDB payload length"))?;
-        Ok((Some(size), None))
-    } else {
-        Err(io::Error::other("Invalid RDB transfer header"))
-    }
-}
-
 /// Consume the replication snapshot then display the master's command stream.
 pub fn replica(session: &mut Session, setup: bool, send_sync: bool) -> io::Result<u8> {
     if setup {
         replconf(session, b"capa", b"eof")?;
         replconf(session, b"rdb-filter-only", b"")?;
     }
-    if send_sync {
-        session.write_raw(b"SYNC\r\n")?;
-    }
-    let mut header = session.read_line_raw()?;
-    while header == b"\n" || header == b"\r\n" {
-        header = session.read_line_raw()?;
-    }
-    if header.starts_with(b"-") {
-        eprintln!(
-            "SYNC with master failed: {}",
-            String::from_utf8_lossy(&header).trim_end()
-        );
-        return Ok(1);
-    }
-    let partial = header.starts_with(b"+CONTINUE");
-    if header.starts_with(b"+FULLRESYNC") {
-        eprintln!(
-            "PSYNC replied {}",
-            String::from_utf8_lossy(&header).trim_end()
-        );
-        header = session.read_line_raw()?;
-    }
-    let (length, marker) = if partial {
-        (Some(0), None)
-    } else {
-        rdb_header(&header)?
+    let header = match crate::replication::send_sync(session, send_sync, &mut io::stderr()) {
+        Ok(header) => header,
+        Err(error) => {
+            io::stderr().write_all(&error.0)?;
+            return Ok(1);
+        }
     };
+    let partial = !header.full_mode;
+    let length = if partial { Some(0) } else { header.length };
+    let marker = header.marker;
     let kind = if partial {
         "Partial resync"
     } else {
@@ -608,7 +571,7 @@ pub fn replica(session: &mut Session, setup: bool, send_sync: bool) -> io::Resul
         count += size as u64;
         if let Some(marker) = &marker {
             tail.extend_from_slice(&buffer[..size]);
-            if tail.ends_with(marker) {
+            if tail.ends_with(marker.as_slice()) {
                 break;
             }
             if tail.len() > marker.len() {
@@ -696,17 +659,6 @@ mod tests {
         assert_eq!(
             scan_page(Reply::Error(b"NOPERM denied".to_vec())).unwrap_err(),
             b"SCAN error: NOPERM denied\n"
-        );
-    }
-    #[test]
-    fn replication_header_distinguishes_length_and_eof_delimiter() {
-        assert_eq!(rdb_header(b"$42\r\n").unwrap(), (Some(42), None));
-        assert_eq!(
-            rdb_header(b"$EOF:0123456789012345678901234567890123456789\r\n").unwrap(),
-            (
-                None,
-                Some(b"0123456789012345678901234567890123456789".to_vec())
-            )
         );
     }
 }

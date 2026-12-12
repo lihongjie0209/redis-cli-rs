@@ -178,6 +178,22 @@ mod tests {
             fail_write: false,
         }
     }
+    // Migrated unchanged assertions formerly in modes.rs, now exercising the
+    // shared raw preamble parser rather than an independent stricter grammar.
+    #[test]
+    fn replication_header_distinguishes_length_and_eof_delimiter() {
+        let h = send_sync_io(&mut peer(b"$42\r\n"), false, &mut Vec::new()).unwrap();
+        assert_eq!(h.length, Some(42));
+        assert_eq!(h.marker, None);
+        let h = send_sync_io(
+            &mut peer(b"$EOF:0123456789012345678901234567890123456789\r\n"),
+            false,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(h.length, None);
+        assert_eq!(h.marker, Some(*b"0123456789012345678901234567890123456789"));
+    }
     // Source-derived assertions: pinned redis-cli.c sendSync, not RESP grammar.
     #[test]
     fn numeric_prefix_and_strtoull_edges() {
