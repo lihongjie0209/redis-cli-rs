@@ -1,0 +1,12 @@
+{
+  "source": "/root/code/redis",
+  "commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+  "platform": "linux-wsl",
+  "locale": "C",
+  "build": {
+    "MALLOC": "libc",
+    "BUILD_TLS": "no",
+    "OPT": "-O2"
+  },
+  "status": "build pending"
+}

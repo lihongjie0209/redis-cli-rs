@@ -1,0 +1,4 @@
+/target/
+/artifacts/
+/.reference/
+__pycache__/
