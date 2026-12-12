@@ -183,6 +183,66 @@ class CollectorBindings(unittest.TestCase):
         from unittest.mock import patch
         with patch.object(self.m,'toolchain',return_value=self.compiler):return self.m.collect(self.args)
 
+    def test_msvc_collection_temporarily_requires_reviewed_crt_provenance(self):
+        for target, machine, raw in (
+                ('x86_64-pc-windows-msvc', 'AMD64', PE),
+                ('aarch64-pc-windows-msvc', 'ARM64', PE.replace(b'COFF-x86-64', b'COFF-ARM64').replace(b'Arch: x86_64', b'Arch: aarch64').replace(b'IMAGE_FILE_MACHINE_AMD64', b'IMAGE_FILE_MACHINE_ARM64'))):
+            self.args.target=target;self.args.output=self.root/target;self.report.write_bytes(raw)
+            self.write_smoke()
+            path=self.smoke/'manifest.json';manifest=json.loads(path.read_bytes())
+            manifest['runtime']=dict(system='Windows',os_name='nt',machine=machine)
+            path.write_bytes(self.m.encode(manifest))
+            # Format and native smoke are otherwise valid; neither establishes
+            # selected CRT inputs or notice coverage for an executable package.
+            self.m.parse_inspection(raw,target,'llvm-readobj')
+            with self.subTest(target=target),self.assertRaisesRegex(ValueError,'temporarily blocked.*static CRT.*provenance'):
+                self.collect()
+            self.assertFalse(self.args.output.exists())
+
+    def test_msvc_collection_cannot_bypass_gate_with_fabricated_components(self):
+        from unittest.mock import patch
+        self.args.target='x86_64-pc-windows-msvc';self.report.write_bytes(PE)
+        self.write_smoke()
+        path=self.smoke/'manifest.json';manifest=json.loads(path.read_bytes())
+        manifest['runtime']=dict(system='Windows',os_name='nt',machine='AMD64')
+        path.write_bytes(self.m.encode(manifest))
+        fake=dict(id='msvc-crt',name='MSVC-CRT',version='14.44.0',distribution='bundled',linkage='static',source_url='https://example.org/terms',notice_kind='full-text',notice_sha256='e'*64)
+        with patch.object(self.m,'os_components',return_value=[fake]):
+            with self.assertRaisesRegex(ValueError,'temporarily blocked.*static CRT.*provenance'):
+                self.collect()
+        self.assertFalse(self.args.output.exists())
+
+    def test_msvc_tls_collection_requires_reviewed_crt_provenance(self):
+        self.args.target='x86_64-pc-windows-msvc';self.args.features='tls';self.report.write_bytes(PE)
+        self.write_smoke(True)
+        path=self.smoke/'manifest.json';manifest=json.loads(path.read_bytes())
+        manifest['runtime']=dict(system='Windows',os_name='nt',machine='AMD64')
+        path.write_bytes(self.m.encode(manifest))
+        self.args.openssl_header=self.root/'opensslv.h';self.args.openssl_header.write_bytes(b'# define OPENSSL_VERSION_TEXT "OpenSSL 3.0.13 30 Jan 2024"\n')
+        self.args.libssl=self.root/'libssl.lib';self.args.libssl.write_bytes(b'!<arch>\nssl fixture')
+        self.args.libcrypto=self.root/'libcrypto.lib';self.args.libcrypto.write_bytes(b'!<arch>\ncrypto fixture')
+        self.args.openssl_notice=self.root/'openssl-notice.txt';self.args.openssl_notice.write_bytes(b'synthetic full OpenSSL notice')
+        self.args.openssl_source_url='https://example.org/openssl'
+        with self.assertRaisesRegex(ValueError,'temporarily blocked.*static CRT.*provenance'):
+            self.collect()
+        self.assertFalse(self.args.output.exists())
+
+    def test_non_msvc_collection_controls_keep_existing_scope(self):
+        for target, system, os_name, machine, raw, inspection in (
+                ('x86_64-unknown-linux-gnu','Linux','posix','x86_64',ELF,'llvm-readobj'),
+                ('aarch64-apple-darwin','Darwin','posix','arm64',MACH,'llvm-objdump'),
+                ('x86_64-pc-windows-gnu','Windows','nt','AMD64',PE,'llvm-readobj')):
+            self.args.target=target;self.args.output=self.root/target;self.args.inspection=inspection;self.report.write_bytes(raw)
+            self.write_smoke()
+            path=self.smoke/'manifest.json';manifest=json.loads(path.read_bytes())
+            manifest['runtime']=dict(system=system,os_name=os_name,machine=machine)
+            path.write_bytes(self.m.encode(manifest))
+            with self.subTest(target=target):
+                result=self.collect()
+                self.assertEqual(result['compatibility_status'],'not-accepted')
+                self.assertEqual(json.loads((self.args.output/'build-record.json').read_bytes())['artifact']['target'],target)
+        # These are synthetic branch controls, not native-platform acceptance.
+
     def test_valid_default_records_bind_all_inputs_and_refuse_overwrite(self):
         result=self.collect();record=json.loads((self.args.output/'build-record.json').read_bytes());linkage=json.loads((self.args.output/'linkage.json').read_bytes());evidence=json.loads((self.args.output/'producer-evidence.json').read_bytes())
         self.assertEqual(result['compatibility_status'],'not-accepted');self.assertEqual(record['source']['commit'],self.commit);self.assertEqual(record['source']['lock_sha256'],self.m.sha(self.lock));self.assertEqual(record['linkage_report_sha256'],self.m.sha((self.args.output/'linkage.json').read_bytes()));self.assertIsNone(linkage['evidence']['openssl']);self.assertEqual(evidence['raw_inspection_sha256'],self.m.sha(ELF))

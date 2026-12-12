@@ -262,13 +262,63 @@ class ExecutablePackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'nonregular'):
             self.package()
 
+    def test_msvc_package_temporarily_requires_reviewed_crt_provenance(self):
+        for target in ('x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc'):
+            system, os_name, machines = MODULE.TARGETS[target]
+            self.record['artifact']['target'] = target
+            self.linkage['target'] = target
+            self.smoke_manifest['runtime'].update(system=system, os_name=os_name, machine=machines[0])
+            self.save()
+            # A hand-written record with valid hashes/native smoke lacks actual
+            # selected CRT input and reviewed notice evidence, even if accepted.
+            for accepted in (False, True):
+                self.record['compatibility_status'] = 'accepted' if accepted else 'not-accepted'
+                self.save()
+                output = target + ('-release.zip' if accepted else '.zip')
+                with self.subTest(target=target, accepted=accepted), self.assertRaisesRegex(ValueError, 'temporarily blocked.*static CRT.*provenance'):
+                    self.package(output, 'zip', release=accepted)
+                self.assertFalse((self.root / output).exists())
+
+    def test_msvc_package_rejects_fabricated_generic_crt_notice_component(self):
+        self.record['artifact']['target'] = 'x86_64-pc-windows-msvc'
+        self.linkage['target'] = self.record['artifact']['target']
+        self.smoke_manifest['runtime'].update(system='Windows', os_name='nt', machine='AMD64')
+        notice = self.root / 'fabricated-crt-notice.txt'
+        notice.write_bytes(b'Synthetic generic text is not reviewed CRT provenance')
+        component = {'id': 'msvc-crt', 'name': 'MSVC-CRT', 'version': '14.44.0', 'distribution': 'bundled',
+                     'linkage': 'static', 'source_url': 'https://example.invalid/terms',
+                     'notice_kind': 'full-text', 'notice_sha256': digest(notice.read_bytes())}
+        self.record['native_components'] = [component]
+        self.linkage['components'] = [component]
+        self.native = {'msvc-crt': notice}
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'temporarily blocked.*static CRT.*provenance'):
+            self.package()
+        self.assertFalse((self.root / 'result.tar.gz').exists())
+
+    def test_msvc_tls_package_requires_crt_even_with_complete_openssl(self):
+        self.add_openssl()
+        self.record['artifact']['target'] = 'x86_64-pc-windows-msvc'
+        self.linkage['target'] = self.record['artifact']['target']
+        self.smoke_manifest['runtime'].update(system='Windows', os_name='nt', machine='AMD64')
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'temporarily blocked.*static CRT.*provenance'):
+            self.package()
+        self.assertFalse((self.root / 'result.tar.gz').exists())
+
     def test_native_target_policy_synthetic_only(self):
         for target, (system, os_name, machines) in MODULE.TARGETS.items():
             self.record['artifact']['target'] = target
             self.linkage['target'] = target
             self.smoke_manifest['runtime'].update(system=system, os_name=os_name, machine=machines[0])
             self.save()
-            self.package(target + '.zip', 'zip')
+            MODULE.smoke_projection(self.smoke_manifest, self.smoke_summary, self.record, 'd' * 40)
+            if target.endswith('-msvc'):
+                with self.assertRaisesRegex(ValueError, 'temporarily blocked.*static CRT.*provenance'):
+                    self.package(target + '.zip', 'zip')
+                self.assertFalse((self.root / (target + '.zip')).exists())
+            else:
+                self.package(target + '.zip', 'zip')
         # Synthetic validation of mappings is NOT real platform acceptance.
         self.smoke_manifest['runtime']['machine'] = 'other-architecture'
         self.save()

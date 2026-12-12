@@ -343,6 +343,10 @@ def collect(args):
     for parent in output.parents:
         if parent.is_symlink():raise ValueError('symlink output ancestor')
     if args.target not in TARGETS or args.features not in ('default','tls'):raise ValueError('explicit supported target/features required')
+    # Temporary missing-evidence gate; keep planned targets and inspection support.
+    # Replace only after actual runner CRT inputs/terms and a schema are reviewed.
+    if args.target.endswith('-msvc'):
+        raise ValueError('MSVC producer collection temporarily blocked: missing reviewed static CRT selected-input and full-notice provenance; collect actual runner CRT evidence and complete schema review before retrying')
     extras=[args.openssl_header,args.libssl,args.libcrypto,args.openssl_notice,args.openssl_source_url]
     if (args.features=='tls' and not all(v is not None for v in extras)) or (args.features=='default' and any(v is not None for v in extras)):raise ValueError('TLS needs all explicit OpenSSL inputs; default accepts none')
     public_url(args.repository_url);binary=regular_bytes(args.binary)

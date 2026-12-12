@@ -150,6 +150,10 @@ def schema(record):
     fields(artifact, ('name', 'version', 'target', 'features', 'binary_sha256', 'binary_size', 'cli_version_hex'), 'artifact')
     if artifact['name'] != 'redis-cli-rs' or artifact['target'] not in TARGETS:
         raise ValueError('unknown artifact name or target policy')
+    # Temporary missing-evidence gate, independent of producer claims/components.
+    # Preserve MSVC target definitions until reviewed CRT evidence replaces this.
+    if artifact['target'].endswith('-msvc'):
+        raise ValueError('MSVC executable packaging temporarily blocked: missing reviewed static CRT selected-input and full-notice provenance; collect actual runner CRT evidence and complete schema review before retrying')
     identifier(artifact['version'], 'project version')
     if artifact['features'] not in ([], ['tls']):
         raise ValueError('unsupported or unknown feature set; schema supports default or tls')
