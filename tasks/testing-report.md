@@ -1603,3 +1603,34 @@ is notexercised/waived by ordinaryASCII-node original20. Rawflagtargeted8matched
 comparisons remain scope-specificfourprofiles. No full91/82/CLI13/general150/
 stdio or owner21/independent8/repair5 repeats, production/tool edits or other
 newscope. Await parentnextboundary after this receipt.
+
+
+### NEW call-specific ASCII prefix weight query baseline for byte-ID refactor
+
+Approved tools/cluster-id-queries.py, no edit to protocolbyte-id-ops/tool or
+existingowner21/repair5. Two fakefullnormalmasters A=a40(allslots)/B=a39+b(none),
+both shareprefixa. CLIrebalanceA --cluster-weight a=1 --cluster-simulate, no
+use-empty-masters. PeerALLOWLIST onlyread-onlyINFO/NODES/CLUSTERINFO/DBSIZE/
+validCOUNT, anyunexpectedASM/mutation refused+fixturefailure; no realservers.
+Source-only+fullreference-self VALID beforecandidate at
+artifacts/cluster-id-query-source. Sourceactualbalanced/Norebalancingneeded,
+all16384covered, exit0/emptyerr; actualwire AINFO,NODES,NODES; BNODES,NODES,
+noCOUNT/DBSIZE/ASM/mutation. AllcompleteRESP/metadata/status/streams retained.
+
+Source4496 abbreviatedlookup function snapshotted from pinnedgitshow, SHA256
+e6ae5b7e020ceef4303c39662f0a23a719787d1a7474e3818c5039272769d978;
+actualimplementation firstprefixmatch+break despiteunique-prefixcomment. Declared
+inputorderAfirst yields sourcecontractfirstIDa40. OBSERVABILITYLIMIT explicit:
+a=1/defaultweights1 withBexcluded cannot distinguishfirst-vs-last runtimechoice.
+This CLIcaseproves acceptingasharedprefix/norejectambiguity/no-movepath, NOT
+independentlywhichcandidateID wasselected. No inferredselected-ID footer/log.
+Sourcecontractprovenance is separate from actualruntimecomparison evidence.
+
+Accepted693fd41 debugpinsf357bc28... default/957db0ca... TLS-feature EACH1/1 exact
+PASS at artifacts/cluster-id-query-before-default/-tls, runnersEXIT0. Allsource
+valid/refselfequal, fullstdout/stderr/status and completeperendpointRESP/events
+wire equal. PlainTCP evenTLS-feature; no release/encryptedclaim. Sourceexpectations
+sent beforecandidateinterpretation, no productionhelperexpectedvalues or code
+proposal. Tool snapshotsbinary/requestparser and hashes/provenance;5schild/2speer/
+3sthread bounds withownedcleanup. pycompile/diffcheck PASS. Rawbyte-ID operational
+failures remain protocol-owned OPEN, notwaived by thisASCII case.
