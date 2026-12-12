@@ -20,8 +20,14 @@ Parent owns integration, transport, session behavior, architecture, task accepta
 5. Cluster: redirect edge cases, all management subcommands, failures and recovery, upstream CLI cluster suites.
 6. Release acceptance: full option/scenario ledger, all supported platforms/builds, upstream suites, fuzz/adversarial differential tests, zero unexplained discrepancies.
 
-This task launches the project; milestone 1 progress is not completion of full equivalence.
+All feature families now have implementation paths. Final acceptance remains open: finite passing suites do not establish full equivalence.
 
 ## Active full-replication round
 
-User goal remains active until every CLI feature is reproduced. Parent owns expanded options, transport/session and tool modes; rcli-protocol ports linenoise terminal/history/search; rcli-input implements full HELP/completion/hints and pinned metadata; rcli-testing migrates original test groups and independent byte/state regressions. Agents synchronize main before work and commit owned files separately. libc and serde_json dependencies approved for terminal syscalls and command metadata. Milestone pass counts are evidence only, never a reduced final objective.
+User goal remains active until every CLI feature is reproduced. Current ownership: parent integrates and fixes args/session/tool behavior; rcli-protocol owns ordinary latency diagnostics and extra diagnostic fidelity; rcli-input owns the complete option/stdio differential audit; rcli-testing owns independent original suites and retained byte/state/signal fixtures. Agents synchronize main before work and commit owned files separately.
+
+Latest integrated fidelity fixes include immediate argument warnings before fatal errors or blocking input, TLS-specific cluster usage, C stdio password prefetch versus raw -x/-X/pipe reads, inherited SIGPIPE policy, repeated-command microsecond truncation/wrap, and scan cursor prefix/graceful interruption. New findings receive a unit regression first when their behavior can be tested locally, then an independent process comparison.
+
+Remaining observed differences include Lua debugger restart and cluster import source-reconnect behavior where the pinned C build crashes, plus newly audited retry/error and platform/build paths. No safe-success substitute is accepted as exact parity. Nondeterministic upstream crash messages/races retain separate raw evidence. See the coverage ledger and individual reports for exact build hashes and scenario scope.
+
+libc, optional OpenSSL, HDR histogram and serde_json support syscalls/TLS/statistics/metadata; production code never invokes the official CLI or hiredis. Milestone pass counts are evidence only, never a reduced final objective.
