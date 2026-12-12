@@ -98,3 +98,18 @@ Evidence:
 Source-informed nuance verified against reference: Enter refreshes reverse search before copying its result and therefore restarts at newest/oldest match after a prior cycle. Tab accepts the displayed cycled result. Raw EOF returns the current buffer (even empty), while nonTTY empty EOF returns None, matching linenoise. Ctrl-C returns None and retains history placeholder, as upstream. Initial placeholder insertion can evict an oldest entry at history capacity even if user submits an empty line.
 
 Pending validation: real PTY raw-attribute restoration and width response tests; tester must run original Tcl with parent integration plus Help callbacks. Parent main integration/metadata/history preferences are outside terminal ownership. No deliberate editor function subset excluded; residual malformed-input/OS-error fidelity remains subject to differential checks. Parser caps remain open ledger defects; untouched during terminal ownership.
+
+## Terminal differential follow-up
+
+Initial terminal commit: 387bb88cb745392564fc1bf022cc17a634f1165e.
+
+Real PTY validation: 32 exact stdout/stderr/status comparisons against isolated pinned linenoise oracle; all matched and original termios attributes restored in every run. Cross product: 8 scripts (plain/arrows/search/forward/cancel/ctrl-D/wrap/completion), multiline or password mode, ioctl width30 or zero-width ioctl requiring DSR response. The harness owns pty descriptors and child PIDs, uses 4-second deadlines, and verifies slave attributes after process return. No parent files edited.
+
+Seeded mixed-key differential (seed666220065) initially exposed three regressions; each received a minimal failing unit before implementation fix:
+- Meta/modified-arrow word motion at buffer boundary must return without a refresh. Extra refresh bytes removed.
+- completeLine result assigned to signed C char: high-bit next input byte ends the line through the upstream read-error path after retaining the accepted completion. Implemented explicit >=128 check in completion path only; ordinary high-bit insertion remains byte-preserving.
+- NUL returned from completion is ignored rather than inserted. Implemented only for completion path, preserving ordinary NUL behavior.
+
+After fixes: 350 mixed-key scripts byte-identical, 66 direct fixed oracle comparisons remain identical, and 32 PTY comparisons remain identical. 22 standalone terminal unit tests pass, standalone clippy-driver -D warnings passes. The source oracle driver is a test artifact under /tmp linking the tester-owned isolated .reference linenoise.o; Rust production module uses no oracle or child process.
+
+Remaining validation owned by tester: original Tcl suite with integrated main/Help callbacks, history/environment/prefs lifecycle in main. Terminal code still does not install process-global atexit handlers; RAII restores on normal return and Rust unwind. Parent must not call process::exit inside completion/hints callbacks while raw editor is active. Actual upstream POSIX signal/default termination also bypasses its atexit handler. OS I/O error details and malformed DSR responses have not received exhaustive differential coverage. Oversized malicious completion strings are safely truncated to the upstream buffer capacity; upstream snprintf length bookkeeping may exceed its buffer and has undefined behavior, which cannot be claimed equivalent.

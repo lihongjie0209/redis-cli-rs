@@ -299,6 +299,12 @@ impl Editor {
                     }
                     break;
                 }
+                if c >= 128 {
+                    return Ok(Some(cstr(&state.buf).to_vec()));
+                }
+                if c == 0 {
+                    continue;
+                }
             }
             match c {
                 b'\n' => {}
@@ -397,8 +403,9 @@ impl Editor {
                             state.disable_search(true);
                             state.refresh(output, hints, &self.history)?;
                         } else {
-                            state.word_move(first == b'b');
-                            state.refresh(output, hints, &self.history)?;
+                            if state.word_move(first == b'b') {
+                                state.refresh(output, hints, &self.history)?;
+                            }
                         }
                         continue;
                     }
@@ -424,12 +431,14 @@ impl Editor {
                             }
                             match seq.as_slice() {
                                 b"1;5D" | b"1;3D" => {
-                                    state.word_move(true);
-                                    state.refresh(output, hints, &self.history)?;
+                                    if state.word_move(true) {
+                                        state.refresh(output, hints, &self.history)?;
+                                    }
                                 }
                                 b"1;5C" | b"1;3C" => {
-                                    state.word_move(false);
-                                    state.refresh(output, hints, &self.history)?;
+                                    if state.word_move(false) {
+                                        state.refresh(output, hints, &self.history)?;
+                                    }
                                 }
                                 b"3~" if state.pos < state.buf.len() => {
                                     state.buf.remove(state.pos);
@@ -679,7 +688,10 @@ impl State {
         }
         self.search = None;
     }
-    fn word_move(&mut self, left: bool) {
+    fn word_move(&mut self, left: bool) -> bool {
+        if (left && self.pos == 0) || (!left && self.pos == self.buf.len()) {
+            return false;
+        }
         fn word(b: u8) -> bool {
             b == b'_' || b.is_ascii_alphanumeric()
         }
@@ -698,6 +710,7 @@ impl State {
                 self.pos += 1;
             }
         }
+        true
     }
     fn move_cursor<W: Write>(
         &mut self,
@@ -1286,6 +1299,55 @@ mod tests {
         let mut input = b"abcdef\n".as_slice();
         assert_eq!(fgets(&mut input, 3).unwrap(), Some(b"abc".to_vec()));
         assert_eq!(fgets(&mut input, 3).unwrap(), Some(b"def".to_vec()));
+    }
+    #[test]
+    fn completion_nul_is_not_inserted() {
+        let mut editor = Editor::new();
+        let mut out = Vec::new();
+        let result = editor
+            .edit(
+                &mut b"G\t\0\r".as_slice(),
+                &mut out,
+                &mut Vec::new(),
+                b"> ",
+                80,
+                &mut |_| vec![b"GET".to_vec()],
+                &mut |_| None,
+            )
+            .unwrap();
+        assert_eq!(result, Some(b"GET".to_vec()));
+        assert_eq!(
+            out,
+            b"> \r\x1b[0K> G\r\x1b[3C\r\x1b[0K> GET\r\x1b[5C\r\x1b[0K> GET\r\x1b[5C"
+        );
+    }
+    #[test]
+    fn completion_signed_byte_ends_line_like_upstream() {
+        // completeLine returns int but linenoiseEdit stores it in signed char;
+        // byte 0xff after Tab therefore follows the read-error return path.
+        let mut editor = Editor::new();
+        let mut out = Vec::new();
+        let result = editor
+            .edit(
+                &mut b"G\t\xffignored\r".as_slice(),
+                &mut out,
+                &mut Vec::new(),
+                b"> ",
+                80,
+                &mut |_| vec![b"GET".to_vec()],
+                &mut |_| None,
+            )
+            .unwrap();
+        assert_eq!(result, Some(b"GET".to_vec()));
+        assert_eq!(out, b"> \r\x1b[0K> G\r\x1b[3C\r\x1b[0K> GET\r\x1b[5C");
+    }
+    #[test]
+    fn word_motion_at_boundary_does_not_refresh() {
+        // Minimal regression from differential mixed-key sequence: pinned
+        // linenoiseEditMoveWordLeft/Right return before refresh at boundaries.
+        let (line, out) = edit(&mut Editor::new(), b"\x1bb\x1bf\r");
+        assert_eq!(line, Some(Vec::new()));
+        assert_eq!(out, b"> \r\x1b[0K> \r\x1b[2C");
     }
     #[test]
     fn password_single_line_masking_and_no_callback_refresh() {
