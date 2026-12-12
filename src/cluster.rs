@@ -348,6 +348,7 @@ fn number(reply: Reply) -> io::Result<i64> {
 fn words(values: &[&str]) -> Vec<Vec<u8>> {
     values.iter().map(|v| v.as_bytes().to_vec()).collect()
 }
+type RawSlotPairs = Vec<(Vec<u8>, Vec<u8>)>;
 #[derive(Clone, Debug, Default)]
 struct NodeInfo {
     dirty: bool,
@@ -360,6 +361,9 @@ struct NodeInfo {
     slots: BTreeSet<u16>,
     migrating: BTreeMap<u16, String>,
     importing: BTreeMap<u16, String>,
+    // Ordered snapshot text for display/serialization; repair maps stay numeric.
+    migrating_raw: RawSlotPairs,
+    importing_raw: RawSlotPairs,
     epoch: u64,
 }
 impl NodeInfo {
@@ -370,6 +374,27 @@ impl NodeInfo {
         format!("{}:{}", self.host, self.port)
     }
 }
+fn slot_state_warning(node: &NodeInfo, importing: bool) -> Vec<u8> {
+    let (kind, pairs) = if importing {
+        ("importing", &node.importing_raw)
+    } else {
+        ("migrating", &node.migrating_raw)
+    };
+    let mut message = format!(
+        "[WARNING] Node {} has slots in {kind} state ",
+        node.address()
+    )
+    .into_bytes();
+    for (index, (slot, _)) in pairs.iter().enumerate() {
+        if index > 0 {
+            message.push(b',');
+        }
+        message.extend_from_slice(slot);
+    }
+    message.extend_from_slice(b".\n");
+    message
+}
+
 struct Node {
     info: NodeInfo,
     session: Session,
@@ -420,13 +445,17 @@ fn parse_nodes(value: &[u8]) -> io::Result<Vec<NodeInfo>> {
         for token in &p[8..] {
             if let Some(raw) = token.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
                 if let Some((s, id)) = raw.split_once("->-") {
+                    node.migrating_raw
+                        .push((s.as_bytes().to_vec(), id.as_bytes().to_vec()));
                     if let Ok(s) = s.parse::<u16>() {
                         node.migrating.insert(s, id.to_owned());
                     }
-                } else if let Some((s, id)) = raw.split_once("-<-")
-                    && let Ok(s) = s.parse::<u16>()
-                {
-                    node.importing.insert(s, id.to_owned());
+                } else if let Some((s, id)) = raw.split_once("-<-") {
+                    node.importing_raw
+                        .push((s.as_bytes().to_vec(), id.as_bytes().to_vec()));
+                    if let Ok(s) = s.parse::<u16>() {
+                        node.importing.insert(s, id.to_owned());
+                    }
                 }
             } else {
                 let (first, last) = token.split_once('-').unwrap_or((token, token));
@@ -826,23 +855,15 @@ impl<'a> Manager<'a> {
         logln!(0, ">>> Check for open slots...");
         let mut open = BTreeSet::new();
         for node in &self.nodes {
-            for (kind, slots) in [
-                ("migrating", &node.info.migrating),
-                ("importing", &node.info.importing),
+            for (importing, pairs, slots) in [
+                (false, &node.info.migrating_raw, &node.info.migrating),
+                (true, &node.info.importing_raw, &node.info.importing),
             ] {
-                if slots.is_empty() {
+                if pairs.is_empty() {
                     continue;
                 }
-                let ids = slots
-                    .keys()
-                    .map(u16::to_string)
-                    .collect::<Vec<_>>()
-                    .join(",");
-                logln!(
-                    2,
-                    "[WARNING] Node {} has slots in {kind} state {ids}.",
-                    node.info.address()
-                );
+                let message = slot_state_warning(&node.info, importing);
+                let _ = crate::stdio::stdout().write_all(&raw_log_bytes(2, &message, color_term()));
                 self.errors_count += 1;
                 open.extend(slots.keys().copied());
             }
@@ -2659,12 +2680,12 @@ impl Manager<'_> {
             }
             _ => {}
         }
-        let mut json = String::from("[\n");
+        let mut json = b"[\n".to_vec();
         for i in 0..self.nodes.len() {
             if i > 0 {
-                json.push_str(",\n");
+                json.extend_from_slice(b",\n");
             }
-            json.push_str(&node_json(
+            json.extend(node_json(
                 &self.nodes[i].info,
                 if healthy { 0 } else { self.errors_count },
             ));
@@ -2693,10 +2714,10 @@ impl Manager<'_> {
                 return Ok(false);
             }
         }
-        json.push_str("\n]");
+        json.extend_from_slice(b"\n]");
         let path = backup_nodes_path(directory);
         backup_log_path(0, b"Saving cluster configuration to: ", &path, b"\n");
-        if backup_save_nodes(&path, json.as_bytes()).is_err() {
+        if backup_save_nodes(&path, &json).is_err() {
             backup_log_path(2, b"Could not save nodes to: ", &path, b"\n");
             logln!(3, "[ERR] Failed to back cluster!");
             return Ok(false);
@@ -2869,7 +2890,7 @@ fn key_slot(key: &[u8]) -> u16 {
     }
     crc & 16383
 }
-fn node_json(node: &NodeInfo, errors: usize) -> String {
+fn node_json(node: &NodeInfo, errors: usize) -> Vec<u8> {
     let replica = node
         .replica
         .as_ref()
@@ -2892,26 +2913,33 @@ fn node_json(node: &NodeInfo, errors: usize) -> String {
         node.slots.len(),
         flags,
         node.epoch
-    );
+    ).into_bytes();
     if errors > 0 {
-        out.push_str(&format!(",\n    \"cluster_errors\": {errors}"));
+        out.extend_from_slice(format!(",\n    \"cluster_errors\": {errors}").as_bytes());
     }
     for (name, items) in [
-        ("migrating", &node.migrating),
-        ("importing", &node.importing),
+        (b"migrating".as_slice(), &node.migrating_raw),
+        (b"importing".as_slice(), &node.importing_raw),
     ] {
-        if !items.is_empty() {
-            out.push_str(&format!(
-                ",\n    \"{name}\": {{{}}}",
-                items
-                    .iter()
-                    .map(|(slot, id)| format!("\"{slot}\": \"{id}\""))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ));
+        if items.is_empty() {
+            continue;
         }
+        out.extend_from_slice(b",\n    \"");
+        out.extend_from_slice(name);
+        out.extend_from_slice(b"\": {");
+        for (index, (slot, id)) in items.iter().enumerate() {
+            if index > 0 {
+                out.push(b',');
+            }
+            out.push(b'"');
+            out.extend_from_slice(slot);
+            out.extend_from_slice(b"\": \"");
+            out.extend_from_slice(id);
+            out.push(b'"');
+        }
+        out.push(b'}');
     }
-    out.push_str("\n  }");
+    out.extend_from_slice(b"\n  }");
     out
 }
 
@@ -3214,6 +3242,63 @@ mod tests {
         assert_eq!(affinity_score(&[master, other, sibling]).0, 2);
         assert_eq!(most_keys(&[(0, 5), (1, 5)]), Some(0));
     }
+    fn ordered_metadata_node(importing: bool) -> NodeInfo {
+        let marker = if importing { "-<-" } else { "->-" };
+        let line = format!(
+            "{} 127.0.0.1:7000 myself,master - 0 0 1 connected 0-16383 [0002{marker}{}] [0002{marker}{}]\n",
+            "a".repeat(40),
+            "B".repeat(40),
+            "C".repeat(40)
+        );
+        parse_nodes(line.as_bytes()).unwrap().remove(0)
+    }
+    fn node_json_bytes_for_test(node: &NodeInfo, errors: usize) -> Vec<u8> {
+        node_json(node, errors)
+    }
+    // Source4841–4865 preserves pair order, duplicate keys and slot spelling.
+    #[test]
+    fn node_json_keeps_ordered_snapshot_pairs_and_raw_slot_text() {
+        for importing in [false, true] {
+            let node = ordered_metadata_node(importing);
+            let kind = if importing { "importing" } else { "migrating" };
+            let expected = format!(
+                "\"{kind}\": {{\"0002\": \"{}\",\"0002\": \"{}\"}}",
+                "B".repeat(40),
+                "C".repeat(40)
+            )
+            .into_bytes();
+            let json = node_json_bytes_for_test(&node, 1);
+            assert!(json.windows(expected.len()).any(|v| v == expected));
+        }
+    }
+    // Source7114–7147 prints every raw slot key, including repeated keys.
+    #[test]
+    fn per_node_warning_keeps_ordered_snapshot_slot_spellings() {
+        for importing in [false, true] {
+            let node = ordered_metadata_node(importing);
+            let kind = if importing { "importing" } else { "migrating" };
+            assert_eq!(
+                slot_state_warning(&node, importing),
+                format!("[WARNING] Node 127.0.0.1:7000 has slots in {kind} state 0002,0002.\n")
+                    .as_bytes()
+            );
+        }
+    }
+
+    #[test]
+    fn ordered_snapshot_does_not_change_numeric_repair_map_semantics() {
+        let node = ordered_metadata_node(false);
+        assert_eq!(node.migrating.len(), 1);
+        assert_eq!(node.migrating.get(&2), Some(&"C".repeat(40)));
+        assert_eq!(
+            node.migrating_raw,
+            vec![
+                (b"0002".to_vec(), b"B".repeat(40)),
+                (b"0002".to_vec(), b"C".repeat(40))
+            ]
+        );
+    }
+
     // Pinned redis-cli.c5985–6015 copies name/master ID as received and
     // assigns replicate only when an exact slave flag is present.
     #[test]
@@ -3262,7 +3347,7 @@ mod tests {
         assert_eq!(manager.find_id("a".repeat(40).as_bytes()), Some(0));
     }
 
-    fn json_for_epoch(value: &str) -> String {
+    fn json_for_epoch(value: &str) -> Vec<u8> {
         let line = format!(
             "{} 127.0.0.1:7000 myself,master - 0 0 {value} connected 0-16383\n",
             "a".repeat(40)
@@ -3275,16 +3360,16 @@ mod tests {
     #[test]
     fn node_json_negative_epoch_has_unsigned_source_representation() {
         assert!(
-            json_for_epoch("-1").ends_with("\n    \"current_epoch\": 18446744073709551615\n  }")
+            json_for_epoch("-1").ends_with(b"\n    \"current_epoch\": 18446744073709551615\n  }")
         );
     }
     #[test]
     fn node_json_epoch_uses_signed_decimal_prefix() {
-        assert!(json_for_epoch("7tail").ends_with("\n    \"current_epoch\": 7\n  }"));
+        assert!(json_for_epoch("7tail").ends_with(b"\n    \"current_epoch\": 7\n  }"));
     }
     #[test]
     fn node_json_normal_epoch_control() {
-        assert!(json_for_epoch("23").ends_with("\n    \"current_epoch\": 23\n  }"));
+        assert!(json_for_epoch("23").ends_with(b"\n    \"current_epoch\": 23\n  }"));
     }
 
     #[cfg(unix)]
