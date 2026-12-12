@@ -281,7 +281,7 @@ Remaining exact failures delivered to parent and protocol agent:
 - Subscribed mode lacks `Reading messages... (press Ctrl-C to quit or any key to type command)\n` after subscribe acknowledgements.
 - RESP3 upgrade forced reconnect returns CLIENT INFO resp=2 instead of3.
 Separate /^Interactive non-TTY CLI selection hits45s deadline with zero completed
-scenarios at artifacts/upstream-nontty-pubsub-candidate/run-gux5t11s; underlying
+scenarios at artifacts/upstream-nontty-pubsub-candidate/run-nenm46gt; underlying
 source retained /tmp/rcli-up-sixgmt_q. No skip or timeout accepted as pass.
 
 Runner hardening: disposable overlay CLI/server symlinks now target immutable
@@ -292,3 +292,19 @@ pass. This avoids mixing builds during a Tcl suite spawning multiple CLI childre
 Earlier evidence retains original paths/start hashes; future full reruns use
 snapshots. Parent terminal/latency updated;16-case nonTTY selection rerunning now
 against immutable snapshot. Timing values use original semantic assertions only.
+
+### Integrated latency original selection
+
+Original Non-interactive non-TTY group16/16 ok, exit0 in5.425s at
+artifacts/upstream-nontty-ready/run-57e744bk/result.json. Immutable candidate and
+reference-server snapshots retained with content hashes. Reference equivalent
+selection16/16 passed earlier. The source percentile tests assert numeric
+nonnegative/monotonic values and JSON labels; no claim of byte equality for
+wallclock-derived latency numbers. This resolves the earlier --latency rejection
+only for these scenarios, not all latency history/distribution modes.
+
+Key-analysis reference partial selection started with unchanged selectors
+/^key.*analysis, /^keystats, /^bigkeys; artifact upstream-key-analysis-reference.
+Sent exact invocation to input/key-analysis agent; candidate validation awaits
+integrated key build. Goal remains active; remaining pubsub/reconnect and full
+cluster manager gaps remain unaccepted.

@@ -47,3 +47,8 @@ The four session integration probes from the input review are permanent:
 ```
 python3 tools/session-regressions.py --reference /path/to/reference-cli --candidate /path/to/candidate --server /path/to/reference-server --artifacts /tmp/session-probes
 ```
+
+Each new original-suite run snapshots the supplied CLI and server binaries,
+then points overlay src/ symlinks at those snapshots. This keeps all Tcl child
+invocations on one recorded build while the parent continues compiling. The
+manifest records original paths, snapshot paths and matching content hashes.

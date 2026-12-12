@@ -131,7 +131,7 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | Cluster redirect and cluster manager | Original reference cluster20 passed; candidate exception before first scenario; ASK redirect basic original test passes |
 | Scan | Original reference and candidate scenario passed; controlled byte fixture validation ongoing |
 | Bigkeys, memkeys, keystats, hotkeys | Reference original cases passed; candidate unresolved |
-| Latency | Selected candidate aborts on rejected --latency; exact original semantic assertions retained |
+| Latency | Integrated original nonTTY16 passed including percentile numeric/monotonic and invalid-list assertions; timing outputs are semantic only |
 | RDB/functions-RDB, pipe, eval | Five selected original reference and candidate scenarios passed; RDB restore semantics checked, not literal dump bytes |
 | Stat, replica, LDB | Candidate unresolved; nondeterminism requires semantic assertions |
 | Pubsub/tracking pushes | Deterministic push fixture passes; original subscribed-TTY fails missing sentinel and nonTTY times out; asynchronous ordering unresolved |
@@ -151,7 +151,7 @@ Every upstream declaration below remains unmigrated unless explicitly mapped abo
 |---|---|---|
 | `tests/integration/redis-cli.tcl:108` | test "Interactive CLI: $name" $code | reference ok (reference-original-cli); candidate ok (terminal-candidate); candidate err (terminal-candidate) |
 | `tests/integration/redis-cli.tcl:115` | test "Interactive non-TTY CLI: $name" $code | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:172` | test "Non-interactive non-TTY CLI: $name" $code | reference ok (reference-nontty); reference ok (help-reference); candidate ok (candidate-nontty); candidate ok (help-candidate-ready) |
+| `tests/integration/redis-cli.tcl:172` | test "Non-interactive non-TTY CLI: $name" $code | reference ok (reference-nontty); reference ok (help-reference); candidate ok (nontty-latency-ready) |
 | `tests/integration/redis-cli.tcl:178` | test "Non-interactive TTY CLI: $name" $code | reference ok (reference-original-cli) |
 | `tests/integration/redis-cli.tcl:182` | test_interactive_cli_with_prompt "should find first search result" { | reference ok (reference-original-cli); candidate ok (terminal-candidate) |
 | `tests/integration/redis-cli.tcl:193` | test_interactive_cli_with_prompt "should find and use the first search result" { | reference ok (reference-original-cli); candidate ok (terminal-candidate) |
@@ -182,22 +182,22 @@ Every upstream declaration below remains unmigrated unless explicitly mapped abo
 | `tests/integration/redis-cli.tcl:495` | test_tty_cli "Read last argument from pipe" { | reference ok (reference-original-cli) |
 | `tests/integration/redis-cli.tcl:503` | test_tty_cli "Read last argument from file" { | reference ok (reference-original-cli) |
 | `tests/integration/redis-cli.tcl:515` | test_tty_cli "Escape character in JSON mode" { | reference ok (reference-original-cli) |
-| `tests/integration/redis-cli.tcl:539` | test_nontty_cli "Status reply" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
-| `tests/integration/redis-cli.tcl:544` | test_nontty_cli "Integer reply" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
-| `tests/integration/redis-cli.tcl:549` | test_nontty_cli "Bulk reply" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
-| `tests/integration/redis-cli.tcl:554` | test_nontty_cli "Multi-bulk reply" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
-| `tests/integration/redis-cli.tcl:562` | test_nontty_cli "ASK redirect test" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
-| `tests/integration/redis-cli.tcl:585` | test_nontty_cli "Quoted input arguments" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
-| `tests/integration/redis-cli.tcl:590` | test_nontty_cli "No accidental unquoting of input arguments" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
-| `tests/integration/redis-cli.tcl:597` | test_nontty_cli "Invalid quoted input arguments" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
-| `tests/integration/redis-cli.tcl:606` | test_nontty_cli "Read last argument from pipe" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
-| `tests/integration/redis-cli.tcl:614` | test_nontty_cli "Read last argument from file" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
-| `tests/integration/redis-cli.tcl:626` | test_nontty_cli "Latency mode reports requested percentiles" { | reference ok (reference-nontty) |
-| `tests/integration/redis-cli.tcl:650` | test_nontty_cli "Latency mode reports percentiles as JSON object" { | reference ok (reference-nontty) |
-| `tests/integration/redis-cli.tcl:656` | test_nontty_cli "Latency mode rejects invalid percentiles" { | reference ok (reference-nontty) |
-| `tests/integration/redis-cli.tcl:668` | test_nontty_cli "Test command-line hinting - latest server" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
-| `tests/integration/redis-cli.tcl:674` | test_nontty_cli "Test command-line hinting - no server" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
-| `tests/integration/redis-cli.tcl:680` | test_nontty_cli "Test command-line hinting - old server" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
+| `tests/integration/redis-cli.tcl:539` | test_nontty_cli "Status reply" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:544` | test_nontty_cli "Integer reply" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:549` | test_nontty_cli "Bulk reply" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:554` | test_nontty_cli "Multi-bulk reply" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:562` | test_nontty_cli "ASK redirect test" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:585` | test_nontty_cli "Quoted input arguments" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:590` | test_nontty_cli "No accidental unquoting of input arguments" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:597` | test_nontty_cli "Invalid quoted input arguments" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:606` | test_nontty_cli "Read last argument from pipe" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:614` | test_nontty_cli "Read last argument from file" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:626` | test_nontty_cli "Latency mode reports requested percentiles" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:650` | test_nontty_cli "Latency mode reports percentiles as JSON object" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:656` | test_nontty_cli "Latency mode rejects invalid percentiles" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:668` | test_nontty_cli "Test command-line hinting - latest server" { | reference ok (help-reference); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:674` | test_nontty_cli "Test command-line hinting - no server" { | reference ok (help-reference); candidate ok (nontty-latency-ready) |
+| `tests/integration/redis-cli.tcl:680` | test_nontty_cli "Test command-line hinting - old server" { | reference ok (help-reference); candidate ok (nontty-latency-ready) |
 | `tests/integration/redis-cli.tcl:950` | test "redis-cli survives malformed COMMAND DOCS reply ($mode)" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
 | `tests/integration/redis-cli.tcl:958` | test "redis-cli parses well-formed COMMAND DOCS with subcommands" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
 | `tests/integration/redis-cli.tcl:965` | test "redis-cli survives an odd-length HELLO 3 reply" { | reference ok (help-reference); candidate ok (help-candidate-ready) |

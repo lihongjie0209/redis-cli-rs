@@ -1206,5 +1206,98 @@
     "elapsed_seconds": 45.00347408300149,
     "exceptions": [],
     "scenarios": []
+  },
+  {
+    "label": "nontty-latency-ready",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-nontty-ready/run-57e744bk/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/target/debug/redis-cli",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-nontty-ready/run-57e744bk/binaries/redis-cli",
+        "sha256": "7491d9aec44b19b8531fc0d5438d5730082dfd0463c1c7bc57f8c48029ab99b2"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "snapshot": "/root/code/redis-cli-rs/artifacts/upstream-nontty-ready/run-57e744bk/binaries/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/Non-interactive non-TTY CLI:"
+    ],
+    "partial_selection": true,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 5.425468607019866,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Non-interactive non-TTY CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: ASK redirect test",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Quoted input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: No accidental unquoting of input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Invalid quoted input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Read last argument from pipe",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Read last argument from file",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode reports requested percentiles",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode reports percentiles as JSON object",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode rejects invalid percentiles",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - latest server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - no server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - old server",
+        "outcome": "ok"
+      }
+    ]
   }
 ]
