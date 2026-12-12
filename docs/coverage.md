@@ -123,13 +123,17 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | Redirected command / binary arguments / stdin -x and -X | Executable partial coverage |
 | Standard/raw/CSV/JSON/quoted JSON/custom delimiters | Every deterministic fixture reply across every mode |
 | Command stdout PTY with separate stderr | `--pty` entry point; stdin is a pipe |
-| Fully interactive stdin PTY, hints, completion, history, signals | GAP |
+| Fully interactive stdin PTY, completion, history, signals | Original candidate reverse-search failures; terminal agent implementation pending |
+| Hints and malformed help | Original reference11 passed; candidate1 passed/10 failed; input agent implementation pending |
 | Real isolated Redis / sorted key+DUMP state | Executable partial coverage; other state effects GAP |
 | AUTH/URI | Eight real URI regressions; ACL variants beyond default user remain GAP |
 | RESP negotiation/reconnect | GAP (fixture supports handshake, not assertions for every path) |
-| Cluster redirect and cluster manager | GAP: requires isolated multi-node topology |
-| Scan, bigkeys, memkeys, keystats, hotkeys | GAP |
-| Latency, stat, replica, RDB, functions-RDB, pipe, LDB/eval | GAP; nondeterminism requires semantic assertions |
+| Cluster redirect and cluster manager | Original reference cluster20 passed; candidate exception before first scenario; ASK redirect basic original test passes |
+| Scan | Original reference scenario passed; candidate mode build pending |
+| Bigkeys, memkeys, keystats, hotkeys | Reference original cases passed; candidate unresolved |
+| Latency | Selected candidate aborts on rejected --latency; exact original semantic assertions retained |
+| RDB/functions-RDB, pipe, eval | Five selected original reference scenarios passed; candidate mode build pending |
+| Stat, replica, LDB | Candidate unresolved; nondeterminism requires semantic assertions |
 | Pubsub/tracking pushes | Deterministic push fixture only; asynchronous ordering GAP |
 | Malformed protocol/connection errors/timeouts | GAP |
 
@@ -139,124 +143,124 @@ Read the pinned integration, cluster, support and hint files. The support helper
 
 Integration mappings: lines 378–393 → `real-repl-quotes`, `real-repl-invalid`, `real-repl-adjacent`; lines 496–510 and 607–621 → `real-stdin-binary`, `real-stdin-tag`; lines 587–594 → `real-quoted-input`; lines 1539–1615 → all eight `real-uri-*` cases (original PONG/NOAUTH assertions retained). These are adaptations to raw byte and server-state checks, not claims that each original Tcl assertion was ported verbatim.
 
-Original unchanged suite execution: reference integration/redis-cli exit0 with 91 assertions; candidate timed out at 45s after eight interactive reverse-search/history failures. See tasks/testing-report.md for retained manifests. Cluster unit remains unrun; execution does not mean migration of every assertion into this repository.
+Original unchanged suite execution: reference integration/redis-cli exit0 with 91 assertions; candidate timed out at 45s after eight interactive reverse-search/history failures. See tasks/testing-report.md for retained manifests. Full original reference cluster unit passed 20 scenarios; candidate exited on --cluster-yes rejection before its first scenario completed. Execution does not mean migration of every assertion into this repository. Named outcomes with exact binary hashes are retained in tests/upstream-results.json; historical outcomes refer to their recorded build, not every future candidate.
 
 Every upstream declaration below remains unmigrated unless explicitly mapped above. Loop-generated variants also remain gaps; listing declarations is not a count of runtime tests.
 
 | Source:line | Upstream declaration | Status |
 |---|---|---|
-| `tests/integration/redis-cli.tcl:108` | test "Interactive CLI: $name" $code | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:115` | test "Interactive non-TTY CLI: $name" $code | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:172` | test "Non-interactive non-TTY CLI: $name" $code | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:178` | test "Non-interactive TTY CLI: $name" $code | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:182` | test_interactive_cli_with_prompt "should find first search result" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:193` | test_interactive_cli_with_prompt "should find and use the first search result" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:208` | test_interactive_cli_with_prompt "should be ok if there is no result" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:218` | test_interactive_cli_with_prompt "upon submitting search, (reverse-i-search) prompt should go away" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:227` | test_interactive_cli_with_prompt "should find second search result if user presses ctrl+r again" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:241` | test_interactive_cli_with_prompt "should find second search result if user presses ctrl+s" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:256` | test_interactive_cli_with_prompt "should exit reverse search if user presses ctrl+g" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:266` | test_interactive_cli_with_prompt "should exit reverse search if user presses up arrow" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:276` | test_interactive_cli_with_prompt "should exit reverse search if user presses right arrow" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:286` | test_interactive_cli_with_prompt "should exit reverse search if user presses down arrow" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:296` | test_interactive_cli_with_prompt "should exit reverse search if user presses left arrow" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:306` | test_interactive_cli_with_prompt "should disable and persist line if user presses tab" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:319` | test_interactive_cli_with_prompt "should disable and persist search result if user presses tab" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:332` | test_interactive_cli_with_prompt "should disable and persist line and move the cursor if user presses tab" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:348` | test_interactive_cli "INFO response should be printed raw" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:358` | test_interactive_cli "Status reply" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:362` | test_interactive_cli "Integer reply" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:366` | test_interactive_cli "Bulk reply" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:371` | test_interactive_cli "Multi-bulk reply" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:377` | test_interactive_cli "Parsing quotes" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:396` | test_interactive_cli "Subscribed mode" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:443` | test_interactive_nontty_cli "Subscribed mode" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:473` | test_tty_cli "Status reply" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:478` | test_tty_cli "Integer reply" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:483` | test_tty_cli "Bulk reply" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:488` | test_tty_cli "Multi-bulk reply" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:495` | test_tty_cli "Read last argument from pipe" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:503` | test_tty_cli "Read last argument from file" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:515` | test_tty_cli "Escape character in JSON mode" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:539` | test_nontty_cli "Status reply" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:544` | test_nontty_cli "Integer reply" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:549` | test_nontty_cli "Bulk reply" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:554` | test_nontty_cli "Multi-bulk reply" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:562` | test_nontty_cli "ASK redirect test" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:585` | test_nontty_cli "Quoted input arguments" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:590` | test_nontty_cli "No accidental unquoting of input arguments" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:597` | test_nontty_cli "Invalid quoted input arguments" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:606` | test_nontty_cli "Read last argument from pipe" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:614` | test_nontty_cli "Read last argument from file" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:626` | test_nontty_cli "Latency mode reports requested percentiles" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:650` | test_nontty_cli "Latency mode reports percentiles as JSON object" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:656` | test_nontty_cli "Latency mode rejects invalid percentiles" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:668` | test_nontty_cli "Test command-line hinting - latest server" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:674` | test_nontty_cli "Test command-line hinting - no server" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:680` | test_nontty_cli "Test command-line hinting - old server" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:950` | test "redis-cli survives malformed COMMAND DOCS reply ($mode)" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:958` | test "redis-cli parses well-formed COMMAND DOCS with subcommands" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:965` | test "redis-cli survives an odd-length HELLO 3 reply" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:985` | test "redis-cli bounds hostile legacy help entries and arities" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1050` | test "Dumping an RDB - functions only: $functions_only" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1063` | test "Scan mode" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1101` | test "Connecting as a replica" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1112` | test "Piping raw protocol" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1144` | test "Options -X with illegal argument" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1152` | test "DUMP RESTORE with -x option" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1166` | test "DUMP RESTORE with -X option" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1180` | test "Send eval command by using --eval option" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1188` | test_interactive_cli_with_prompt "db_num showed in redis-cli after reconnected" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1210` | test "key size analysis does not alter key LRU metadata" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1224` | test "key analysis modes do not alter key LFU metadata" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1246` | test "key size analysis continues when CLIENT NO-TOUCH is unavailable" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1261` | test_interactive_cli_with_prompt "RESP3 upgrade persists across a forced reconnect" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1280` | test_interactive_cli_with_prompt "explicit HELLO 2 downgrade is not silently reverted by a later reconnect" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1345` | test "keystats exits before scanning an empty database" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1354` | test "keystats reports when no keys match the pattern" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1367` | test "keystats reports when no keys match the pattern after a cursor" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1378` | test "keystats still reports statistics when a pattern matches" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1391` | test "keystats clears live no-match statistics (interrupted: $interrupt, resumed: $resumed)" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1430` | test "keystats reports interrupted no-match scans without terminal escapes" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1443` | test "keystats interruption with sampled keys still reports statistics (options: $options)" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1460` | test "bigkeys reports native bitmap cardinality" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1478` | test "keystats reports native bitmap cardinality" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1495` | test "bigkeys and keystats report a zero-cardinality native bitmap" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1515` | test "bigkeys reports a zero-size key as the biggest key of its type" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1539` | test "redis-cli -u with empty username falls back to legacy AUTH" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1545` | test "redis-cli -u with explicit username uses ACL AUTH" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1551` | test "redis-cli -u after -a overrides auth without leaking" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1560` | test "redis-cli -u after --user overrides user without leaking" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1567` | test "redis-cli -u with explicit empty username clears stale --user" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1578` | test "redis-cli -u with empty userinfo overrides previously set -a" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1606` | test "redis-cli -u with empty userinfo skips AUTH" { | GAP / see mappings above |
-| `tests/integration/redis-cli.tcl:1612` | test "redis-cli -u with empty password skips AUTH" { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:31` | test {Create 3 node cluster} { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:46` | test "Run blocking command on cluster node3" { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:58` | test "Perform a Resharding" { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:65` | test "Verify command got unblocked after resharding" { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:75` | test "Wait for cluster to be stable" { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:93` | test "use previous hostip in \"cluster-preferred-endpoint-type unknown-endpoint\" mode" { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:110` | test "Sanity test push cmd after resharding" { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:130` | test "Run blocking command again on cluster node1" { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:143` | test "Kill a cluster node and wait for fail state" { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:155` | test "Verify command got unblocked after cluster failure" { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:169` | test {redis-cli --cluster check accepts bracketed IPv6 address} { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:187` | test {Functions are added to new node on redis-cli cluster add-node} { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:247` | test {Migrate the last slot away from a node using redis-cli} { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:356` | test {Rebalance without --user and without -a should succeed} { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:372` | test {Rebalance with --user but no -a should not CROSSSLOT} { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:392` | test {Rebalance with --user and -a should succeed} { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:425` | test "redis-cli -4 --cluster create using $ip_or_localhost with cluster-port" { | GAP / see mappings above |
-| `tests/unit/cluster/cli.tcl:445` | test "redis-cli -4 --cluster add-node using $ip_or_localhost with cluster-port" { | GAP / see mappings above |
-| `tests/support/cli.tcl:1` | proc rediscli_tls_config {testsdir} { | GAP / see mappings above |
-| `tests/support/cli.tcl:15` | proc rediscli {host port {opts {}}} { | GAP / see mappings above |
-| `tests/support/cli.tcl:23` | proc rediscli_unixsocket {unixsocket {opts {}}} { | GAP / see mappings above |
-| `tests/support/cli.tcl:29` | proc rediscli_exec {level args} { | GAP / see mappings above |
+| `tests/integration/redis-cli.tcl:108` | test "Interactive CLI: $name" $code | reference ok (reference-original-cli); candidate err (candidate-original-cli-initial) |
+| `tests/integration/redis-cli.tcl:115` | test "Interactive non-TTY CLI: $name" $code | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:172` | test "Non-interactive non-TTY CLI: $name" $code | reference ok (reference-nontty); reference ok (help-reference); candidate ok (candidate-nontty); candidate err (help-candidate) |
+| `tests/integration/redis-cli.tcl:178` | test "Non-interactive TTY CLI: $name" $code | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:182` | test_interactive_cli_with_prompt "should find first search result" { | reference ok (reference-original-cli); candidate err (candidate-original-cli-initial) |
+| `tests/integration/redis-cli.tcl:193` | test_interactive_cli_with_prompt "should find and use the first search result" { | reference ok (reference-original-cli); candidate err (candidate-original-cli-initial) |
+| `tests/integration/redis-cli.tcl:208` | test_interactive_cli_with_prompt "should be ok if there is no result" { | reference ok (reference-original-cli); candidate err (candidate-original-cli-initial) |
+| `tests/integration/redis-cli.tcl:218` | test_interactive_cli_with_prompt "upon submitting search, (reverse-i-search) prompt should go away" { | reference ok (reference-original-cli); candidate err (candidate-original-cli-initial) |
+| `tests/integration/redis-cli.tcl:227` | test_interactive_cli_with_prompt "should find second search result if user presses ctrl+r again" { | reference ok (reference-original-cli); candidate err (candidate-original-cli-initial) |
+| `tests/integration/redis-cli.tcl:241` | test_interactive_cli_with_prompt "should find second search result if user presses ctrl+s" { | reference ok (reference-original-cli); candidate err (candidate-original-cli-initial) |
+| `tests/integration/redis-cli.tcl:256` | test_interactive_cli_with_prompt "should exit reverse search if user presses ctrl+g" { | reference ok (reference-original-cli); candidate err (candidate-original-cli-initial) |
+| `tests/integration/redis-cli.tcl:266` | test_interactive_cli_with_prompt "should exit reverse search if user presses up arrow" { | reference ok (reference-original-cli); candidate err (candidate-original-cli-initial) |
+| `tests/integration/redis-cli.tcl:276` | test_interactive_cli_with_prompt "should exit reverse search if user presses right arrow" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:286` | test_interactive_cli_with_prompt "should exit reverse search if user presses down arrow" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:296` | test_interactive_cli_with_prompt "should exit reverse search if user presses left arrow" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:306` | test_interactive_cli_with_prompt "should disable and persist line if user presses tab" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:319` | test_interactive_cli_with_prompt "should disable and persist search result if user presses tab" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:332` | test_interactive_cli_with_prompt "should disable and persist line and move the cursor if user presses tab" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:348` | test_interactive_cli "INFO response should be printed raw" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:358` | test_interactive_cli "Status reply" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:362` | test_interactive_cli "Integer reply" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:366` | test_interactive_cli "Bulk reply" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:371` | test_interactive_cli "Multi-bulk reply" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:377` | test_interactive_cli "Parsing quotes" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:396` | test_interactive_cli "Subscribed mode" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:443` | test_interactive_nontty_cli "Subscribed mode" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:473` | test_tty_cli "Status reply" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:478` | test_tty_cli "Integer reply" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:483` | test_tty_cli "Bulk reply" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:488` | test_tty_cli "Multi-bulk reply" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:495` | test_tty_cli "Read last argument from pipe" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:503` | test_tty_cli "Read last argument from file" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:515` | test_tty_cli "Escape character in JSON mode" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:539` | test_nontty_cli "Status reply" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
+| `tests/integration/redis-cli.tcl:544` | test_nontty_cli "Integer reply" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
+| `tests/integration/redis-cli.tcl:549` | test_nontty_cli "Bulk reply" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
+| `tests/integration/redis-cli.tcl:554` | test_nontty_cli "Multi-bulk reply" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
+| `tests/integration/redis-cli.tcl:562` | test_nontty_cli "ASK redirect test" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
+| `tests/integration/redis-cli.tcl:585` | test_nontty_cli "Quoted input arguments" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
+| `tests/integration/redis-cli.tcl:590` | test_nontty_cli "No accidental unquoting of input arguments" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
+| `tests/integration/redis-cli.tcl:597` | test_nontty_cli "Invalid quoted input arguments" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
+| `tests/integration/redis-cli.tcl:606` | test_nontty_cli "Read last argument from pipe" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
+| `tests/integration/redis-cli.tcl:614` | test_nontty_cli "Read last argument from file" { | reference ok (reference-nontty); candidate ok (candidate-nontty) |
+| `tests/integration/redis-cli.tcl:626` | test_nontty_cli "Latency mode reports requested percentiles" { | reference ok (reference-nontty) |
+| `tests/integration/redis-cli.tcl:650` | test_nontty_cli "Latency mode reports percentiles as JSON object" { | reference ok (reference-nontty) |
+| `tests/integration/redis-cli.tcl:656` | test_nontty_cli "Latency mode rejects invalid percentiles" { | reference ok (reference-nontty) |
+| `tests/integration/redis-cli.tcl:668` | test_nontty_cli "Test command-line hinting - latest server" { | reference ok (help-reference); candidate err (help-candidate) |
+| `tests/integration/redis-cli.tcl:674` | test_nontty_cli "Test command-line hinting - no server" { | reference ok (help-reference); candidate err (help-candidate) |
+| `tests/integration/redis-cli.tcl:680` | test_nontty_cli "Test command-line hinting - old server" { | reference ok (help-reference); candidate err (help-candidate) |
+| `tests/integration/redis-cli.tcl:950` | test "redis-cli survives malformed COMMAND DOCS reply ($mode)" { | reference ok (help-reference); candidate err (help-candidate) |
+| `tests/integration/redis-cli.tcl:958` | test "redis-cli parses well-formed COMMAND DOCS with subcommands" { | reference ok (help-reference); candidate err (help-candidate) |
+| `tests/integration/redis-cli.tcl:965` | test "redis-cli survives an odd-length HELLO 3 reply" { | reference ok (help-reference); candidate ok (help-candidate) |
+| `tests/integration/redis-cli.tcl:985` | test "redis-cli bounds hostile legacy help entries and arities" { | reference ok (help-reference); candidate err (help-candidate) |
+| `tests/integration/redis-cli.tcl:1050` | test "Dumping an RDB - functions only: $functions_only" { | reference ok (modes-reference) |
+| `tests/integration/redis-cli.tcl:1063` | test "Scan mode" { | reference ok (modes-reference) |
+| `tests/integration/redis-cli.tcl:1101` | test "Connecting as a replica" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1112` | test "Piping raw protocol" { | reference ok (modes-reference) |
+| `tests/integration/redis-cli.tcl:1144` | test "Options -X with illegal argument" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1152` | test "DUMP RESTORE with -x option" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1166` | test "DUMP RESTORE with -X option" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1180` | test "Send eval command by using --eval option" { | reference ok (modes-reference) |
+| `tests/integration/redis-cli.tcl:1188` | test_interactive_cli_with_prompt "db_num showed in redis-cli after reconnected" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1210` | test "key size analysis does not alter key LRU metadata" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1224` | test "key analysis modes do not alter key LFU metadata" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1246` | test "key size analysis continues when CLIENT NO-TOUCH is unavailable" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1261` | test_interactive_cli_with_prompt "RESP3 upgrade persists across a forced reconnect" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1280` | test_interactive_cli_with_prompt "explicit HELLO 2 downgrade is not silently reverted by a later reconnect" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1345` | test "keystats exits before scanning an empty database" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1354` | test "keystats reports when no keys match the pattern" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1367` | test "keystats reports when no keys match the pattern after a cursor" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1378` | test "keystats still reports statistics when a pattern matches" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1391` | test "keystats clears live no-match statistics (interrupted: $interrupt, resumed: $resumed)" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1430` | test "keystats reports interrupted no-match scans without terminal escapes" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1443` | test "keystats interruption with sampled keys still reports statistics (options: $options)" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1460` | test "bigkeys reports native bitmap cardinality" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1478` | test "keystats reports native bitmap cardinality" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1495` | test "bigkeys and keystats report a zero-cardinality native bitmap" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1515` | test "bigkeys reports a zero-size key as the biggest key of its type" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1539` | test "redis-cli -u with empty username falls back to legacy AUTH" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1545` | test "redis-cli -u with explicit username uses ACL AUTH" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1551` | test "redis-cli -u after -a overrides auth without leaking" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1560` | test "redis-cli -u after --user overrides user without leaking" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1567` | test "redis-cli -u with explicit empty username clears stale --user" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1578` | test "redis-cli -u with empty userinfo overrides previously set -a" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1606` | test "redis-cli -u with empty userinfo skips AUTH" { | reference ok (reference-original-cli) |
+| `tests/integration/redis-cli.tcl:1612` | test "redis-cli -u with empty password skips AUTH" { | reference ok (reference-original-cli) |
+| `tests/unit/cluster/cli.tcl:31` | test {Create 3 node cluster} { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:46` | test "Run blocking command on cluster node3" { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:58` | test "Perform a Resharding" { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:65` | test "Verify command got unblocked after resharding" { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:75` | test "Wait for cluster to be stable" { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:93` | test "use previous hostip in \"cluster-preferred-endpoint-type unknown-endpoint\" mode" { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:110` | test "Sanity test push cmd after resharding" { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:130` | test "Run blocking command again on cluster node1" { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:143` | test "Kill a cluster node and wait for fail state" { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:155` | test "Verify command got unblocked after cluster failure" { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:169` | test {redis-cli --cluster check accepts bracketed IPv6 address} { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:187` | test {Functions are added to new node on redis-cli cluster add-node} { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:247` | test {Migrate the last slot away from a node using redis-cli} { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:356` | test {Rebalance without --user and without -a should succeed} { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:372` | test {Rebalance with --user but no -a should not CROSSSLOT} { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:392` | test {Rebalance with --user and -a should succeed} { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:425` | test "redis-cli -4 --cluster create using $ip_or_localhost with cluster-port" { | reference ok (cluster-reference) |
+| `tests/unit/cluster/cli.tcl:445` | test "redis-cli -4 --cluster add-node using $ip_or_localhost with cluster-port" { | reference ok (cluster-reference) |
+| `tests/support/cli.tcl:1` | proc rediscli_tls_config {testsdir} { | GAP: helper behavior not independently asserted |
+| `tests/support/cli.tcl:15` | proc rediscli {host port {opts {}}} { | GAP: helper behavior not independently asserted |
+| `tests/support/cli.tcl:23` | proc rediscli_unixsocket {unixsocket {opts {}}} { | GAP: helper behavior not independently asserted |
+| `tests/support/cli.tcl:29` | proc rediscli_exec {level args} { | GAP: helper behavior not independently asserted |
 
 ## Unmigrated hint vectors
 
-All quoted vectors in `tests/assets/test_cli_hint_suite.txt` remain GAP. Original file is retained in the pinned upstream archive; no hint implementation parity is claimed.
+The original complete asset succeeds in reference latest/no-server/legacy variants; all three candidate variants failed before running hints (--test_hint_file rejected). Individual vector success in the candidate remains GAP. Original file is retained in the pinned upstream archive; no hint implementation parity is claimed.
 - GAP `tests/assets/test_cli_hint_suite.txt:5` — "GET " "key"
 - GAP `tests/assets/test_cli_hint_suite.txt:6` — "GET abc " ""
 - GAP `tests/assets/test_cli_hint_suite.txt:9` — "DECRBY xyz 2 " ""

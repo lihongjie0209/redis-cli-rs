@@ -11,6 +11,30 @@ sha = pin['commit']
 def source(path):
     return subprocess.check_output(['git', '-C', pin['source'], 'show', sha + ':' + path]).decode()
 
+evidence_path = root / 'tests/upstream-results.json'
+runs = json.loads(evidence_path.read_text()) if evidence_path.exists() else []
+latest = {}
+for run in runs:
+    for scenario in run['scenarios']:
+        latest[(run['role'], scenario['name'])] = (scenario['outcome'], run['label'])
+
+
+def observed(line):
+    match = re.match(r'\s*(test\w*)\s+(?:"((?:\\.|[^"\\])*)"|\{([^}]+)\})', line)
+    if not match:
+        return 'GAP: helper behavior not independently asserted'
+    name = match[2] or match[3]
+    prefix = {'test_interactive_cli_with_prompt': 'Interactive CLI: ', 'test_interactive_cli': 'Interactive CLI: ', 'test_interactive_nontty_cli': 'Interactive non-TTY CLI: ', 'test_nontty_cli': 'Non-interactive non-TTY CLI: ', 'test_tty_cli': 'Non-interactive TTY CLI: '}.get(match[1], '')
+    name = prefix + name.replace('\\"', '"')
+    parts = re.split(r'(\$[A-Za-z0-9_]+)', name)
+    pattern = '^' + ''.join('.*' if part.startswith('$') else re.escape(part) for part in parts) + '$'
+    found = []
+    for (role, scenario), (outcome, label) in latest.items():
+        if re.match(pattern, scenario):
+            found.append(role + ' ' + outcome + ' (' + label + ')')
+    return '; '.join(dict.fromkeys(found)) if found else 'GAP: no completed original scenario evidence / see mappings above'
+
+
 text = source('src/redis-cli.c')
 # Literal option comparisons include undocumented aliases and cluster flags.
 options = sorted(set(re.findall(r'"(--?[A-Za-z0-9][A-Za-z0-9_-]*)"', text)))
@@ -27,26 +51,30 @@ lines += ['', '## Modes and behavioral gaps', '',
           '| Redirected command / binary arguments / stdin -x and -X | Executable partial coverage |',
           '| Standard/raw/CSV/JSON/quoted JSON/custom delimiters | Every deterministic fixture reply across every mode |',
           '| Command stdout PTY with separate stderr | `--pty` entry point; stdin is a pipe |',
-          '| Fully interactive stdin PTY, hints, completion, history, signals | GAP |',
+          '| Fully interactive stdin PTY, completion, history, signals | Original candidate reverse-search failures; terminal agent implementation pending |',
+          '| Hints and malformed help | Original reference11 passed; candidate1 passed/10 failed; input agent implementation pending |',
           '| Real isolated Redis / sorted key+DUMP state | Executable partial coverage; other state effects GAP |',
           '| AUTH/URI | Eight real URI regressions; ACL variants beyond default user remain GAP |',
           '| RESP negotiation/reconnect | GAP (fixture supports handshake, not assertions for every path) |',
-          '| Cluster redirect and cluster manager | GAP: requires isolated multi-node topology |',
-          '| Scan, bigkeys, memkeys, keystats, hotkeys | GAP |',
-          '| Latency, stat, replica, RDB, functions-RDB, pipe, LDB/eval | GAP; nondeterminism requires semantic assertions |',
+          '| Cluster redirect and cluster manager | Original reference cluster20 passed; candidate exception before first scenario; ASK redirect basic original test passes |',
+          '| Scan | Original reference scenario passed; candidate mode build pending |',
+          '| Bigkeys, memkeys, keystats, hotkeys | Reference original cases passed; candidate unresolved |',
+          '| Latency | Selected candidate aborts on rejected --latency; exact original semantic assertions retained |',
+          '| RDB/functions-RDB, pipe, eval | Five selected original reference scenarios passed; candidate mode build pending |',
+          '| Stat, replica, LDB | Candidate unresolved; nondeterminism requires semantic assertions |',
           '| Pubsub/tracking pushes | Deterministic push fixture only; asynchronous ordering GAP |',
           '| Malformed protocol/connection errors/timeouts | GAP |',
           '', '## Upstream migration inventory', '',
           'Read the pinned integration, cluster, support and hint files. The support helper strips trailing newlines; this harness preserves them. No server-engine tests count as CLI coverage. Pure rendering assertions are being migrated by the protocol agent; these external tests remain independent.', '',
           'Integration mappings: lines 378–393 → `real-repl-quotes`, `real-repl-invalid`, `real-repl-adjacent`; lines 496–510 and 607–621 → `real-stdin-binary`, `real-stdin-tag`; lines 587–594 → `real-quoted-input`; lines 1539–1615 → all eight `real-uri-*` cases (original PONG/NOAUTH assertions retained). These are adaptations to raw byte and server-state checks, not claims that each original Tcl assertion was ported verbatim.', '',
-          'Original unchanged suite execution: reference integration/redis-cli exit0 with 91 assertions; candidate timed out at 45s after eight interactive reverse-search/history failures. See tasks/testing-report.md for retained manifests. Cluster unit remains unrun; execution does not mean migration of every assertion into this repository.', '',
+          'Original unchanged suite execution: reference integration/redis-cli exit0 with 91 assertions; candidate timed out at 45s after eight interactive reverse-search/history failures. See tasks/testing-report.md for retained manifests. Full original reference cluster unit passed 20 scenarios; candidate exited on --cluster-yes rejection before its first scenario completed. Execution does not mean migration of every assertion into this repository. Named outcomes with exact binary hashes are retained in tests/upstream-results.json; historical outcomes refer to their recorded build, not every future candidate.', '',
           'Every upstream declaration below remains unmigrated unless explicitly mapped above. Loop-generated variants also remain gaps; listing declarations is not a count of runtime tests.', '', '| Source:line | Upstream declaration | Status |', '|---|---|---|']
 for path in ['tests/integration/redis-cli.tcl', 'tests/unit/cluster/cli.tcl', 'tests/support/cli.tcl', 'tests/assets/test_cli_hint_suite.txt']:
     for number, line in enumerate(source(path).splitlines(), 1):
         if re.match(r'\s*test(?:_interactive_cli_with_prompt|_interactive_cli|_interactive_nontty_cli|_nontty_cli|_tty_cli)?\s+(?:"|\{)', line) or (path.endswith('cli.tcl') and '/support/' in path and line.startswith('proc ')):
             clean = line.strip().replace('|','\\|').replace('`', "'")
-            lines.append(f'| `{path}:{number}` | {clean} | GAP / see mappings above |')
-lines += ['', '## Unmigrated hint vectors', '', 'All quoted vectors in `tests/assets/test_cli_hint_suite.txt` remain GAP. Original file is retained in the pinned upstream archive; no hint implementation parity is claimed.']
+            lines.append(f'| `{path}:{number}` | {clean} | {observed(line)} |')
+lines += ['', '## Unmigrated hint vectors', '', 'The original complete asset succeeds in reference latest/no-server/legacy variants; all three candidate variants failed before running hints (--test_hint_file rejected). Individual vector success in the candidate remains GAP. Original file is retained in the pinned upstream archive; no hint implementation parity is claimed.']
 for number, line in enumerate(source('tests/assets/test_cli_hint_suite.txt').splitlines(), 1):
     if line.startswith(chr(34)):
         lines.append('- GAP `tests/assets/test_cli_hint_suite.txt:' + str(number) + '` — ' + line.replace('`', chr(39)))

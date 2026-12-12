@@ -95,7 +95,7 @@ def main():
 
 
 def log_counts(text):
-    return {name: text.count(marker) for name, marker in [('original_ok_count', '[ok]:'), ('original_error_count', '[err]:'), ('original_exception_count', '[exception]:'), ('original_skip_count', '[skip]:')]}
+    return {name: sum(line.startswith(marker) for line in text.splitlines()) for name, marker in [('original_ok_count', '[ok]:'), ('original_error_count', '[err]:'), ('original_exception_count', '[exception]:'), ('original_skip_count', '[skip]:')]}
 
 
 def only_arguments(selectors):

@@ -1,0 +1,937 @@
+[
+  {
+    "label": "reference-original-cli",
+    "role": "reference",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-reference-short/run-exyocly0/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-cli",
+        "sha256": "295ffaf0bcb64dccdd61023f8b9bf7ccbc1efea269e1db61bb12c5d5f62336cb"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [],
+    "partial_selection": false,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 20.350300271005835,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Interactive CLI: should find first search result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find and use the first search result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should be ok if there is no result",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: upon submitting search, (reverse-i-search) prompt should go away",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find second search result if user presses ctrl+r again",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should find second search result if user presses ctrl+s",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses ctrl+g",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses up arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses right arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses down arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses left arrow",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist line if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist search result if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: should disable and persist line and move the cursor if user presses tab",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: INFO response should be printed raw",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Parsing quotes",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: Subscribed mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive non-TTY CLI: Subscribed mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Read last argument from pipe",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Read last argument from file",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive TTY CLI: Escape character in JSON mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: ASK redirect test",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Quoted input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: No accidental unquoting of input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Invalid quoted input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Read last argument from pipe",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Read last argument from file",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode reports requested percentiles",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode reports percentiles as JSON object",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode rejects invalid percentiles",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - latest server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - no server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - old server",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (nested)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddlen)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddspec)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddsubs)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddargs)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli parses well-formed COMMAND DOCS with subcommands",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives an odd-length HELLO 3 reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli bounds hostile legacy help entries and arities",
+        "outcome": "ok"
+      },
+      {
+        "name": "Dumping an RDB - functions only: no",
+        "outcome": "ok"
+      },
+      {
+        "name": "Dumping an RDB - functions only: yes",
+        "outcome": "ok"
+      },
+      {
+        "name": "Scan mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Connecting as a replica",
+        "outcome": "ok"
+      },
+      {
+        "name": "Piping raw protocol",
+        "outcome": "ok"
+      },
+      {
+        "name": "Options -X with illegal argument",
+        "outcome": "ok"
+      },
+      {
+        "name": "DUMP RESTORE with -x option",
+        "outcome": "ok"
+      },
+      {
+        "name": "DUMP RESTORE with -X option",
+        "outcome": "ok"
+      },
+      {
+        "name": "Send eval command by using --eval option",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: db_num showed in redis-cli after reconnected",
+        "outcome": "ok"
+      },
+      {
+        "name": "key size analysis does not alter key LRU metadata",
+        "outcome": "ok"
+      },
+      {
+        "name": "key analysis modes do not alter key LFU metadata",
+        "outcome": "ok"
+      },
+      {
+        "name": "key size analysis continues when CLIENT NO-TOUCH is unavailable",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: RESP3 upgrade persists across a forced reconnect",
+        "outcome": "ok"
+      },
+      {
+        "name": "Interactive CLI: explicit HELLO 2 downgrade is not silently reverted by a later reconnect",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats exits before scanning an empty database",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports when no keys match the pattern",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports when no keys match the pattern after a cursor",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats still reports statistics when a pattern matches",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 0, resumed: 0)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 0, resumed: 1)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 1, resumed: 0)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats clears live no-match statistics (interrupted: 1, resumed: 1)",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports interrupted no-match scans without terminal escapes",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats interruption with sampled keys still reports statistics (options: )",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats interruption with sampled keys still reports statistics (options: --pattern *)",
+        "outcome": "ok"
+      },
+      {
+        "name": "bigkeys reports native bitmap cardinality",
+        "outcome": "ok"
+      },
+      {
+        "name": "keystats reports native bitmap cardinality",
+        "outcome": "ok"
+      },
+      {
+        "name": "bigkeys and keystats report a zero-cardinality native bitmap",
+        "outcome": "ok"
+      },
+      {
+        "name": "bigkeys reports a zero-size key as the biggest key of its type",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty username falls back to legacy AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with explicit username uses ACL AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u after -a overrides auth without leaking",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u after --user overrides user without leaking",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with explicit empty username clears stale --user",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty userinfo overrides previously set -a",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty userinfo skips AUTH",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -u with empty password skips AUTH",
+        "outcome": "ok"
+      }
+    ]
+  },
+  {
+    "label": "candidate-original-cli-initial",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-candidate-short/run-37afpw4n/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/target/debug/redis-cli",
+        "sha256": "a2713ba05018c12bb00fc17fb4ae1a86118ca85e76e87d448f37f11b4ca6e38f"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [],
+    "partial_selection": false,
+    "status": -15,
+    "timed_out": true,
+    "elapsed_seconds": 45.0020259769808,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Interactive CLI: should find first search result",
+        "outcome": "err"
+      },
+      {
+        "name": "Interactive CLI: should find and use the first search result",
+        "outcome": "err"
+      },
+      {
+        "name": "Interactive CLI: should be ok if there is no result",
+        "outcome": "err"
+      },
+      {
+        "name": "Interactive CLI: upon submitting search, (reverse-i-search) prompt should go away",
+        "outcome": "err"
+      },
+      {
+        "name": "Interactive CLI: should find second search result if user presses ctrl+r again",
+        "outcome": "err"
+      },
+      {
+        "name": "Interactive CLI: should find second search result if user presses ctrl+s",
+        "outcome": "err"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses ctrl+g",
+        "outcome": "err"
+      },
+      {
+        "name": "Interactive CLI: should exit reverse search if user presses up arrow",
+        "outcome": "err"
+      }
+    ]
+  },
+  {
+    "label": "reference-nontty",
+    "role": "reference",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-selected-reference/run-g1rdsudr/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-cli",
+        "sha256": "295ffaf0bcb64dccdd61023f8b9bf7ccbc1efea269e1db61bb12c5d5f62336cb"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/Non-interactive non-TTY CLI:"
+    ],
+    "partial_selection": true,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 4.915268198994454,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Non-interactive non-TTY CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: ASK redirect test",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Quoted input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: No accidental unquoting of input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Invalid quoted input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Read last argument from pipe",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Read last argument from file",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode reports requested percentiles",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode reports percentiles as JSON object",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Latency mode rejects invalid percentiles",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - latest server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - no server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - old server",
+        "outcome": "ok"
+      }
+    ]
+  },
+  {
+    "label": "candidate-nontty",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-selected-candidate/run-7c7h0v_q/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/target/debug/redis-cli",
+        "sha256": "a2713ba05018c12bb00fc17fb4ae1a86118ca85e76e87d448f37f11b4ca6e38f"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/Non-interactive non-TTY CLI:"
+    ],
+    "partial_selection": true,
+    "status": 1,
+    "timed_out": false,
+    "elapsed_seconds": 0.9193083349964581,
+    "exceptions": [
+      "[exception]: Executing test client: Unrecognized option or bad number of args for: '--latency'."
+    ],
+    "scenarios": [
+      {
+        "name": "Non-interactive non-TTY CLI: Status reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Integer reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Multi-bulk reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: ASK redirect test",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Quoted input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: No accidental unquoting of input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Invalid quoted input arguments",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Read last argument from pipe",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Read last argument from file",
+        "outcome": "ok"
+      }
+    ]
+  },
+  {
+    "label": "help-reference",
+    "role": "reference",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-help-reference/run-mpw1qc_6/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-cli",
+        "sha256": "295ffaf0bcb64dccdd61023f8b9bf7ccbc1efea269e1db61bb12c5d5f62336cb"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/Test command-line hinting",
+      "/redis-cli survives",
+      "/redis-cli parses well-formed",
+      "/redis-cli bounds hostile"
+    ],
+    "partial_selection": true,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 2.5743931860197335,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - latest server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - no server",
+        "outcome": "ok"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - old server",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (nested)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddlen)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddspec)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddsubs)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddargs)",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli parses well-formed COMMAND DOCS with subcommands",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli survives an odd-length HELLO 3 reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli bounds hostile legacy help entries and arities",
+        "outcome": "ok"
+      }
+    ]
+  },
+  {
+    "label": "help-candidate",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-help-candidate/run-mp3rp1bh/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/target/debug/redis-cli",
+        "sha256": "a2713ba05018c12bb00fc17fb4ae1a86118ca85e76e87d448f37f11b4ca6e38f"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/Test command-line hinting",
+      "/redis-cli survives",
+      "/redis-cli parses well-formed",
+      "/redis-cli bounds hostile"
+    ],
+    "partial_selection": true,
+    "status": 1,
+    "timed_out": false,
+    "elapsed_seconds": 2.2732514459930826,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - latest server",
+        "outcome": "err"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - no server",
+        "outcome": "err"
+      },
+      {
+        "name": "Non-interactive non-TTY CLI: Test command-line hinting - old server",
+        "outcome": "err"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (nested)",
+        "outcome": "err"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddlen)",
+        "outcome": "err"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddspec)",
+        "outcome": "err"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddsubs)",
+        "outcome": "err"
+      },
+      {
+        "name": "redis-cli survives malformed COMMAND DOCS reply (oddargs)",
+        "outcome": "err"
+      },
+      {
+        "name": "redis-cli parses well-formed COMMAND DOCS with subcommands",
+        "outcome": "err"
+      },
+      {
+        "name": "redis-cli survives an odd-length HELLO 3 reply",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli bounds hostile legacy help entries and arities",
+        "outcome": "err"
+      }
+    ]
+  },
+  {
+    "label": "modes-reference",
+    "role": "reference",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-modes-reference/run-x5_00oab/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "integration/redis-cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-cli",
+        "sha256": "295ffaf0bcb64dccdd61023f8b9bf7ccbc1efea269e1db61bb12c5d5f62336cb"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [
+      "/Dumping an RDB",
+      "Scan mode",
+      "Piping raw protocol",
+      "Send eval command by using --eval option"
+    ],
+    "partial_selection": true,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 4.584567177982535,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Dumping an RDB - functions only: no",
+        "outcome": "ok"
+      },
+      {
+        "name": "Dumping an RDB - functions only: yes",
+        "outcome": "ok"
+      },
+      {
+        "name": "Scan mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Piping raw protocol",
+        "outcome": "ok"
+      },
+      {
+        "name": "Send eval command by using --eval option",
+        "outcome": "ok"
+      }
+    ]
+  },
+  {
+    "label": "cluster-reference",
+    "role": "reference",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-cluster-reference/run-iwtbi3rr/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "unit/cluster/cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-cli",
+        "sha256": "295ffaf0bcb64dccdd61023f8b9bf7ccbc1efea269e1db61bb12c5d5f62336cb"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [],
+    "partial_selection": false,
+    "status": 0,
+    "timed_out": false,
+    "elapsed_seconds": 39.261115639004856,
+    "exceptions": [],
+    "scenarios": [
+      {
+        "name": "Create 3 node cluster",
+        "outcome": "ok"
+      },
+      {
+        "name": "Run blocking command on cluster node3",
+        "outcome": "ok"
+      },
+      {
+        "name": "Perform a Resharding",
+        "outcome": "ok"
+      },
+      {
+        "name": "Verify command got unblocked after resharding",
+        "outcome": "ok"
+      },
+      {
+        "name": "Wait for cluster to be stable",
+        "outcome": "ok"
+      },
+      {
+        "name": "use previous hostip in \"cluster-preferred-endpoint-type unknown-endpoint\" mode",
+        "outcome": "ok"
+      },
+      {
+        "name": "Sanity test push cmd after resharding",
+        "outcome": "ok"
+      },
+      {
+        "name": "Run blocking command again on cluster node1",
+        "outcome": "ok"
+      },
+      {
+        "name": "Kill a cluster node and wait for fail state",
+        "outcome": "ok"
+      },
+      {
+        "name": "Verify command got unblocked after cluster failure",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli --cluster check accepts bracketed IPv6 address",
+        "outcome": "ok"
+      },
+      {
+        "name": "Functions are added to new node on redis-cli cluster add-node",
+        "outcome": "ok"
+      },
+      {
+        "name": "Migrate the last slot away from a node using redis-cli",
+        "outcome": "ok"
+      },
+      {
+        "name": "Rebalance without --user and without -a should succeed",
+        "outcome": "ok"
+      },
+      {
+        "name": "Rebalance with --user but no -a should not CROSSSLOT",
+        "outcome": "ok"
+      },
+      {
+        "name": "Rebalance with --user and -a should succeed",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -4 --cluster create using 127.0.0.1 with cluster-port",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -4 --cluster add-node using 127.0.0.1 with cluster-port",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -4 --cluster create using localhost with cluster-port",
+        "outcome": "ok"
+      },
+      {
+        "name": "redis-cli -4 --cluster add-node using localhost with cluster-port",
+        "outcome": "ok"
+      }
+    ]
+  },
+  {
+    "label": "cluster-candidate",
+    "role": "candidate",
+    "manifest": "/root/code/redis-cli-rs/artifacts/upstream-cluster-candidate/run-ym_x8j_3/result.json",
+    "source_commit": "666220065b7cd5073fde6d176dbd278b510c263c",
+    "suite": "unit/cluster/cli",
+    "binaries": {
+      "redis-cli": {
+        "path": "/root/code/redis-cli-rs/target/debug/redis-cli",
+        "sha256": "a2713ba05018c12bb00fc17fb4ae1a86118ca85e76e87d448f37f11b4ca6e38f"
+      },
+      "redis-server": {
+        "path": "/root/code/redis-cli-rs/artifacts/reference/redis-server",
+        "sha256": "babdbc9b045e8aa3d7722a4937550f2bce34edc6365e49e09b0931bee38e905b"
+      }
+    },
+    "only": [],
+    "partial_selection": false,
+    "status": 1,
+    "timed_out": false,
+    "elapsed_seconds": 0.6167126399814151,
+    "exceptions": [
+      "[exception]: Executing test client: Unrecognized option or bad number of args for: '--cluster-yes'."
+    ],
+    "scenarios": []
+  }
+]

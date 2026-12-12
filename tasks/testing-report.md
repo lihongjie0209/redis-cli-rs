@@ -197,3 +197,38 @@ Seven harness tests pass. Separate reference hints/malformed-help selection
 passed (artifact upstream-help-reference/run-mpw1qc_6); matching candidate run
 in progress. Original RDB/functions, scan, pipe and eval reference selection
 started; candidate awaits parent mode build readiness.
+
+### Independent expanded original suites
+
+Help/hints partial selection: original reference11 ok/exit0; candidate1 ok,
+10 distinct failed scenarios/exit1 (not20: Tcl repeats each failure in its final
+summary). Passing candidate case is odd-length HELLO3. Failing cases: latest,
+no-server, legacy hint asset variants; nested/oddlen/oddspec/oddsubs/oddargs
+COMMAND DOCS; wellformed subcommands; hostile legacy help target presence.
+Most fail because --test_hint_file is rejected; legacy help fails its exact
+presence assertion. Parent and input agent notified. Manifests under
+artifacts/upstream-help-{reference,candidate}. No assertion changed.
+
+Reference modes partial selection: 5 completed scenarios, exit0, ~4s:
+Dumping an RDB functions-only:no and yes (each disk/diskless transfers and exact
+reload/function/key assertions), Scan mode (1000 keys and both patterns),
+Piping raw protocol (1000 increments, large values, errors0/reply count), and
+eval argv separation. Exact original tests retained; candidate awaits new mode
+build readiness. artifacts/upstream-modes-reference.
+
+Full original unit/cluster/cli: reference20 scenarios passed/exit0 in~39s.
+Candidate exits1 on rejected --cluster-yes during cluster creation before ANY
+scenario completion; all later cluster scenarios remain unresolved. Evidence:
+artifacts/upstream-cluster-{reference,candidate}. This is a candidate option gap,
+not a missing harness dependency. Both use isolated3+ node server fixtures.
+
+Added tests/upstream-results.json with named original scenario outcomes, exact
+source SHA, candidate/server binary hashes, selectors and retained log/manifest
+paths. tools/record-upstream-run.py updates it without changing source evidence.
+Inventory now maps original declarations and loop-generated variants onto these
+named observations. A recorded old-build success is not a future-build claim.
+Skipped selections remain gaps. Complete hint asset candidate vectors remain
+unaccepted. Runner unit regression prevents counting repeated final-summary
+[err] lines twice; original logs remain untouched. Seven Python harness tests
+pass; py_compile passes; cargo fmt --check, cargo test --locked (57 tests), and
+cargo clippy --all-targets --all-features --locked -- -D warnings pass after sync.
