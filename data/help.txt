@@ -1,4 +1,4 @@
-redis-cli 255.255.255 (git:d8e389ff)
+redis-cli 255.255.255 (git:66622006)
 
 Usage: redis-cli [OPTIONS] [cmd [arg [arg ...]]]
   -h <hostname>      Server hostname (default: 127.0.0.1).

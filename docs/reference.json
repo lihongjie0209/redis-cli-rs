@@ -10,5 +10,6 @@
   },
   "status": "built",
   "manifest": "artifacts/reference/build-manifest.json",
-  "cli_sha256": "3649977f961b98ca529afabaa50ae3349e3287bb0baa97f4b10dfa5fda787165"
+  "cli_sha256": "295ffaf0bcb64dccdd61023f8b9bf7ccbc1efea269e1db61bb12c5d5f62336cb",
+  "reported_version": "redis-cli 255.255.255 (git:66622006)"
 }
