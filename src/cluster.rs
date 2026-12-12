@@ -643,9 +643,7 @@ struct Node {
 }
 fn address(value: &[u8]) -> Option<(NodeHost, i32, i32)> {
     let value = c_string(value);
-    // Preserve the existing caller's comma handling; broader endpoint suffix
-    // semantics require their own source-first fixture.
-    let value = value.split(|&byte| byte == b',').next()?;
+    // Source4199 parses the full C string; commas do not delimit addresses.
     let (addr, bus) = match value.iter().rposition(|&byte| byte == b'@') {
         Some(at) => (&value[..at], atoi(&value[at + 1..])),
         None => (value, 0),
@@ -4406,6 +4404,16 @@ mod tests {
             b"127.0.0.1"
         );
         assert_eq!(resolve(b"::1", 70000, &Config::default()).unwrap(), b"::1");
+    }
+    // Pinned redis-cli.c4199 uses the last colon and never trims commas.
+    // Source-first fullCLI baseline artifacts/cluster-host-grammar-reviewed-before.
+    #[test]
+    fn byte_host_address_comma_in_hostname_is_preserved() {
+        assert_eq!(address(b"h,tail:1"), Some((b"h,tail".to_vec(), 1, 0)));
+    }
+    #[test]
+    fn byte_host_address_comma_before_last_colon_is_preserved() {
+        assert_eq!(address(b"h:1,tail:2"), Some((b"h:1,tail".to_vec(), 2, 0)));
     }
     fn ordered_metadata_node(importing: bool) -> NodeInfo {
         let marker = if importing { "-<-" } else { "->-" };
