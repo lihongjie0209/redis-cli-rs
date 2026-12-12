@@ -1,0 +1,196 @@
+name: Native builds and compatibility
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: '1'
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: 1.96.0
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: python3 -m unittest discover -s tests
+
+  native:
+    name: ${{ matrix.platform.target }} / ${{ matrix.features }}
+    strategy:
+      fail-fast: false
+      matrix:
+        features: [default, tls]
+        platform:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: 1.96.0
+          targets: ${{ matrix.platform.target }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Linux OpenSSL development libraries
+        if: runner.os == 'Linux' && matrix.features == 'tls'
+        run: sudo apt-get update && sudo apt-get install --yes libssl-dev pkg-config
+      - name: macOS OpenSSL development libraries
+        if: runner.os == 'macOS' && matrix.features == 'tls'
+        run: |
+          brew install openssl@3
+          echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+      - name: Pinned Windows OpenSSL build tools
+        if: runner.os == 'Windows' && matrix.features == 'tls'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: microsoft/vcpkg
+          ref: db20020a4860fff83f4345c0f67f24eba553b7d7
+          path: .ci-vcpkg
+          persist-credentials: false
+      - name: Static Windows OpenSSL
+        if: runner.os == 'Windows' && matrix.features == 'tls'
+        shell: pwsh
+        run: |
+          & ./.ci-vcpkg/bootstrap-vcpkg.bat -disableMetrics
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./.ci-vcpkg/vcpkg.exe install openssl:x64-windows-static-md --disable-metrics
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "OPENSSL_DIR=$((Resolve-Path ./.ci-vcpkg/installed/x64-windows-static-md).Path)" >> $env:GITHUB_ENV
+          "OPENSSL_STATIC=1" >> $env:GITHUB_ENV
+      - name: Native release tests and executable
+        shell: bash
+        env:
+          FEATURE_SET: ${{ matrix.features }}
+          BUILD_TARGET: ${{ matrix.platform.target }}
+        run: |
+          set -euo pipefail
+          features=()
+          if [[ "$FEATURE_SET" == tls ]]; then features=(--features tls); fi
+          cargo test --locked --release --target "$BUILD_TARGET" "${features[@]}"
+          cargo build --locked --release --target "$BUILD_TARGET" "${features[@]}"
+      - name: Native executable smoke
+        shell: bash
+        env:
+          FEATURE_SET: ${{ matrix.features }}
+          BUILD_TARGET: ${{ matrix.platform.target }}
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -p test_platform_smoke.py
+          binary="target/$BUILD_TARGET/release/redis-cli"
+          if [[ "$RUNNER_OS" == Windows ]]; then binary+=".exe"; fi
+          features=()
+          if [[ "$FEATURE_SET" == tls ]]; then features=(--tls-feature); fi
+          python tools/platform-smoke.py --candidate "$binary" --artifacts artifacts/native-smoke "${features[@]}"
+      - name: Preserve native smoke reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-smoke-${{ matrix.platform.target }}-${{ matrix.features }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            artifacts/native-smoke/manifest.json
+            artifacts/native-smoke/summary.json
+            artifacts/native-smoke/*/first.json
+            artifacts/native-smoke/*/first.stdout
+            artifacts/native-smoke/*/first.stderr
+      # Executable archives are added only with their complete license/linkage
+      # bundles and native smoke receipts. A green cross-check is insufficient.
+
+  upstream:
+    name: Unchanged Linux upstream / ${{ matrix.features }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        features: [default, tls]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pinned upstream source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: redis/redis
+          ref: 666220065b7cd5073fde6d176dbd278b510c263c
+          path: .ci-reference
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: 1.96.0
+      - name: Test prerequisites
+        run: sudo apt-get update && sudo apt-get install --yes build-essential tcl tcl-tls openssl libssl-dev pkg-config
+      - name: Build pinned reference and candidate
+        env:
+          FEATURE_SET: ${{ matrix.features }}
+        run: |
+          set -euo pipefail
+          features=()
+          reference=()
+          if [[ "$FEATURE_SET" == tls ]]; then features=(--features tls); reference=(--tls); fi
+          cargo build --release --locked "${features[@]}"
+          python3 tools/build-reference.py --source .ci-reference --output artifacts/ci-reference "${reference[@]}"
+      - name: Original assertions, reference first
+        env:
+          FEATURE_SET: ${{ matrix.features }}
+        run: |
+          set -euo pipefail
+          tls=()
+          expected=91
+          if [[ "$FEATURE_SET" == tls ]]; then tls=(--tls); expected=82; fi
+          python3 tools/run-upstream-tests.py --source .ci-reference --candidate artifacts/ci-reference/redis-cli --server artifacts/ci-reference/redis-server --timeout 180 --baseport 12111 --artifacts artifacts/ci-reference-cli "${tls[@]}"
+          python3 tools/check-upstream-result.py artifacts/ci-reference-cli --expected "$expected"
+          python3 tools/run-upstream-tests.py --source .ci-reference --candidate target/release/redis-cli --server artifacts/ci-reference/redis-server --timeout 180 --baseport 24111 --artifacts artifacts/ci-candidate-cli "${tls[@]}"
+          python3 tools/check-upstream-result.py artifacts/ci-candidate-cli --expected "$expected"
+      - name: Original cluster assertions, reference first
+        if: matrix.features == 'default'
+        run: |
+          set -euo pipefail
+          python3 tools/run-upstream-tests.py --source .ci-reference --candidate artifacts/ci-reference/redis-cli --server artifacts/ci-reference/redis-server --suite cluster --timeout 180 --baseport 12111 --artifacts artifacts/ci-reference-cluster
+          python3 tools/check-upstream-result.py artifacts/ci-reference-cluster --expected 20
+          python3 tools/run-upstream-tests.py --source .ci-reference --candidate target/release/redis-cli --server artifacts/ci-reference/redis-server --suite cluster --timeout 180 --baseport 24111 --artifacts artifacts/ci-candidate-cluster
+          python3 tools/check-upstream-result.py artifacts/ci-candidate-cluster --expected 20
+      - name: Preserve only selected test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upstream-${{ matrix.features }}
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            artifacts/ci-*/run-*/result.json
+            artifacts/ci-*/run-*/stdout.log
+            artifacts/ci-*/run-*/stderr.log

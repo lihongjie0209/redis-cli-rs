@@ -5,12 +5,12 @@ The user requested a public GitHub repository, GitHub Actions builds for platfor
 Required deliverables:
 
 - Public GitHub repository containing the reviewed source, provenance, test tooling and documentation. Retained local test artifacts and credentials must not be uploaded accidentally.
-- A recorded redistribution/license decision for the implementation and each derived upstream asset. Current command metadata records upstream RSALv2 OR SSPLv1 OR AGPLv3 provenance; terminal code includes upstream copyright notices. No project-wide license has been selected yet. Do not invent a permissive license or remove notices.
+- A recorded redistribution/license decision for the implementation and each derived upstream asset. The user selected AGPL-3.0-only; original command metadata and component notices remain preserved. Actual binary dependency/runtime notice bundles remain required.
 - GitHub Actions matrix for Linux, macOS and Windows, with explicit architecture and TLS-feature scope. Buildability and runtime behavior must be checked on each advertised platform; Linux-only tests cannot establish cross-platform parity.
 - Reproducible versioned executable archives, checksums, build/source provenance, and clean-environment smoke tests. Each TLS artifact must record its OpenSSL linkage/runtime requirements.
 - Tag and GitHub release 0.1.0 with downloadable archives, documented supported platforms and accurately scoped compatibility results. Do not describe unvalidated platform behavior or held upstream faults as exact parity.
 
-Current status: compatibility work remains active; no Git remote, workflow or public release has been created. Cargo package version is already 0.1.0; publish=false concerns Cargo registry publication and does not itself prevent GitHub executable releases.
+Current status: compatibility work remains active; no Git remote or public release has been created. A native CI workflow is prepared and locally linted, but has not run on GitHub. Cargo package version is already 0.1.0; publish=false concerns Cargo registry publication and does not itself prevent GitHub executable releases.
 
 ## Initial platform compile check
 
@@ -43,3 +43,20 @@ After the portability integration, the parent full all-feature test suite passes
 ## License selected
 
 The user selected AGPL-3.0-only on 2026-12-12 after reviewing the proposal. Root LICENSE, NOTICE, Cargo license metadata and docs/licensing.md now record that choice; original upstream documents and hashes are retained under licenses/upstream. This supersedes the earlier unresolved-project-license status. Artifact-specific Rust/runtime/native-library notices remain packaging work before publication.
+
+## Native CI configuration prepared
+
+The parent prepared `.github/workflows/ci.yml`: five native 64-bit targets times
+default/TLS, plus Linux format/Clippy/Python checks and reference-first unchanged
+upstream 91/82 CLI and default cluster20. Actionlint1.7.12 passes; the parsed
+native matrix contains exactly ten target/feature combinations. This is local
+configuration validation only, not a hosted CI or platform acceptance claim.
+The strict upstream result gate has six meaningful regression tests and was
+checked against the retained actual c5b3aef cluster20 result. Its first local
+draft used incorrect count-field names; the actual manifest check rejected it,
+and the fields were corrected to `original_*` before commit. No runner/tool
+assertions were weakened. See docs/ci.md for exact platform/linkage scope.
+
+Downloaded executable packaging remains gated on complete native smoke,
+dependency/runtime/native-library license bundles and linkage records. No
+release/tag, binary upload, public source push or cleanup has occurred.

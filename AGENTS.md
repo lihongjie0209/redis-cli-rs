@@ -12,6 +12,6 @@ Use std-only foundations initially; coordinate dependency changes with parent. A
 
 Report through tasks/<role>-report.md with completed work, commands/results, known gaps, commit SHA and blockers. Parent polls reports and git status. Task completion means report then wait for parent instructions.
 
-License and release policy are undecided. publish=false; do not add a permissive license or copy upstream generated documentation wholesale without review.
+The user selected AGPL-3.0-only; retain LICENSE, NOTICE and all third-party provenance. publish=false concerns Cargo registry publication. Public GitHub/0.1.0 publication is requested after compatibility acceptance; do not copy upstream generated documentation wholesale without review.
 
 Migrate relevant upstream unit/integration scenarios and assertions with source commit/path/test-name provenance. Maintain migrated/unmigrated inventory. Every discovered bug should first receive a small unit regression when its behavior can be isolated, followed by differential/integration coverage. Network/PTY/cluster/replication bugs still need integration tests. Do not replace exact assertions with weaker checks.
