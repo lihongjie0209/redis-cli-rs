@@ -26,7 +26,7 @@ def main():
             name = re.sub(r' \([0-9]+ ms\)$', '', match[2])
             name = re.sub(r' in tests/.*\.tcl$', '', name)
             scenarios.append({'name': name, 'outcome': match[1]})
-    entry = {'label': args.label, 'role': args.role, 'manifest': str(args.manifest.resolve()), 'source_commit': manifest['source_commit'], 'suite': manifest['suite'], 'binaries': manifest['binaries'], 'only': manifest.get('only', []), 'partial_selection': manifest.get('partial_selection', False), 'status': manifest['status'], 'timed_out': manifest['timed_out'], 'elapsed_seconds': manifest['elapsed_seconds'], 'exceptions': [line for line in text.splitlines() if line.startswith('[exception]:')], 'scenarios': scenarios}
+    entry = {'label': args.label, 'role': args.role, 'manifest': str(args.manifest.resolve()), 'source_commit': manifest['source_commit'], 'suite': manifest['suite'], 'binaries': manifest['binaries'], 'only': manifest.get('only', []), 'partial_selection': manifest.get('partial_selection', False), 'tls': manifest.get('tls', False), 'tcl_tls_version': manifest.get('tcl_tls_version'), 'status': manifest['status'], 'timed_out': manifest['timed_out'], 'elapsed_seconds': manifest['elapsed_seconds'], 'exceptions': [line for line in text.splitlines() if line.startswith('[exception]:')], 'scenarios': scenarios}
     evidence = json.loads(args.evidence.read_text()) if args.evidence.exists() else []
     evidence = [run for run in evidence if run['label'] != args.label]
     evidence.append(entry)

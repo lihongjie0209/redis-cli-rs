@@ -57,6 +57,19 @@ class FixtureTests(unittest.TestCase):
         self.assertFalse(failures.exact_known_failure((b'', b'', -signal.SIGSEGV, True)))
         self.assertFalse(failures.exact_known_failure((b'noise', b'', -signal.SIGSEGV, False)))
 
+    def test_reply_half_close_keeps_partial_frame_bytes(self):
+        fixture = diff.Fixture(b'$5\r\nab', close_after_reply=True)
+        try:
+            with socket.create_connection(('127.0.0.1', fixture.port), timeout=1) as conn:
+                diff.command(conn, [b'TEST'])
+                stream = conn.makefile('rb')
+                self.assertEqual(stream.read(), b'$5\r\nab')
+                conn.shutdown(socket.SHUT_WR)
+                stream.close()
+        finally:
+            fixture.close()
+        self.assertEqual(fixture.errors, [])
+
     def test_hello_bulk_key(self):
         fixture = diff.Fixture(b'+OK\r\n')
         try:

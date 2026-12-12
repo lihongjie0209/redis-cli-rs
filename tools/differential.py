@@ -37,8 +37,9 @@ def request(stream):
 
 
 class Fixture:
-    def __init__(self, reply, auth_eof=False):
+    def __init__(self, reply, auth_eof=False, close_after_reply=False):
         self.auth_eof = auth_eof
+        self.close_after_reply = close_after_reply
         self.reply = reply
         self.commands = []
         self.errors = []
@@ -79,6 +80,10 @@ class Fixture:
                             conn.sendall(b'+OK\r\n')
                         else:
                             conn.sendall(self.reply(args) if callable(self.reply) else self.reply)
+                            if self.close_after_reply:
+                                conn.shutdown(socket.SHUT_WR)
+                                stream.read()
+                                break
             except (OSError, ValueError) as exc:
                 if not self.stop.is_set():
                     self.errors.append(str(exc))

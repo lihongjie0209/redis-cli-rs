@@ -23,6 +23,7 @@ def main():
     parser.add_argument('--server', required=True, type=pathlib.Path)
     parser.add_argument('--suite', choices=['cli', 'cluster'], default='cli')
     parser.add_argument('--single', help='original Tcl suite path; defaults to integration/redis-cli')
+    parser.add_argument('--tls', action='store_true', help='run original --tls mode; requires existing Tcl tls and OpenSSL, generates overlay-only test certificates')
     parser.add_argument('--only', action='append', default=[], help='unchanged upstream test name/regexp selector; repeatable, partial validation')
     parser.add_argument('--timeout', type=float, default=180)
     parser.add_argument('--baseport', type=int, default=22111)
@@ -47,6 +48,14 @@ def main():
     archive.stdout.close()
     if archive.wait(timeout=5):
         raise RuntimeError('archive failed')
+    tls_version = None
+    if args.tls:
+        probe = subprocess.run([tcl], input=b'if {[catch {package require tls 1.6} result]} {puts stderr $result; exit 1}; puts $result\n', stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+        if probe.returncode:
+            raise RuntimeError('Tcl TLS prerequisite unavailable: ' + probe.stderr.decode(errors='replace'))
+        tls_version = probe.stdout.decode().strip()
+        with (directory / 'certificate-generation.log').open('wb') as log:
+            subprocess.run(['bash', 'utils/gen-test-certs.sh'], cwd=overlay, stdout=log, stderr=subprocess.STDOUT, timeout=60, check=True)
     identities = {}
     for name, binary in [('redis-cli', args.candidate), ('redis-server', args.server)]:
         binary = binary.resolve()
@@ -59,9 +68,11 @@ def main():
     single = args.single or ('unit/cluster/cli' if args.suite == 'cluster' else 'integration/redis-cli')
     cmd = [tcl, 'tests/test_helper.tcl', '--single', single, '--clients', '1', '--timeout', str(max(1, int(args.timeout))), '--baseport', str(args.baseport)]
     cmd.extend(only_arguments(args.only))
+    if args.tls:
+        cmd.append('--tls')
     env = {k: v for k, v in os.environ.items() if not k.startswith('REDISCLI_') and k not in ('FAKETTY', 'FAKETTY_WITH_PROMPT')}
     env.update(LC_ALL='C', TERM='dumb')
-    manifest = {'source_commit': pin['commit'], 'suite': single, 'command': cmd, 'cwd': str(overlay), 'binaries': identities, 'timeout_seconds': args.timeout, 'status': 'running', 'assertions_modified': False, 'only': args.only, 'partial_selection': bool(args.only)}
+    manifest = {'source_commit': pin['commit'], 'suite': single, 'command': cmd, 'cwd': str(overlay), 'binaries': identities, 'timeout_seconds': args.timeout, 'status': 'running', 'assertions_modified': False, 'only': args.only, 'partial_selection': bool(args.only), 'tls': args.tls, 'tcl_tls_version': tls_version}
     report = directory / 'result.json'
     report.write_text(json.dumps(manifest, indent=2) + '\n')
     started = time.monotonic()

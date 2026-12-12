@@ -2,7 +2,7 @@
 
 Reference: `666220065b7cd5073fde6d176dbd278b510c263c`. Source: `/root/code/redis` (read-only).
 
-This is an inventory, not a full compatibility claim. Every row starts as a gap unless a concrete test mapping is listed. TLS is disabled in this reference build; TLS arguments and rejection behavior still require coverage.
+This is an inventory, not a full compatibility claim. Every row starts as a gap unless a concrete test mapping is listed. Default pinned reference is BUILD_TLS=no. A separate BUILD_TLS=yes sibling and original82-scenario TLS reference suite are recorded; default and TLS matrices are distinguished in named evidence. Candidate feature validation remains separate.
 
 ## Complete literal options inventory
 
@@ -130,12 +130,13 @@ Extracted from all option literals in pinned `src/redis-cli.c`, including undocu
 | RESP negotiation/reconnect | GAP (fixture supports handshake, not assertions for every path) |
 | Cluster redirect and cluster manager | Original reference and integrated candidate cluster20 passed; ASK redirect basic original test passes; remaining manager paths/output fidelity unresolved |
 | Scan | Original reference and candidate scenario passed; controlled byte fixture validation ongoing |
-| Bigkeys, memkeys, keystats, hotkeys | Reference original cases passed; candidate unresolved |
+| Bigkeys, memkeys, keystats, hotkeys | Selected original reference and integrated candidate key-analysis18 passed; additional byte and signal cases tracked by protocol agent |
 | Latency | Integrated original nonTTY16 passed including percentile numeric/monotonic and invalid-list assertions; timing outputs are semantic only |
 | RDB/functions-RDB, pipe, eval | Five selected original reference and candidate scenarios passed; RDB restore semantics checked, not literal dump bytes |
-| Stat, replica, LDB | Candidate unresolved; nondeterminism requires semantic assertions |
+| Replica | Original disk/diskless scenario passes; PSYNC partial resync edges unresolved |
+| Stat, LDB | Candidate unresolved; nondeterminism requires semantic assertions |
 | Pubsub/tracking pushes | Deterministic push fixture passes; integrated original subscribed TTY and nonTTY both pass; wider async ordering unresolved |
-| Malformed protocol/connection errors/timeouts | GAP |
+| Malformed protocol/connection errors/timeouts | Finite frame35 reference-self passes; candidate parity under validation; wider cases GAP |
 
 ## Upstream migration inventory
 
@@ -143,116 +144,116 @@ Read the pinned integration, cluster, support and hint files. The support helper
 
 Integration mappings: lines 378–393 → `real-repl-quotes`, `real-repl-invalid`, `real-repl-adjacent`; lines 496–510 and 607–621 → `real-stdin-binary`, `real-stdin-tag`; lines 587–594 → `real-quoted-input`; lines 1539–1615 → all eight `real-uri-*` cases (original PONG/NOAUTH assertions retained). These are adaptations to raw byte and server-state checks, not claims that each original Tcl assertion was ported verbatim.
 
-Original unchanged suite execution: reference integration/redis-cli exit0 with 91 assertions; candidate timed out at 45s after eight interactive reverse-search/history failures. See tasks/testing-report.md for retained manifests. Full original reference and integrated candidate cluster unit both passed 20 scenarios; earlier option rejection remains historical evidence. Execution does not mean migration of every assertion into this repository. Named outcomes with exact binary hashes are retained in tests/upstream-results.json; historical outcomes refer to their recorded build, not every future candidate.
+Original unchanged suite execution: reference and one immutable integrated candidate both complete integration/redis-cli91/91 with exit0. Historical initial editor failures are retained. The separate TLS reference completes82/82 (nine upstream-guarded exclusions). Passing these original suites does not prove all-option or byte parity. See tasks/testing-report.md for retained manifests. Full original reference and integrated candidate cluster unit both passed 20 scenarios; earlier option rejection remains historical evidence. Execution does not mean migration of every assertion into this repository. Named outcomes with exact binary hashes are retained in tests/upstream-results.json; historical outcomes refer to their recorded build, not every future candidate.
 
 Every upstream declaration below remains unmigrated unless explicitly mapped above. Loop-generated variants also remain gaps; listing declarations is not a count of runtime tests.
 
 | Source:line | Upstream declaration | Status |
 |---|---|---|
-| `tests/integration/redis-cli.tcl:108` | test "Interactive CLI: $name" $code | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:115` | test "Interactive non-TTY CLI: $name" $code | reference ok (reference-original-cli); candidate ok (nontty-pubsub-ready) |
-| `tests/integration/redis-cli.tcl:172` | test "Non-interactive non-TTY CLI: $name" $code | reference ok (reference-nontty); reference ok (help-reference); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:178` | test "Non-interactive TTY CLI: $name" $code | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:182` | test_interactive_cli_with_prompt "should find first search result" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:193` | test_interactive_cli_with_prompt "should find and use the first search result" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:208` | test_interactive_cli_with_prompt "should be ok if there is no result" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:218` | test_interactive_cli_with_prompt "upon submitting search, (reverse-i-search) prompt should go away" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:227` | test_interactive_cli_with_prompt "should find second search result if user presses ctrl+r again" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:241` | test_interactive_cli_with_prompt "should find second search result if user presses ctrl+s" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:256` | test_interactive_cli_with_prompt "should exit reverse search if user presses ctrl+g" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:266` | test_interactive_cli_with_prompt "should exit reverse search if user presses up arrow" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:276` | test_interactive_cli_with_prompt "should exit reverse search if user presses right arrow" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:286` | test_interactive_cli_with_prompt "should exit reverse search if user presses down arrow" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:296` | test_interactive_cli_with_prompt "should exit reverse search if user presses left arrow" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:306` | test_interactive_cli_with_prompt "should disable and persist line if user presses tab" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:319` | test_interactive_cli_with_prompt "should disable and persist search result if user presses tab" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:332` | test_interactive_cli_with_prompt "should disable and persist line and move the cursor if user presses tab" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:348` | test_interactive_cli "INFO response should be printed raw" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:358` | test_interactive_cli "Status reply" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:362` | test_interactive_cli "Integer reply" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:366` | test_interactive_cli "Bulk reply" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:371` | test_interactive_cli "Multi-bulk reply" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:377` | test_interactive_cli "Parsing quotes" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:396` | test_interactive_cli "Subscribed mode" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:443` | test_interactive_nontty_cli "Subscribed mode" { | reference ok (reference-original-cli); candidate ok (nontty-pubsub-ready) |
-| `tests/integration/redis-cli.tcl:473` | test_tty_cli "Status reply" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:478` | test_tty_cli "Integer reply" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:483` | test_tty_cli "Bulk reply" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:488` | test_tty_cli "Multi-bulk reply" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:495` | test_tty_cli "Read last argument from pipe" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:503` | test_tty_cli "Read last argument from file" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:515` | test_tty_cli "Escape character in JSON mode" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:539` | test_nontty_cli "Status reply" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:544` | test_nontty_cli "Integer reply" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:549` | test_nontty_cli "Bulk reply" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:554` | test_nontty_cli "Multi-bulk reply" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:562` | test_nontty_cli "ASK redirect test" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:585` | test_nontty_cli "Quoted input arguments" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:590` | test_nontty_cli "No accidental unquoting of input arguments" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:597` | test_nontty_cli "Invalid quoted input arguments" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:606` | test_nontty_cli "Read last argument from pipe" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:614` | test_nontty_cli "Read last argument from file" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:626` | test_nontty_cli "Latency mode reports requested percentiles" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:650` | test_nontty_cli "Latency mode reports percentiles as JSON object" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:656` | test_nontty_cli "Latency mode rejects invalid percentiles" { | reference ok (reference-nontty); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:668` | test_nontty_cli "Test command-line hinting - latest server" { | reference ok (help-reference); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:674` | test_nontty_cli "Test command-line hinting - no server" { | reference ok (help-reference); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:680` | test_nontty_cli "Test command-line hinting - old server" { | reference ok (help-reference); candidate ok (nontty-latency-ready) |
-| `tests/integration/redis-cli.tcl:950` | test "redis-cli survives malformed COMMAND DOCS reply ($mode)" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
-| `tests/integration/redis-cli.tcl:958` | test "redis-cli parses well-formed COMMAND DOCS with subcommands" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
-| `tests/integration/redis-cli.tcl:965` | test "redis-cli survives an odd-length HELLO 3 reply" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
-| `tests/integration/redis-cli.tcl:985` | test "redis-cli bounds hostile legacy help entries and arities" { | reference ok (help-reference); candidate ok (help-candidate-ready) |
-| `tests/integration/redis-cli.tcl:1050` | test "Dumping an RDB - functions only: $functions_only" { | reference ok (modes-reference); candidate ok (modes-candidate) |
-| `tests/integration/redis-cli.tcl:1063` | test "Scan mode" { | reference ok (modes-reference); candidate ok (modes-candidate) |
-| `tests/integration/redis-cli.tcl:1101` | test "Connecting as a replica" { | reference ok (reference-original-cli); candidate ok (replica-ready) |
-| `tests/integration/redis-cli.tcl:1112` | test "Piping raw protocol" { | reference ok (modes-reference); candidate ok (modes-candidate) |
-| `tests/integration/redis-cli.tcl:1144` | test "Options -X with illegal argument" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:1152` | test "DUMP RESTORE with -x option" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:1166` | test "DUMP RESTORE with -X option" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:1180` | test "Send eval command by using --eval option" { | reference ok (modes-reference); candidate ok (modes-candidate) |
-| `tests/integration/redis-cli.tcl:1188` | test_interactive_cli_with_prompt "db_num showed in redis-cli after reconnected" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:1210` | test "key size analysis does not alter key LRU metadata" { | reference ok (key-analysis-reference) |
-| `tests/integration/redis-cli.tcl:1224` | test "key analysis modes do not alter key LFU metadata" { | reference ok (key-analysis-reference) |
-| `tests/integration/redis-cli.tcl:1246` | test "key size analysis continues when CLIENT NO-TOUCH is unavailable" { | reference ok (key-analysis-reference) |
-| `tests/integration/redis-cli.tcl:1261` | test_interactive_cli_with_prompt "RESP3 upgrade persists across a forced reconnect" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:1280` | test_interactive_cli_with_prompt "explicit HELLO 2 downgrade is not silently reverted by a later reconnect" { | reference ok (reference-original-cli); candidate ok (terminal-session-ready) |
-| `tests/integration/redis-cli.tcl:1345` | test "keystats exits before scanning an empty database" { | reference ok (key-analysis-reference) |
-| `tests/integration/redis-cli.tcl:1354` | test "keystats reports when no keys match the pattern" { | reference ok (key-analysis-reference) |
-| `tests/integration/redis-cli.tcl:1367` | test "keystats reports when no keys match the pattern after a cursor" { | reference ok (key-analysis-reference) |
-| `tests/integration/redis-cli.tcl:1378` | test "keystats still reports statistics when a pattern matches" { | reference ok (key-analysis-reference) |
-| `tests/integration/redis-cli.tcl:1391` | test "keystats clears live no-match statistics (interrupted: $interrupt, resumed: $resumed)" { | reference ok (key-analysis-reference) |
-| `tests/integration/redis-cli.tcl:1430` | test "keystats reports interrupted no-match scans without terminal escapes" { | reference ok (key-analysis-reference) |
-| `tests/integration/redis-cli.tcl:1443` | test "keystats interruption with sampled keys still reports statistics (options: $options)" { | reference ok (key-analysis-reference) |
-| `tests/integration/redis-cli.tcl:1460` | test "bigkeys reports native bitmap cardinality" { | reference ok (key-analysis-reference) |
-| `tests/integration/redis-cli.tcl:1478` | test "keystats reports native bitmap cardinality" { | reference ok (key-analysis-reference) |
-| `tests/integration/redis-cli.tcl:1495` | test "bigkeys and keystats report a zero-cardinality native bitmap" { | reference ok (key-analysis-reference) |
-| `tests/integration/redis-cli.tcl:1515` | test "bigkeys reports a zero-size key as the biggest key of its type" { | reference ok (key-analysis-reference) |
-| `tests/integration/redis-cli.tcl:1539` | test "redis-cli -u with empty username falls back to legacy AUTH" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:1545` | test "redis-cli -u with explicit username uses ACL AUTH" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:1551` | test "redis-cli -u after -a overrides auth without leaking" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:1560` | test "redis-cli -u after --user overrides user without leaking" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:1567` | test "redis-cli -u with explicit empty username clears stale --user" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:1578` | test "redis-cli -u with empty userinfo overrides previously set -a" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:1606` | test "redis-cli -u with empty userinfo skips AUTH" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/integration/redis-cli.tcl:1612` | test "redis-cli -u with empty password skips AUTH" { | reference ok (remaining-stable-reference); candidate ok (remaining-stable-candidate) |
-| `tests/unit/cluster/cli.tcl:31` | test {Create 3 node cluster} { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:46` | test "Run blocking command on cluster node3" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:58` | test "Perform a Resharding" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:65` | test "Verify command got unblocked after resharding" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:75` | test "Wait for cluster to be stable" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:93` | test "use previous hostip in \"cluster-preferred-endpoint-type unknown-endpoint\" mode" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:110` | test "Sanity test push cmd after resharding" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:130` | test "Run blocking command again on cluster node1" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:143` | test "Kill a cluster node and wait for fail state" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:155` | test "Verify command got unblocked after cluster failure" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:169` | test {redis-cli --cluster check accepts bracketed IPv6 address} { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:187` | test {Functions are added to new node on redis-cli cluster add-node} { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:247` | test {Migrate the last slot away from a node using redis-cli} { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:356` | test {Rebalance without --user and without -a should succeed} { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:372` | test {Rebalance with --user but no -a should not CROSSSLOT} { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:392` | test {Rebalance with --user and -a should succeed} { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:425` | test "redis-cli -4 --cluster create using $ip_or_localhost with cluster-port" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
-| `tests/unit/cluster/cli.tcl:445` | test "redis-cli -4 --cluster add-node using $ip_or_localhost with cluster-port" { | reference ok (cluster-reference); candidate ok (cluster-ready) |
+| `tests/integration/redis-cli.tcl:108` | test "Interactive CLI: $name" $code | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:115` | test "Interactive non-TTY CLI: $name" $code | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:172` | test "Non-interactive non-TTY CLI: $name" $code | reference[default] ok (reference-nontty); reference[default] ok (help-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:178` | test "Non-interactive TTY CLI: $name" $code | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:182` | test_interactive_cli_with_prompt "should find first search result" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:193` | test_interactive_cli_with_prompt "should find and use the first search result" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:208` | test_interactive_cli_with_prompt "should be ok if there is no result" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:218` | test_interactive_cli_with_prompt "upon submitting search, (reverse-i-search) prompt should go away" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:227` | test_interactive_cli_with_prompt "should find second search result if user presses ctrl+r again" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:241` | test_interactive_cli_with_prompt "should find second search result if user presses ctrl+s" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:256` | test_interactive_cli_with_prompt "should exit reverse search if user presses ctrl+g" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:266` | test_interactive_cli_with_prompt "should exit reverse search if user presses up arrow" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:276` | test_interactive_cli_with_prompt "should exit reverse search if user presses right arrow" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:286` | test_interactive_cli_with_prompt "should exit reverse search if user presses down arrow" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:296` | test_interactive_cli_with_prompt "should exit reverse search if user presses left arrow" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:306` | test_interactive_cli_with_prompt "should disable and persist line if user presses tab" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:319` | test_interactive_cli_with_prompt "should disable and persist search result if user presses tab" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:332` | test_interactive_cli_with_prompt "should disable and persist line and move the cursor if user presses tab" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:348` | test_interactive_cli "INFO response should be printed raw" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:358` | test_interactive_cli "Status reply" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:362` | test_interactive_cli "Integer reply" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:366` | test_interactive_cli "Bulk reply" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:371` | test_interactive_cli "Multi-bulk reply" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:377` | test_interactive_cli "Parsing quotes" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:396` | test_interactive_cli "Subscribed mode" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:443` | test_interactive_nontty_cli "Subscribed mode" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:473` | test_tty_cli "Status reply" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:478` | test_tty_cli "Integer reply" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:483` | test_tty_cli "Bulk reply" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:488` | test_tty_cli "Multi-bulk reply" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:495` | test_tty_cli "Read last argument from pipe" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:503` | test_tty_cli "Read last argument from file" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:515` | test_tty_cli "Escape character in JSON mode" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:539` | test_nontty_cli "Status reply" { | reference[default] ok (reference-nontty); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:544` | test_nontty_cli "Integer reply" { | reference[default] ok (reference-nontty); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:549` | test_nontty_cli "Bulk reply" { | reference[default] ok (reference-nontty); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:554` | test_nontty_cli "Multi-bulk reply" { | reference[default] ok (reference-nontty); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:562` | test_nontty_cli "ASK redirect test" { | reference[default] ok (reference-nontty); candidate[default] ok (full-key-build) |
+| `tests/integration/redis-cli.tcl:585` | test_nontty_cli "Quoted input arguments" { | reference[default] ok (reference-nontty); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:590` | test_nontty_cli "No accidental unquoting of input arguments" { | reference[default] ok (reference-nontty); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:597` | test_nontty_cli "Invalid quoted input arguments" { | reference[default] ok (reference-nontty); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:606` | test_nontty_cli "Read last argument from pipe" { | reference[default] ok (reference-nontty); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:614` | test_nontty_cli "Read last argument from file" { | reference[default] ok (reference-nontty); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:626` | test_nontty_cli "Latency mode reports requested percentiles" { | reference[default] ok (reference-nontty); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:650` | test_nontty_cli "Latency mode reports percentiles as JSON object" { | reference[default] ok (reference-nontty); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:656` | test_nontty_cli "Latency mode rejects invalid percentiles" { | reference[default] ok (reference-nontty); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:668` | test_nontty_cli "Test command-line hinting - latest server" { | reference[default] ok (help-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:674` | test_nontty_cli "Test command-line hinting - no server" { | reference[default] ok (help-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:680` | test_nontty_cli "Test command-line hinting - old server" { | reference[default] ok (help-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:950` | test "redis-cli survives malformed COMMAND DOCS reply ($mode)" { | reference[default] ok (help-reference); candidate[default] ok (full-key-build) |
+| `tests/integration/redis-cli.tcl:958` | test "redis-cli parses well-formed COMMAND DOCS with subcommands" { | reference[default] ok (help-reference); candidate[default] ok (full-key-build) |
+| `tests/integration/redis-cli.tcl:965` | test "redis-cli survives an odd-length HELLO 3 reply" { | reference[default] ok (help-reference); candidate[default] ok (full-key-build) |
+| `tests/integration/redis-cli.tcl:985` | test "redis-cli bounds hostile legacy help entries and arities" { | reference[default] ok (help-reference); candidate[default] ok (full-key-build) |
+| `tests/integration/redis-cli.tcl:1050` | test "Dumping an RDB - functions only: $functions_only" { | reference[default] ok (modes-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1063` | test "Scan mode" { | reference[default] ok (modes-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1101` | test "Connecting as a replica" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1112` | test "Piping raw protocol" { | reference[default] ok (modes-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1144` | test "Options -X with illegal argument" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1152` | test "DUMP RESTORE with -x option" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1166` | test "DUMP RESTORE with -X option" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1180` | test "Send eval command by using --eval option" { | reference[default] ok (modes-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1188` | test_interactive_cli_with_prompt "db_num showed in redis-cli after reconnected" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1210` | test "key size analysis does not alter key LRU metadata" { | reference[default] ok (key-analysis-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1224` | test "key analysis modes do not alter key LFU metadata" { | reference[default] ok (key-analysis-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1246` | test "key size analysis continues when CLIENT NO-TOUCH is unavailable" { | reference[default] ok (key-analysis-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1261` | test_interactive_cli_with_prompt "RESP3 upgrade persists across a forced reconnect" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1280` | test_interactive_cli_with_prompt "explicit HELLO 2 downgrade is not silently reverted by a later reconnect" { | reference[default] ok (reference-original-cli); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1345` | test "keystats exits before scanning an empty database" { | reference[default] ok (key-analysis-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1354` | test "keystats reports when no keys match the pattern" { | reference[default] ok (key-analysis-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1367` | test "keystats reports when no keys match the pattern after a cursor" { | reference[default] ok (key-analysis-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1378` | test "keystats still reports statistics when a pattern matches" { | reference[default] ok (key-analysis-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1391` | test "keystats clears live no-match statistics (interrupted: $interrupt, resumed: $resumed)" { | reference[default] ok (key-analysis-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1430` | test "keystats reports interrupted no-match scans without terminal escapes" { | reference[default] ok (key-analysis-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1443` | test "keystats interruption with sampled keys still reports statistics (options: $options)" { | reference[default] ok (key-analysis-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1460` | test "bigkeys reports native bitmap cardinality" { | reference[default] ok (key-analysis-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1478` | test "keystats reports native bitmap cardinality" { | reference[default] ok (key-analysis-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1495` | test "bigkeys and keystats report a zero-cardinality native bitmap" { | reference[default] ok (key-analysis-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1515` | test "bigkeys reports a zero-size key as the biggest key of its type" { | reference[default] ok (key-analysis-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1539` | test "redis-cli -u with empty username falls back to legacy AUTH" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1545` | test "redis-cli -u with explicit username uses ACL AUTH" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1551` | test "redis-cli -u after -a overrides auth without leaking" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1560` | test "redis-cli -u after --user overrides user without leaking" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1567` | test "redis-cli -u with explicit empty username clears stale --user" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1578` | test "redis-cli -u with empty userinfo overrides previously set -a" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1606` | test "redis-cli -u with empty userinfo skips AUTH" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/integration/redis-cli.tcl:1612` | test "redis-cli -u with empty password skips AUTH" { | reference[default] ok (remaining-stable-reference); candidate[default] ok (full-key-build); reference[TLS] ok (tls-reference) |
+| `tests/unit/cluster/cli.tcl:31` | test {Create 3 node cluster} { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:46` | test "Run blocking command on cluster node3" { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:58` | test "Perform a Resharding" { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:65` | test "Verify command got unblocked after resharding" { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:75` | test "Wait for cluster to be stable" { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:93` | test "use previous hostip in \"cluster-preferred-endpoint-type unknown-endpoint\" mode" { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:110` | test "Sanity test push cmd after resharding" { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:130` | test "Run blocking command again on cluster node1" { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:143` | test "Kill a cluster node and wait for fail state" { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:155` | test "Verify command got unblocked after cluster failure" { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:169` | test {redis-cli --cluster check accepts bracketed IPv6 address} { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:187` | test {Functions are added to new node on redis-cli cluster add-node} { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:247` | test {Migrate the last slot away from a node using redis-cli} { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:356` | test {Rebalance without --user and without -a should succeed} { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:372` | test {Rebalance with --user but no -a should not CROSSSLOT} { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:392` | test {Rebalance with --user and -a should succeed} { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:425` | test "redis-cli -4 --cluster create using $ip_or_localhost with cluster-port" { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
+| `tests/unit/cluster/cli.tcl:445` | test "redis-cli -4 --cluster add-node using $ip_or_localhost with cluster-port" { | reference[default] ok (cluster-reference); candidate[default] ok (cluster-ready) |
 | `tests/support/cli.tcl:1` | proc rediscli_tls_config {testsdir} { | GAP: helper behavior not independently asserted |
 | `tests/support/cli.tcl:15` | proc rediscli {host port {opts {}}} { | GAP: helper behavior not independently asserted |
 | `tests/support/cli.tcl:23` | proc rediscli_unixsocket {unixsocket {opts {}}} { | GAP: helper behavior not independently asserted |

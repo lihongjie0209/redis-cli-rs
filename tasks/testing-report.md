@@ -404,3 +404,30 @@ manager commands/flags/observable output gaps from implementation report remain
 unaccepted. Coverage ledger updated only for options exercised by retained
 original scenarios or controlled byte fixtures; other options remain explicit
 GAP. Waiting key-analysis integration to run original18 then full same-build91.
+
+### Full original integration milestone (same immutable build)
+
+Full unchanged tests/integration/redis-cli.tcl91/91 ok,0err,0exceptions, exit0
+in22.601s. Manifest artifacts/upstream-full-key-build/run-wf_iddp_/result.json.
+Uses the exact immutable key18-run binary snapshot, not a live rebuilding path.
+Includes all interactive/pubsub/hints/malformed-help/latency/RDB/scan/replica/pipe/
+eval/NO-TOUCH/key-analysis/URI scenarios. No original assertion skipped by local
+selection (only upstream platform/feature guards apply). Reference91 passed
+previously. Named source and binary evidence retained in tests/upstream-results.
+This is a suite milestone, NOT full observable CLI parity or all-option coverage.
+
+Full original TLS-enabled reference integration82/82 ok/exit0 in22.798s:
+artifacts/upstream-tls-reference/run-nar8rgwx. Nine upstream TLS-guarded exclusions
+are not accepted as covered. Tcl tls1.7.22 was provisioned by parent, not runner.
+Original cert generation runs only inside disposable overlay with60s deadline;
+runner --tls forwards untouched upstream mode. Candidate TLS not yet ready.
+Evidence collector now retains TLS feature/Tcl package matrix explicitly.
+
+Finite frame35 reference-self passes at /tmp/rcli-frame-self, now running parser-
+ready candidate. Frames cover unknown type, malformed/overflow integers, bulk
+lengths including >old512MiB declaration without payload, arbitrary two-byte
+trailer, partial EOF, aggregate count bounds, booleans/nil/doubles (hex/overflow/
+long), verbatim format/minimum, embedded LF before CRLF, nesting129/512.
+Graceful half-close after complete request avoids reset races. Added unit-first
+half-close fixture regression;11 Python tests pass. Ordinary frame tests require
+normal status0/1 and no timeout/signal, never accepting equal crashes.

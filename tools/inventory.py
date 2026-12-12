@@ -16,7 +16,7 @@ runs = json.loads(evidence_path.read_text()) if evidence_path.exists() else []
 latest = {}
 for run in runs:
     for scenario in run['scenarios']:
-        latest[(run['role'], scenario['name'])] = (scenario['outcome'], run['label'])
+        latest[(run['role'] + ('[TLS]' if run.get('tls') else '[default]'), scenario['name'])] = (scenario['outcome'], run['label'])
 
 
 def observed(line):
@@ -39,7 +39,7 @@ text = source('src/redis-cli.c')
 # Literal option comparisons include undocumented aliases and cluster flags.
 options = sorted(set(re.findall(r'"(--?[A-Za-z0-9][A-Za-z0-9_-]*)"', text)))
 lines = ['# CLI coverage ledger', '', f'Reference: `{sha}`. Source: `/root/code/redis` (read-only).', '',
-         'This is an inventory, not a full compatibility claim. Every row starts as a gap unless a concrete test mapping is listed. TLS is disabled in this reference build; TLS arguments and rejection behavior still require coverage.', '',
+         'This is an inventory, not a full compatibility claim. Every row starts as a gap unless a concrete test mapping is listed. Default pinned reference is BUILD_TLS=no. A separate BUILD_TLS=yes sibling and original82-scenario TLS reference suite are recorded; default and TLS matrices are distinguished in named evidence. Candidate feature validation remains separate.', '',
          '## Complete literal options inventory', '',
          'Extracted from all option literals in pinned `src/redis-cli.c`, including undocumented aliases and cluster-manager flags. A listed flag may be compile-time gated; presence does not imply support in the Rust candidate.', '',
          '| Option | Validation status |', '|---|---|']
@@ -60,16 +60,17 @@ lines += ['', '## Modes and behavioral gaps', '',
           '| RESP negotiation/reconnect | GAP (fixture supports handshake, not assertions for every path) |',
           '| Cluster redirect and cluster manager | Original reference and integrated candidate cluster20 passed; ASK redirect basic original test passes; remaining manager paths/output fidelity unresolved |',
           '| Scan | Original reference and candidate scenario passed; controlled byte fixture validation ongoing |',
-          '| Bigkeys, memkeys, keystats, hotkeys | Reference original cases passed; candidate unresolved |',
+          '| Bigkeys, memkeys, keystats, hotkeys | Selected original reference and integrated candidate key-analysis18 passed; additional byte and signal cases tracked by protocol agent |',
           '| Latency | Integrated original nonTTY16 passed including percentile numeric/monotonic and invalid-list assertions; timing outputs are semantic only |',
           '| RDB/functions-RDB, pipe, eval | Five selected original reference and candidate scenarios passed; RDB restore semantics checked, not literal dump bytes |',
-          '| Stat, replica, LDB | Candidate unresolved; nondeterminism requires semantic assertions |',
+          '| Replica | Original disk/diskless scenario passes; PSYNC partial resync edges unresolved |',
+          '| Stat, LDB | Candidate unresolved; nondeterminism requires semantic assertions |',
           '| Pubsub/tracking pushes | Deterministic push fixture passes; integrated original subscribed TTY and nonTTY both pass; wider async ordering unresolved |',
-          '| Malformed protocol/connection errors/timeouts | GAP |',
+          '| Malformed protocol/connection errors/timeouts | Finite frame35 reference-self passes; candidate parity under validation; wider cases GAP |',
           '', '## Upstream migration inventory', '',
           'Read the pinned integration, cluster, support and hint files. The support helper strips trailing newlines; this harness preserves them. No server-engine tests count as CLI coverage. Pure rendering assertions are being migrated by the protocol agent; these external tests remain independent.', '',
           'Integration mappings: lines 378–393 → `real-repl-quotes`, `real-repl-invalid`, `real-repl-adjacent`; lines 496–510 and 607–621 → `real-stdin-binary`, `real-stdin-tag`; lines 587–594 → `real-quoted-input`; lines 1539–1615 → all eight `real-uri-*` cases (original PONG/NOAUTH assertions retained). These are adaptations to raw byte and server-state checks, not claims that each original Tcl assertion was ported verbatim.', '',
-          'Original unchanged suite execution: reference integration/redis-cli exit0 with 91 assertions; candidate timed out at 45s after eight interactive reverse-search/history failures. See tasks/testing-report.md for retained manifests. Full original reference and integrated candidate cluster unit both passed 20 scenarios; earlier option rejection remains historical evidence. Execution does not mean migration of every assertion into this repository. Named outcomes with exact binary hashes are retained in tests/upstream-results.json; historical outcomes refer to their recorded build, not every future candidate.', '',
+          'Original unchanged suite execution: reference and one immutable integrated candidate both complete integration/redis-cli91/91 with exit0. Historical initial editor failures are retained. The separate TLS reference completes82/82 (nine upstream-guarded exclusions). Passing these original suites does not prove all-option or byte parity. See tasks/testing-report.md for retained manifests. Full original reference and integrated candidate cluster unit both passed 20 scenarios; earlier option rejection remains historical evidence. Execution does not mean migration of every assertion into this repository. Named outcomes with exact binary hashes are retained in tests/upstream-results.json; historical outcomes refer to their recorded build, not every future candidate.', '',
           'Every upstream declaration below remains unmigrated unless explicitly mapped above. Loop-generated variants also remain gaps; listing declarations is not a count of runtime tests.', '', '| Source:line | Upstream declaration | Status |', '|---|---|---|']
 for path in ['tests/integration/redis-cli.tcl', 'tests/unit/cluster/cli.tcl', 'tests/support/cli.tcl', 'tests/assets/test_cli_hint_suite.txt']:
     for number, line in enumerate(source(path).splitlines(), 1):
