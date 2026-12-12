@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Build the pinned upstream from an archive, never inside its checkout."""
+import hashlib
+import json
+import pathlib
+import shutil
+import subprocess
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+pin = json.loads((ROOT / 'docs/reference.json').read_text())
+sha = subprocess.check_output(['git', '-C', pin['source'], 'rev-parse', pin['commit']]).decode().strip()
+work = ROOT / '.reference'
+work.mkdir(exist_ok=True)
+archive = subprocess.Popen(['git', '-C', pin['source'], 'archive', sha], stdout=subprocess.PIPE)
+subprocess.run(['tar', '-x', '-C', str(work)], stdin=archive.stdout, check=True)
+archive.stdout.close()
+if archive.wait():
+    raise SystemExit('git archive failed')
+# Override the Makefile's release_hdr shell evaluation: an archive has no
+# .git and upstream's script otherwise discovers the enclosing worktree.
+(work / 'src/release.h').write_text(
+    '#define REDIS_GIT_SHA1 "' + sha[:8] + '"\n'
+    '#define REDIS_GIT_DIRTY "0"\n'
+    '#define REDIS_BUILD_ID "pinned-reference"\n'
+    '#include "version.h"\n'
+    '#define REDIS_BUILD_ID_RAW REDIS_VERSION REDIS_BUILD_ID REDIS_GIT_DIRTY REDIS_GIT_SHA1\n')
+(work / 'src/release.o').unlink(missing_ok=True)
+flags = ['MALLOC=libc', 'BUILD_TLS=no', 'OPT=-O2', 'release_hdr=']
+with (work / 'build.log').open('wb') as log:
+    subprocess.run(['make', '-C', str(work / 'src'), '-j4', *flags, 'redis-cli', 'redis-server'], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=600)
+out = pathlib.Path('/root/code/redis-cli-rs/artifacts/reference')
+out.mkdir(parents=True, exist_ok=True)
+manifest = {'source': pin['source'], 'commit': sha, 'flags': flags, 'binaries': {}}
+for name in ('redis-cli', 'redis-server'):
+    shutil.copy2(work / 'src' / name, out / name)
+    manifest['binaries'][name] = {'path': str(out / name), 'sha256': hashlib.sha256((out / name).read_bytes()).hexdigest()}
+manifest['reported_version'] = subprocess.check_output([str(out / 'redis-cli'), '--version']).decode().strip()
+manifest['release_metadata'] = {'git_sha1': sha[:8], 'dirty': '0', 'build_id': 'pinned-reference'}
+(out / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+print(out)
