@@ -188,7 +188,7 @@ fn reconnecting(
 ) -> Result<Reply> {
     let mut tries = 0u64;
     loop {
-        match session.command(command) {
+        match pipe_result(session.command(command)) {
             Ok(reply) => {
                 if tries > 0 {
                     out.write_all(b"\r\x1b[0K")?;
@@ -221,12 +221,121 @@ fn reconnecting(
     }
 }
 
+struct RawOutput;
+impl Write for RawOutput {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        // SAFETY: fd1 is stdout; bytes remains valid throughout write.
+        let n = unsafe { libc::write(1, bytes.as_ptr().cast(), bytes.len()) };
+        if n < 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(n as usize)
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+struct PipeGuard {
+    previous: libc::sighandler_t,
+}
+impl PipeGuard {
+    fn new() -> Self {
+        // SAFETY: noninteractive upstream modes retain SIGPIPE's default action.
+        Self {
+            previous: unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) },
+        }
+    }
+}
+impl Drop for PipeGuard {
+    fn drop(&mut self) {
+        // SAFETY: restore the handler saved at mode entry.
+        unsafe {
+            libc::signal(libc::SIGPIPE, self.previous);
+        }
+    }
+}
+fn pipe_result<T>(result: io::Result<T>) -> io::Result<T> {
+    if result
+        .as_ref()
+        .is_err_and(|error| error.kind() == io::ErrorKind::BrokenPipe)
+    {
+        // SAFETY: std TCP writes suppress SIGPIPE; hiredis send(flags=0) does
+        // not. Raise its equivalent while the mode's default guard is active.
+        unsafe {
+            libc::raise(libc::SIGPIPE);
+        }
+    }
+    result
+}
+struct COutput<'a, W: Write> {
+    writer: &'a mut W,
+    line_buffered: bool,
+    capacity: usize,
+    pending: Vec<u8>,
+}
+impl<'a, W: Write> COutput<'a, W> {
+    fn new(writer: &'a mut W, line_buffered: bool, capacity: usize) -> Self {
+        Self {
+            writer,
+            line_buffered,
+            capacity: capacity.max(1),
+            pending: Vec::new(),
+        }
+    }
+}
+impl<W: Write> Write for COutput<'_, W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            if self.pending.len() == self.capacity {
+                self.flush()?;
+            }
+            let mut take = rest.len().min(self.capacity - self.pending.len());
+            if self.line_buffered
+                && let Some(index) = rest[..take].iter().position(|b| *b == b'\n')
+            {
+                take = index + 1;
+            }
+            self.pending.extend_from_slice(&rest[..take]);
+            rest = &rest[take..];
+            if self.line_buffered && self.pending.last() == Some(&b'\n') {
+                self.flush()?;
+            }
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.writer.write_all(&self.pending)?;
+        self.pending.clear();
+        self.writer.flush()
+    }
+}
+fn stdout_buffer_size() -> usize {
+    #[cfg(unix)]
+    {
+        // SAFETY: fstat initializes this valid stat allocation on success.
+        let mut status = unsafe { std::mem::zeroed::<libc::stat>() };
+        // SAFETY: fd1 is stdout; the stat pointer is writable and initialized.
+        if unsafe { libc::fstat(1, &mut status) } == 0
+            && status.st_blksize > 0
+            && status.st_blksize < 8192
+        {
+            return status.st_blksize as usize;
+        }
+    }
+    8192
+}
+
 pub fn run(
     session: Option<&mut Session>,
     config: &Config,
     options: &ExtraOptions,
 ) -> io::Result<u8> {
-    let mut out = io::stdout().lock();
+    let _pipe = PipeGuard::new();
+    let terminal = io::stdout().is_terminal();
+    let mut raw_output = RawOutput;
+    let mut out = COutput::new(&mut raw_output, terminal, stdout_buffer_size());
     let mut err = io::stderr().lock();
     let result = if options.latency_dist {
         match session {
@@ -254,9 +363,14 @@ pub fn run(
         Ok(())
     };
     match result {
-        Ok(()) => Ok(0),
+        Ok(()) => {
+            out.flush()?;
+            Ok(0)
+        }
         Err(Failure(message)) => {
             err.write_all(&message)?;
+            // C exit flushes pending stdout only after the stderr diagnostic.
+            out.flush()?;
             Ok(1)
         }
     }
@@ -357,7 +471,18 @@ fn info_field<'a>(info: &'a [u8], field: &[u8]) -> Option<&'a [u8]> {
 fn long_info(info: &[u8], field: &[u8]) -> i64 {
     info_field(info, field).map(integer).unwrap_or(i64::MIN)
 }
-fn human(n: i64) -> String {
+fn human(n: i64, previous: &str) -> String {
+    // Preserve the pinned bytesToHuman buffer behavior at its boundaries.
+    if n == i64::MIN {
+        return "--9223372036854775808B".to_owned();
+    }
+    if n.unsigned_abs() >= 1u64 << 50 {
+        return if n < 0 {
+            format!("-{}", previous.get(1..).unwrap_or(""))
+        } else {
+            previous.to_owned()
+        };
+    }
     let negative = n < 0;
     let magnitude = n.unsigned_abs();
     let mut s = if magnitude < 1024 {
@@ -384,7 +509,7 @@ fn stat_row(info: &[u8], databases: i32, requests: &mut i64) -> Vec<u8> {
             keys = keys.wrapping_add(n);
         }
     }
-    let memory = human(long_info(info, b"used_memory"));
+    let memory = human(long_info(info, b"used_memory"), &keys.to_string());
     let clients = long_info(info, b"connected_clients");
     let blocked = long_info(info, b"blocked_clients");
     let current = long_info(info, b"total_commands_processed");
@@ -412,7 +537,7 @@ fn stat_row(info: &[u8], databases: i32, requests: &mut i64) -> Vec<u8> {
     .into_bytes()
 }
 fn databases(session: &mut Session, err: &mut impl Write) -> Result<i32> {
-    let reply = session.command(&args(&[b"CONFIG", b"GET", b"databases"]))?;
+    let reply = pipe_result(session.command(&args(&[b"CONFIG", b"GET", b"databases"])))?;
     match reply {
         Reply::Error(e) => {
             err.write_all(
@@ -462,7 +587,6 @@ fn stat(
         }
         i = i.wrapping_add(1);
         out.write_all(&stat_row(info, count, &mut requests))?;
-        out.flush()?;
         pause(interval);
     }
 }
@@ -551,27 +675,29 @@ fn lru(session: &mut Session, size: i64, out: &mut impl Write, err: &mut impl Wr
         let start = now() / 1000;
         let (mut hits, mut misses) = (0i64, 0i64);
         while now() / 1000 - start < 1000 {
+            let mut batch = Vec::new();
             for _ in 0..250 {
                 let mut value = [0; 5];
                 for c in &mut value {
                     *c = b'A' + (rng.next() % u32::from(b'z' - b'A')) as u8;
                 }
                 let key = lru_key(size, &mut rng);
-                session
-                    .send(&args(&[b"SET", &key, &value]))
-                    .map_err(|_| failure(&[b"I/O error during LRU test\n"]))?;
+                crate::resp::write_command(&mut batch, &args(&[b"SET", &key, &value]))?;
             }
+            pipe_result(session.write_raw(&batch))
+                .map_err(|_| failure(&[b"I/O error during LRU test\n"]))?;
             for _ in 0..250 {
                 let _reply = session
                     .read()
                     .map_err(|_| failure(&[b"I/O error during LRU test\n"]))?;
             }
+            batch.clear();
             for _ in 0..250 {
                 let key = lru_key(size, &mut rng);
-                session
-                    .send(&args(&[b"GET", &key]))
-                    .map_err(|_| failure(&[b"I/O error during LRU test\n"]))?;
+                crate::resp::write_command(&mut batch, &args(&[b"GET", &key]))?;
             }
+            pipe_result(session.write_raw(&batch))
+                .map_err(|_| failure(&[b"I/O error during LRU test\n"]))?;
             for _ in 0..250 {
                 match session
                     .read()
@@ -584,7 +710,6 @@ fn lru(session: &mut Session, size: i64, out: &mut impl Write, err: &mut impl Wr
             }
         }
         out.write_all(&lru_row(hits, misses))?;
-        out.flush()?;
     }
 }
 
@@ -743,6 +868,90 @@ impl Recall {
         out
     }
 }
+fn hexadecimal_float(bytes: &[u8]) -> Option<f64> {
+    let mut i = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    let negative = bytes.first() == Some(&b'-');
+    if bytes.get(i) != Some(&b'0') || !matches!(bytes.get(i + 1), Some(b'x' | b'X')) {
+        return None;
+    }
+    i += 2;
+    let mut point = false;
+    let mut fraction = 0i64;
+    let mut digits = 0usize;
+    let mut significant = 0i64;
+    let mut retained = 0u32;
+    let mut mantissa = 0u128;
+    let mut sticky = false;
+    while let Some(&b) = bytes.get(i) {
+        let digit = match b {
+            b'0'..=b'9' => u128::from(b - b'0'),
+            b'a'..=b'f' => u128::from(b - b'a' + 10),
+            b'A'..=b'F' => u128::from(b - b'A' + 10),
+            b'.' if !point => {
+                point = true;
+                i += 1;
+                continue;
+            }
+            _ => break,
+        };
+        digits += 1;
+        if point {
+            fraction = fraction.saturating_add(1);
+        }
+        if significant > 0 || digit != 0 {
+            significant = significant.saturating_add(1);
+            if retained < 32 {
+                mantissa = (mantissa << 4) | digit;
+                retained += 1;
+            } else if digit != 0 {
+                sticky = true;
+            }
+        }
+        i += 1;
+    }
+    if digits == 0 {
+        return None;
+    }
+    if mantissa == 0 {
+        return Some(if negative { -0.0 } else { 0.0 });
+    }
+    let exponent = if matches!(bytes.get(i), Some(b'p' | b'P')) {
+        let text = &bytes[i + 1..];
+        let offset = usize::from(matches!(text.first(), Some(b'+' | b'-')));
+        if text.get(offset).is_some_and(u8::is_ascii_digit) {
+            integer(text)
+        } else {
+            0
+        }
+    } else {
+        0
+    };
+    let scale = exponent
+        .saturating_sub(fraction.saturating_mul(4))
+        .saturating_add(
+            significant
+                .saturating_sub(i64::from(retained))
+                .saturating_mul(4),
+        );
+    let bits = 128 - mantissa.leading_zeros();
+    if sticky && bits > 53 {
+        let shift = bits - 53;
+        let mask = (1u128 << shift) - 1;
+        if mantissa & mask == 1u128 << (shift - 1) {
+            mantissa = mantissa.saturating_add(1);
+        }
+    }
+    let value = if scale > 1023 {
+        f64::INFINITY
+    } else if scale < -1280 {
+        0.0
+    } else if scale < -1022 {
+        (mantissa as f64 * 2f64.powi(-1022)) * 2f64.powi((scale + 1022) as i32)
+    } else {
+        mantissa as f64 * 2f64.powi(scale as i32)
+    };
+    Some(if negative { -value } else { value })
+}
 fn float_value(bytes: &[u8]) -> f64 {
     let bytes = cstr(bytes);
     let start = bytes
@@ -750,17 +959,99 @@ fn float_value(bytes: &[u8]) -> f64 {
         .position(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n' | 11 | 12))
         .unwrap_or(bytes.len());
     let bytes = &bytes[start..];
-    // Redis emits decimal vector components; longest successfully parsed
-    // prefix mirrors atof for those values and for inf/nan spellings.
-    for end in (1..=bytes.len()).rev() {
-        if let Ok(text) = std::str::from_utf8(&bytes[..end])
-            && let Ok(value) = text.parse::<f64>()
+    if let Some(value) = hexadecimal_float(bytes) {
+        return value;
+    }
+    let negative = bytes.first() == Some(&b'-');
+    let mut end = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    let special = &bytes[end..];
+    if special
+        .get(..3)
+        .is_some_and(|s| s.eq_ignore_ascii_case(b"inf"))
+    {
+        return if negative {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        };
+    }
+    if special
+        .get(..3)
+        .is_some_and(|s| s.eq_ignore_ascii_case(b"nan"))
+    {
+        let mut payload = 0u64;
+        if special.get(3) == Some(&b'(')
+            && let Some(close) = special[4..].iter().position(|b| *b == b')')
         {
-            return value;
+            let text = &special[4..4 + close];
+            let (base, digits) = if text.starts_with(b"0x") || text.starts_with(b"0X") {
+                (16, &text[2..])
+            } else if text.starts_with(b"0") {
+                (8, text)
+            } else {
+                (10, text)
+            };
+            let mut n = 0u64;
+            let mut valid = !digits.is_empty();
+            for b in digits {
+                let digit = match b {
+                    b'0'..=b'9' => u64::from(b - b'0'),
+                    b'a'..=b'f' => u64::from(b - b'a' + 10),
+                    b'A'..=b'F' => u64::from(b - b'A' + 10),
+                    _ => {
+                        valid = false;
+                        break;
+                    }
+                };
+                if digit >= base {
+                    valid = false;
+                    break;
+                }
+                n = n.saturating_mul(base).saturating_add(digit);
+            }
+            if valid {
+                payload = n & 0x000f_ffff_ffff_ffff;
+            }
+        }
+        return f64::from_bits(
+            0x7ff8_0000_0000_0000 | payload | if negative { 1 << 63 } else { 0 },
+        );
+    }
+    let mut digits = 0;
+    while bytes.get(end).is_some_and(u8::is_ascii_digit) {
+        digits += 1;
+        end += 1;
+    }
+    if bytes.get(end) == Some(&b'.') {
+        end += 1;
+        while bytes.get(end).is_some_and(u8::is_ascii_digit) {
+            digits += 1;
+            end += 1;
         }
     }
-    0.0
+    if digits == 0 {
+        return 0.0;
+    }
+    if matches!(bytes.get(end), Some(b'e' | b'E')) {
+        let exponent_start = end;
+        end += 1;
+        if matches!(bytes.get(end), Some(b'+' | b'-')) {
+            end += 1;
+        }
+        let before = end;
+        while bytes.get(end).is_some_and(u8::is_ascii_digit) {
+            end += 1;
+        }
+        if before == end {
+            end = exponent_start;
+        }
+    }
+    std::str::from_utf8(&bytes[..end])
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0.0)
 }
+
 fn mixed_query(vectors: &[Vec<f64>], dim: usize, rng: &mut Random) -> Vec<u8> {
     let mut query = Vec::with_capacity(dim.saturating_mul(4));
     for component in 0..dim {
@@ -908,6 +1199,22 @@ fn vset_recall(
 mod tests {
     use super::*;
     #[test]
+    fn redirected_output_waits_for_full_buffer_or_explicit_flush() {
+        // Minimal --stat + SIGINT regression: source pipe stdio retains rows;
+        // a default signal never flushes those bytes. Newline alone is not a
+        // flush boundary when stdout is redirected, including FAKETTY.
+        let mut writer = Vec::new();
+        let mut out = COutput::new(&mut writer, false, 4);
+        out.write_all(b"a\n").unwrap();
+        assert!(out.writer.is_empty());
+        out.write_all(b"bc").unwrap();
+        assert!(out.writer.is_empty());
+        out.write_all(b"z").unwrap();
+        assert_eq!(out.writer, b"a\nbc");
+        out.flush().unwrap();
+        assert_eq!(out.writer, b"a\nbcz");
+    }
+    #[test]
     fn flags_defaults_and_independent_tunings() {
         let mut o = ExtraOptions::default();
         assert!(!o.enabled());
@@ -989,6 +1296,38 @@ mod tests {
         let row = stat_row(info, 2, &mut r);
         assert!(row.windows(7).any(|w| w == b"20 (+0)"));
         assert_eq!(long_info(info, b"missing"), i64::MIN);
+    }
+    #[test]
+    fn stat_extreme_memory_retains_previous_buffer_contents() {
+        for (memory, prefix) in [
+            (
+                b"1125899906842624".as_slice(),
+                b"123        123      ".as_slice(),
+            ),
+            (b"-1125899906842624", b"123        -23      "),
+        ] {
+            let info = [b"used_memory:".as_slice(), memory, b"\r\ndb0:keys=123\r\n"].concat();
+            assert!(stat_row(&info, 1, &mut 0).starts_with(prefix));
+        }
+    }
+    #[test]
+    fn empty_info_retains_pinned_missing_memory_rendering() {
+        // Minimal controlled INFO-empty differential. LONG_MIN negation in
+        // pinned x86 C leaves it negative, producing the observed double '-'.
+        assert_eq!(stat_row(b"",2,&mut 0),b"0          --9223372036854775808B -9223372036854775808-9223372036854775808-9223372036854775808 (+0) -9223372036854775808\n");
+    }
+    #[test]
+    fn vector_components_accept_c_hexadecimal_float_prefix() {
+        assert_eq!(float_value(b"0x1.8p1tail"), 3.0);
+        assert_eq!(float_value(b" -0X1.8p-1tail"), -0.75);
+        assert_eq!(float_value(b"0x10suffix"), 16.0);
+        assert_eq!(float_value(b"0x1p 2"), 1.0);
+        assert_eq!(
+            (float_value(b"nan(0x123456789abc)") as f32).to_bits(),
+            0x7fc091a2
+        );
+        assert_eq!((float_value(b"0x1p-149") as f32).to_bits(), 1);
+        assert_eq!(float_value(b"-0x0p99999").to_bits(), (-0.0f64).to_bits());
     }
     #[test]
     fn mixed_fp32_query_and_c_string_overlap() {
