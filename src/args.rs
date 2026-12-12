@@ -1,0 +1,409 @@
+//! Argument parsing for the pinned, non-TLS upstream Redis CLI.
+use std::ffi::OsString;
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub host: String,
+    pub port: u16,
+    pub socket: Option<String>,
+    pub user: Option<Vec<u8>>,
+    pub auth: Option<Vec<u8>>,
+    pub db: i64,
+    pub resp3: bool,
+    pub output: Option<String>,
+    pub delimiter: Vec<u8>,
+    pub bulk_delimiter: Vec<u8>,
+    pub stdin_last: bool,
+    pub stdin_tag: Option<Vec<u8>>,
+    pub quoted_input: bool,
+    pub repeat: i64,
+    /// Repeat interval in seconds. Upstream truncates to integer microseconds.
+    pub interval: f64,
+    pub cluster: bool,
+    pub exit_on_error: bool,
+    pub no_auth_warning: bool,
+    pub command: Vec<Vec<u8>>,
+    /// Authoritative connection bytes; String fields are display conveniences.
+    pub host_bytes: Vec<u8>,
+    pub socket_bytes: Option<Vec<u8>>,
+    /// Explicit -2 and -3 are kept separately from JSON's implied RESP3.
+    pub resp2: bool,
+    pub resp3_explicit: bool,
+    /// Emit to stderr before connecting, never for REDISCLI_AUTH alone.
+    pub warnings: Vec<u8>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Action {
+    Run(Config),
+    Help,
+    Version,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            host: "127.0.0.1".into(),
+            host_bytes: b"127.0.0.1".to_vec(),
+            port: 6379,
+            socket: None,
+            socket_bytes: None,
+            user: None,
+            auth: None,
+            db: 0,
+            resp3: false,
+            output: None,
+            delimiter: b"\n".to_vec(),
+            bulk_delimiter: b"\n".to_vec(),
+            stdin_last: false,
+            stdin_tag: None,
+            quoted_input: false,
+            repeat: 1,
+            interval: 0.0,
+            cluster: false,
+            exit_on_error: false,
+            no_auth_warning: false,
+            command: Vec::new(),
+            resp2: false,
+            resp3_explicit: false,
+            warnings: Vec::new(),
+        }
+    }
+}
+
+#[cfg(unix)]
+fn bytes(s: OsString) -> Vec<u8> {
+    use std::os::unix::ffi::OsStringExt;
+    s.into_vec()
+}
+#[cfg(not(unix))]
+fn bytes(s: OsString) -> Vec<u8> {
+    s.to_string_lossy().as_bytes().to_vec()
+}
+
+const AUTH_WARNING: &[u8] = b"Warning: Using a password with '-a' or '-u' option on the command line interface may not be safe.\n";
+
+/// Parse argv excluding the executable. Errors are complete stderr bytes.
+/// Command arguments remain quoted until the caller prepares the command,
+/// preserving upstream connection-before-quoted-input-error ordering.
+pub fn parse(args: Vec<OsString>) -> Result<Action, Vec<u8>> {
+    let args: Vec<Vec<u8>> = args.into_iter().map(bytes).collect();
+    let mut c = Config::default();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_slice();
+        let value = args.get(i + 1);
+        match arg {
+            b"--help" => return Ok(Action::Help),
+            b"-h" if value.is_none() => return Ok(Action::Help),
+            b"-v" | b"--version" => return Ok(Action::Version),
+            b"-x" => c.stdin_last = true,
+            b"--raw" => c.output = Some("raw".into()),
+            b"--no-raw" => c.output = Some("standard".into()),
+            b"--csv" => c.output = Some("csv".into()),
+            b"--json" | b"--quoted-json" => {
+                c.output = Some(String::from_utf8_lossy(&arg[2..]).into_owned());
+                c.resp3 = true;
+            }
+            b"--quoted-input" => c.quoted_input = true,
+            b"--no-auth-warning" => c.no_auth_warning = true,
+            b"-2" => c.resp2 = true,
+            b"-3" => {
+                c.resp3 = true;
+                c.resp3_explicit = true;
+            }
+            b"-c" => c.cluster = true,
+            b"-e" => c.exit_on_error = true,
+            b"-h" | b"-p" | b"-s" | b"-r" | b"-i" | b"-n" | b"-a" | b"--pass" | b"--user"
+            | b"-u" | b"-X" | b"-d" | b"-D"
+                if value.is_some() =>
+            {
+                i += 1;
+                let v = &args[i];
+                match arg {
+                    b"-h" => {
+                        c.host_bytes = v.clone();
+                        c.host = String::from_utf8_lossy(v).into_owned();
+                    }
+                    b"-p" => c.port = port(v)?,
+                    b"-s" => {
+                        c.socket_bytes = Some(v.clone());
+                        c.socket = Some(String::from_utf8_lossy(v).into_owned());
+                    }
+                    b"-r" => c.repeat = integer(v),
+                    b"-i" => c.interval = float_prefix(v),
+                    b"-n" => c.db = i64::from(integer(v) as i32),
+                    b"-a" | b"--pass" => c.auth = Some(v.clone()),
+                    b"--user" => c.user = Some(v.clone()),
+                    b"-u" => uri(v, &mut c)?,
+                    b"-X" => c.stdin_tag = Some(v.clone()),
+                    b"-d" => c.delimiter = v.clone(),
+                    b"-D" => c.bulk_delimiter = v.clone(),
+                    _ => unreachable!(),
+                }
+            }
+            _ if arg.starts_with(b"-") => {
+                let mut err = b"Unrecognized option or bad number of args for: '".to_vec();
+                err.extend_from_slice(arg);
+                err.extend_from_slice(b"'\n");
+                return Err(err);
+            }
+            _ => {
+                c.command = args[i..].to_vec();
+                break;
+            }
+        }
+        i += 1;
+    }
+    if c.socket.is_some() && c.cluster {
+        return Err(b"Options -c and -s are mutually exclusive.\n".to_vec());
+    }
+    if c.resp2 && c.resp3_explicit {
+        return Err(b"Options -2 and -3 are mutually exclusive.\n".to_vec());
+    }
+    if !c.no_auth_warning && c.auth.is_some() {
+        c.warnings.extend_from_slice(AUTH_WARNING);
+    }
+    if c.stdin_last && c.stdin_tag.is_some() {
+        c.warnings
+            .extend_from_slice(b"Options -x and -X are mutually exclusive.\n");
+        return Err(c.warnings);
+    }
+    if c.auth.is_none() {
+        c.auth = std::env::var_os("REDISCLI_AUTH").map(bytes);
+    }
+    if c.resp2 {
+        c.resp3 = false;
+    }
+    Ok(Action::Run(c))
+}
+
+// strtoll(..., NULL, 10): whitespace, sign, decimal prefix, saturation.
+fn integer(v: &[u8]) -> i64 {
+    let mut i = 0;
+    while i < v.len() && v[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let negative = v.get(i) == Some(&b'-');
+    if negative || v.get(i) == Some(&b'+') {
+        i += 1;
+    }
+    let mut n = 0_u64;
+    let cap = i64::MAX as u64 + u64::from(negative);
+    while let Some(c @ b'0'..=b'9') = v.get(i) {
+        n = n
+            .saturating_mul(10)
+            .saturating_add(u64::from(c - b'0'))
+            .min(cap);
+        i += 1;
+    }
+    if negative {
+        (n as i128).neg() as i64
+    } else {
+        n as i64
+    }
+}
+
+fn port(v: &[u8]) -> Result<u16, Vec<u8>> {
+    u16::try_from(integer(v) as i32).map_err(|_| b"Invalid server port.\n".to_vec())
+}
+
+fn float_prefix(v: &[u8]) -> f64 {
+    let s = String::from_utf8_lossy(v);
+    let s = s.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    // Trying successively shorter prefixes also handles an incomplete exponent.
+    for end in (1..=s.len()).rev() {
+        if s.is_char_boundary(end) {
+            if let Ok(n) = s[..end].parse::<f64>() {
+                return n;
+            }
+        }
+    }
+    0.0
+}
+
+fn percent(v: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < v.len() {
+        if v[i] == b'%' {
+            if i + 1 >= v.len() {
+                return Err(b"Incomplete URI encoding\n".to_vec());
+            }
+            let h = v.get(i + 1).and_then(|c| (*c as char).to_digit(16));
+            let l = v.get(i + 2).and_then(|c| (*c as char).to_digit(16));
+            match (h, l) {
+                (Some(h), Some(l)) => out.push((h * 16 + l) as u8),
+                _ => return Err(b"Illegal character in URI encoding\n".to_vec()),
+            }
+            i += 3;
+        } else {
+            out.push(v[i]);
+            i += 1;
+        }
+    }
+    Ok(out)
+}
+
+fn uri(v: &[u8], c: &mut Config) -> Result<(), Vec<u8>> {
+    if v.get(..9)
+        .is_some_and(|s| s.eq_ignore_ascii_case(b"rediss://"))
+    {
+        return Err(
+            b"rediss:// is only supported when redis-cli is compiled with OpenSSL\n".to_vec(),
+        );
+    }
+    if !v
+        .get(..8)
+        .is_some_and(|s| s.eq_ignore_ascii_case(b"redis://"))
+    {
+        return Err(b"Invalid URI scheme\n".to_vec());
+    }
+    let mut rest = &v[8..];
+    if let Some(at) = rest.iter().position(|&c| c == b'@') {
+        let mut auth = &rest[..at];
+        if let Some(colon) = auth.iter().position(|&c| c == b':') {
+            c.user = if colon == 0 {
+                None
+            } else {
+                Some(percent(&auth[..colon])?)
+            };
+            auth = &auth[colon + 1..];
+        }
+        c.auth = if auth.is_empty() {
+            None
+        } else {
+            Some(percent(auth)?)
+        };
+        rest = &rest[at + 1..];
+    }
+    if rest.is_empty() {
+        return Ok(());
+    }
+    let path = rest.iter().position(|&c| c == b'/');
+    if rest[0] != b'/' {
+        let mut host = &rest[..path.unwrap_or(rest.len())];
+        if rest[0] == b'[' {
+            host = &host[1..];
+            if let Some(close) = rest.iter().position(|&c| c == b']') {
+                if rest.get(close + 1) == Some(&b':') {
+                    c.port = port(&rest[close + 2..])?;
+                }
+                host = &rest[1..close];
+            }
+        } else if let Some(colon) = rest.iter().position(|&c| c == b':') {
+            c.port = port(&rest[colon + 1..])?;
+            host = &rest[..colon];
+        }
+        c.host_bytes = host.to_vec();
+        c.host = String::from_utf8_lossy(host).into_owned();
+    }
+    if let Some(path) = path {
+        if path + 1 < rest.len() {
+            c.db = i64::from(integer(&rest[path + 1..]) as i32);
+        }
+    }
+    Ok(())
+}
+
+use std::ops::Neg;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn run(argv: &[&str]) -> Config {
+        match parse(argv.iter().map(OsString::from).collect()).unwrap() {
+            Action::Run(c) => c,
+            _ => panic!("expected Run"),
+        }
+    }
+    #[test]
+    fn command_stops_option_parsing() {
+        let c = run(&["-p", "6380tail", "SET", "--raw", "-x"]);
+        assert_eq!(c.port, 6380);
+        assert_eq!(
+            c.command,
+            [b"SET".to_vec(), b"--raw".to_vec(), b"-x".to_vec()]
+        );
+        assert!(!c.stdin_last);
+    }
+    #[test]
+    fn numeric_prefix_and_overflow() {
+        assert_eq!(integer(b" -123tail"), -123);
+        assert_eq!(integer(b"9223372036854775808"), i64::MAX);
+        assert_eq!(integer(b"-9223372036854775809"), i64::MIN);
+        assert_eq!(run(&["-p", "4294967297"]).port, 1);
+        assert_eq!(run(&["-r", "-2", "-i", "0.25tail"]).interval, 0.25);
+        assert_eq!(
+            parse(vec!["-p".into(), "-1".into()]).unwrap_err(),
+            b"Invalid server port.\n"
+        );
+    }
+    #[test]
+    fn output_and_resp_precedence() {
+        let c = run(&["--json", "--raw", "-2"]);
+        assert_eq!(c.output.as_deref(), Some("raw"));
+        assert!(!c.resp3);
+        assert_eq!(
+            parse(vec!["-2".into(), "-3".into()]).unwrap_err(),
+            b"Options -2 and -3 are mutually exclusive.\n"
+        );
+    }
+    #[test]
+    fn delimiters_and_stdin_tag_are_bytes() {
+        let c = run(&["-d", "|", "-D", ":", "-X", "tag", "SET", "k", "tag"]);
+        assert_eq!(c.delimiter, b"|");
+        assert_eq!(c.bulk_delimiter, b":");
+        assert_eq!(c.stdin_tag.as_deref(), Some(b"tag".as_slice()));
+    }
+    // Redis 666220065 tests/integration/redis-cli.tcl: "Options -X with illegal argument".
+    #[test]
+    fn upstream_stdin_conflicts() {
+        assert_eq!(
+            parse(vec!["-x".into(), "-X".into(), "tag".into()]).unwrap_err(),
+            b"Options -x and -X are mutually exclusive.\n"
+        );
+        assert_eq!(
+            parse(vec!["-X".into()]).unwrap_err(),
+            b"Unrecognized option or bad number of args for: '-X'\n"
+        );
+    }
+    #[test]
+    fn uri_percent_decoding_and_ipv6() {
+        let c = run(&["--no-auth-warning", "-u", "REDIS://a%00:%ff@[::1]:6381/2"]);
+        assert_eq!(c.user, Some(vec![b'a', 0]));
+        assert_eq!(c.auth, Some(vec![255]));
+        assert_eq!((c.host.as_str(), c.port, c.db), ("::1", 6381, 2));
+    }
+    #[test]
+    fn uri_errors_are_exact() {
+        for (uri, err) in [
+            ("http://x", "Invalid URI scheme\n"),
+            ("redis://a%@x", "Incomplete URI encoding\n"),
+            ("redis://a%f@x", "Illegal character in URI encoding\n"),
+            (
+                "rediss://x",
+                "rediss:// is only supported when redis-cli is compiled with OpenSSL\n",
+            ),
+        ] {
+            assert_eq!(
+                parse(vec!["-u".into(), uri.into()]).unwrap_err(),
+                err.as_bytes()
+            );
+        }
+    }
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_argv_preserved() {
+        use std::os::unix::ffi::OsStringExt;
+        let argv = vec![
+            OsString::from("SET"),
+            OsString::from_vec(vec![255]),
+            OsString::from_vec(vec![254]),
+        ];
+        let Action::Run(c) = parse(argv).unwrap() else {
+            panic!()
+        };
+        assert_eq!(c.command, vec![b"SET".to_vec(), vec![255], vec![254]]);
+    }
+}
