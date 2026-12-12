@@ -24,9 +24,17 @@ python3 tools/differential.py \
 
 Repeat with `--pty` for command stdout attached to a terminal; that does not cover a fully interactive stdin terminal. Always validate the harness against the official reference itself before accepting a candidate run. Tests compare bytes without normalization and retain transcripts, process results and server-state evidence.
 
-Current foundations include byte-safe RESP2/3, standard/raw/CSV/JSON/quoted-JSON output, a subset of CLI switches and URI/auth handling, persistent ordinary commands and piped REPL, and basic cluster redirection. Tests migrate upstream quote, URI, reply formatting and hiredis parser assertions with provenance. Partial coverage is not support for all edge cases.
+Implemented families include RESP2/3 and all output formats, binary arguments and URI/authentication, interactive editing/history/search/hints/preferences, TLS (optional feature), cluster routing and management, scan/key analysis, latency and diagnostic modes, pipe, replication/RDB/functions transfer, and Lua debugging. The option audit exercises all 105 pinned upstream option spellings in both build variants. Implemented paths still require edge-case validation.
 
-Open work includes full interactive editing/history/hints/preferences/signals, TLS and platform/build variants, connection and retry edge cases, all diagnostic tools, pipe, replication/RDB, Lua debugging, cluster management, exact parser acceptance limits and remaining upstream regressions. See [compatibility rules](docs/compatibility.md), [coverage ledger](docs/coverage.md), [project coordination](tasks/project.md), and [agent reports](tasks/).
+Retained original upstream results include one immutable default build passing all 91 CLI integration scenarios, cluster CLI 20/20, TLS integration 82/82, and CLI-specific TLS identity/shutdown 13/13. These results belong to the recorded binary hashes; they do not establish parity for every input or later build. The [coverage ledger](docs/coverage.md) records test scope and evidence.
+
+Open differences include upstream crash behavior during Lua debugger restart and cluster import reconnection, plus ongoing malformed-input, input-buffering, signal, retry and platform/build audits. Exact compatibility has not been accepted. See [compatibility rules](docs/compatibility.md), [project coordination](tasks/project.md), and [agent reports](tasks/).
+
+Build TLS separately:
+
+```sh
+cargo build --locked --features tls --target-dir target-tls
+```
 
 This is a local Git repository with no remote configured. Publication and licensing are undecided (`publish = false`). Upstream text fixtures carry upstream provenance; this repository does not grant a new license to that material.
 
@@ -39,4 +47,4 @@ python3 tools/run-upstream-tests.py \
   --timeout 180 --artifacts artifacts/upstream
 ```
 
-This suite currently exposes unsupported interactive behavior and is not passing. The wrapper retains original assertions, a manifest and logs, and terminates only its own process group at the deadline. `--suite cluster` selects the original cluster CLI suite; it remains unvalidated.
+The wrapper retains original assertions, a manifest and logs, and terminates only its own process group at the deadline. `--suite cluster` selects the cluster CLI suite; `--tls` enables TLS suites. Each new result must retain the exact candidate binary hash and scope.
