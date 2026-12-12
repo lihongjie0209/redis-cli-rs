@@ -1372,3 +1372,25 @@ SameAallslots/Bnone/noimporters/Case4, explicit safe mappings only7/2/0002/2tail
 no undefined atoi, invalidslot/index, actualRedis/keymutation or newbroadcases.
 Parent sentfullbaselinebeforeproductionrepair changes. Python28tests,
 pycompile/diffcheck pass. No source edits or broadsuite reruns.
+
+
+### Coherent raw-slot repair registered root390d27c acceptance
+
+Parent BOTHBUILDREADY snapshots frozen ONCE at artifacts/cluster-repair-root-ready:
+defaultff05dbd75c036538c7d8f0255d5e3af7b8c0b0326230a39a6cef0ad1790b50a8;
+TLS17fe3beb26b1aca117f82bdefe355e1856930d19c26ec98626268cd4e427abf6.
+Unchanged canonical/aliases/prefix EACH on EACH build:3/3 perbuild, all six
+runnerEXIT0, sourcevalid/reference-self equal and ALL raw comparison fields true.
+Roots artifacts/cluster-repair-root-{canonical,aliases,prefix}-{default,tls}.
+Canonical banners/Case4/STABLE7,2 and Bcounts7,7,2,2; aliases two repair2
+attempts/STABLE2,2 and Bcounts2,2,2,2; prefix one repair2/STABLE and Bcounts2,2.
+Configured-ownerA COUNT empty inALL. Complete stdout/stderr/status/actualRESP,
+perendpointqueries/globalevents/rawmembership/unionwarning and STABLEeffects
+match; allsafe rawstates endclosed. Same source-golden and canonical assertions,
+no production/helperexpectedvalues. Priororder/owner/alias/prefix FAIL receipts
+remain retained; no field filtered or normalized.
+
+Registeredroot receipt separate from owner09eb75c immutable acceptance. No
+backup21/independent8 or original20 repeats (latter has noFIX scenarios), no other
+new scope/probes. TLS-feature uses plainTCP; no broad repair-case3/invalid/OOB/
+overflow/allocator acceptance implied. Await parent nextscope after this receipt.
