@@ -183,6 +183,20 @@ jobs:
           arguments=(--candidate "$binary" --artifacts artifacts/native-smoke)
           if [[ "$FEATURE_SET" == tls ]]; then arguments+=(--tls-feature --tls-assets .ci-tls-reference/tests/tls); fi
           python tools/platform-smoke.py "${arguments[@]}"
+      - name: Native Windows plain pipe contract
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          BUILD_TARGET: ${{ matrix.platform.target }}
+        run: |
+          set -euo pipefail
+          binary="target/$BUILD_TARGET/release/redis-cli.exe"
+          pin=$(python -c 'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$binary")
+          python tools/windows-pipe-regressions.py \
+            --candidate "$binary" --candidate-sha256 "$pin" \
+            --source-baseline data/oracles/windows-pipe-source.json \
+            --source-baseline-sha256 d4567dbbf8db38d1f0b7de152d73120f9ac693b5bd5eeb5bb2b1fc4499c32b88 \
+            --artifacts artifacts/native-plain-pipe
       - name: Verify offline dependency and runtime notices
         shell: bash
         run: |
@@ -396,6 +410,11 @@ jobs:
             artifacts/native-smoke/*/first.stderr
             artifacts/native-linkage.txt
             artifacts/windows-crt-inventory.json
+            artifacts/native-plain-pipe/manifest.json
+            artifacts/native-plain-pipe/summary.json
+            artifacts/native-plain-pipe/*/candidate.json
+            artifacts/native-plain-pipe/*/candidate.stdout
+            artifacts/native-plain-pipe/*/candidate.stderr
       - name: Preserve verified Linux CI packages
         if: success() && runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

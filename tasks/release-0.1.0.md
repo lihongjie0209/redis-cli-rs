@@ -202,3 +202,23 @@ result. This diagnostic workflow is not merged into main.
 
 No0.1.0 tag/release or project-wide cleanup has occurred. The public development
 repository and native CI do not waive full compatibility or native notice gates.
+
+## Second native run and narrow follow-up
+
+Main b9af20fdc0ce15d4db95f47752cae380e2db8eb2 triggered run48987625655.
+Windows MSVC default AND TLS now succeed, including actual encrypted smoke7
+for TLS after the MSYS certificate fix. Linux lanes/upstream/quality remain
+successful. Mac native tests now pass (ARM TLS289+22 observed), but strict
+Clippy exposes a UnixFixture helper compiled on Mac while all its consumers
+are Linux-only. Follow-up scopes only that helper/impl/Drop to Linux, with no
+allow(dead_code), test removal or production change. Native verification remains
+necessary on the next source snapshot.
+
+The exact previously accepted plain-pipe source receipt d4567dbbf8db38d1f0b7de152d73120f9ac693b5bd5eeb5bb2b1fc4499c32b88
+is now tracked unchanged after explicit field privacy review. Its six offline
+guards preserve source/refself/bytes/status/RESP evidence and opaque20 policy.
+Windows native CI additionally runs the existing two strict plain-pipe cases
+against each optimized feature build; no local CLI execution, assertion change
+or DLL/runtime license inference is involved. This measures standalone process
+exit separately from the already passing normal-return smoke, and may expose
+additional real differences rather than declaring all Windows modes accepted.

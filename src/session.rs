@@ -1084,9 +1084,9 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     struct UnixFixture(std::path::PathBuf);
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     impl UnixFixture {
         fn new() -> Self {
             use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1100,7 +1100,7 @@ mod tests {
             Self(path)
         }
     }
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     impl Drop for UnixFixture {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
