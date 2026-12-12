@@ -366,3 +366,25 @@ Tcl TLS original-suite prerequisite is missing (`package require tls 1.6` fails)
 No packages installed or original assertions edited. TLS original suite is
 BLOCKED by Tcl dependency until provisioned; stdlib ssl fixture tests can still
 exercise success/failure once candidate TLS feature build is ready.
+
+### TLS reference-self fixture validation
+
+Official BUILD_TLS=yes sibling completed: artifacts/reference-tls/redis-cli and
+redis-server plus build-manifest.json; full sourceSHA666220065b7cd5073fde6d176dbd278b510c263c,
+reported git66622006. Default BUILD_TLS=no binaries untouched. Manifest CLI hash
+6c136c98f2a1269e4a59eeb99d669d21b2d3fa5ad26efe49ae830bc4dd613d29;
+TLS server676c40ea93f3e0bbe82b4fb220e01560d6e76b47cf150ac474a0bfd577772020.
+
+New stdlib/OpenSSL TLS runner reference-self11/11 passed, retained
+/tmp/rcli-tls-self-corrected. Real owned TLS server with one-day local cert;
+verified/insecure/SNI/expected DNS list/wrong identity/hostname bypass/override,
+binary stdin, rediss URI and missing CA diagnostics. Same server/cert/port for
+both sides avoids endpoint/path normalization; output bytes/status compared
+exactly with explicit expected healthy/error statuses. Immutable binary snapshots
+retained. TLS candidate not yet tested; parent preparing feature build.
+
+Initial fixture assumptions were corrected by pinned cli_common.c: expected peer
+DNS lists use spaces, not commas; missing CA diagnostic is Invalid CA Certificate
+File/Directory. Initial self-test failures were harness defects, not candidate
+bugs; initial /tmp/rcli-tls-self remains retained. No candidate assertions weakened.
+Original Tcl TLS suite remains separately blocked on missing Tcl tls1.6 package.

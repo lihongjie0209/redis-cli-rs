@@ -52,3 +52,16 @@ Each new original-suite run snapshots the supplied CLI and server binaries,
 then points overlay src/ symlinks at those snapshots. This keeps all Tcl child
 invocations on one recorded build while the parent continues compiling. The
 manifest records original paths, snapshot paths and matching content hashes.
+
+TLS reference is optional and isolated:
+
+```
+python3 tools/build-reference.py --tls --output /absolute/shared/reference-tls
+python3 tools/tls-regressions.py --reference /path/to/tls-reference-cli --candidate /path/to/tls-candidate-cli --server /path/to/tls-reference-server --artifacts /tmp/tls-run
+```
+
+TLS fixtures generate a one-day local certificate with OpenSSL, run only an owned
+server, and compare exact stdout/stderr/status on stable PING/binary/identity/error
+cases. They require no Tcl TLS package and do not replace original TLS suites.
+Default reference binaries remain BUILD_TLS=no. TLS option support must be
+reported separately for default and feature-enabled candidate builds.
