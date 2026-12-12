@@ -2497,12 +2497,16 @@ impl Manager<'_> {
             },
             true,
         )?;
-        let info = payload(source_command(&mut source, &words(&["INFO"]))?)?;
+        let info = payload(source_command(&mut source, &words(&["INFO"]), self.config)?)?;
         if info_field(&info, "cluster_enabled") != 0 {
             logln!(2, "[ERR] The source node should not be a cluster node.");
             return Ok(false);
         }
-        let size = number(source_command(&mut source, &words(&["DBSIZE"]))?)?;
+        let size = number(source_command(
+            &mut source,
+            &words(&["DBSIZE"]),
+            self.config,
+        )?)?;
         logln!(1, "*** Importing {size} keys from DB 0");
         let mut cursor = b"0".to_vec();
         loop {
@@ -2514,6 +2518,7 @@ impl Manager<'_> {
                     b"COUNT".to_vec(),
                     b"1000".to_vec(),
                 ],
+                self.config,
             )?;
             let Reply::Array(mut page) = reply else {
                 return Err(fail("Unexpected SCAN reply"));
@@ -2552,7 +2557,7 @@ impl Manager<'_> {
                 if self.options.replace {
                     cmd.push(b"REPLACE".to_vec());
                 }
-                if let Reply::Error(e) = source.session.command(&cmd)? {
+                if let Reply::Error(e) = source_command(&mut source, &cmd, self.config)? {
                     logln!(
                         2,
                         "Source {} replied with error:\n{}",
@@ -2662,14 +2667,63 @@ fn call_reply_line(address: &str, reply: &Reply, config: &Config) -> Vec<u8> {
     line.push(b'\n');
     line
 }
-fn source_command(source: &mut Node, args: &[Vec<u8>]) -> io::Result<Reply> {
-    match source.session.command(args)? {
-        Reply::Error(error) => Err(fail(format!(
-            "Source {} replied with error:\n{}",
-            source.info.address(),
-            text(&error)
-        ))),
-        reply => Ok(reply),
+fn reconnect_notice(attempt: usize) -> Vec<u8> {
+    format!("\r\x1b[0KReconnecting... {attempt}\r").into_bytes()
+}
+fn source_command(source: &mut Node, args: &[Vec<u8>], config: &Config) -> io::Result<Reply> {
+    source_command_inner(source, args, config, None)
+}
+fn source_command_inner(
+    source: &mut Node,
+    args: &[Vec<u8>],
+    config: &Config,
+    deadline: Option<Instant>,
+) -> io::Result<Reply> {
+    let mut attempts = 0;
+    loop {
+        if deadline.is_some_and(|until| Instant::now() >= until) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        match source.session.command(args) {
+            Ok(Reply::Error(error)) => {
+                return Err(fail(format!(
+                    "Source {} replied with error:\n{}",
+                    source.info.address(),
+                    text(&error)
+                )));
+            }
+            Ok(reply) => return Ok(reply),
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => return Err(error),
+            Err(_) => {
+                // The pinned reconnectingRedisCommand uses GLOBAL connection
+                // host/port, not --cluster-from, and does not re-AUTH or SELECT.
+                // Preserve that observable legacy behavior without stale C pointers.
+                let mut destination = config.clone();
+                destination.socket = None;
+                destination.socket_bytes = None;
+                loop {
+                    if deadline.is_some_and(|until| Instant::now() >= until) {
+                        return Err(io::ErrorKind::TimedOut.into());
+                    }
+                    attempts += 1;
+                    io::stdout().write_all(&reconnect_notice(attempts))?;
+                    io::stdout().flush()?;
+                    let connected = Session::connect(&destination);
+                    std::thread::sleep(Duration::from_secs(1));
+                    if let Ok(session) = connected {
+                        if let Some(until) = deadline {
+                            session.set_read_timeout(Some(
+                                until
+                                    .saturating_duration_since(Instant::now())
+                                    .max(Duration::from_millis(1)),
+                            ))?;
+                        }
+                        source.session = session;
+                        break;
+                    }
+                }
+            }
+        }
     }
 }
 fn most_keys(counts: &[(usize, i64)]) -> Option<usize> {
@@ -3215,5 +3269,84 @@ mod tests {
             ),
             b"h:1: ERR bad\n\n"
         );
+    }
+    #[test]
+    fn source_reconnect_notice_has_exact_clear_line_and_carriage_returns() {
+        assert_eq!(reconnect_notice(2), b"\r\x1b[0KReconnecting... 2\r");
+    }
+    #[test]
+    fn source_reconnect_uses_global_endpoint_without_reauthenticating() {
+        use std::net::TcpListener;
+        let source_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let global_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let source_port = source_listener.local_addr().unwrap().port();
+        let global_port = global_listener.local_addr().unwrap().port();
+        fn serve(listener: TcpListener, reply: bool) -> std::thread::JoinHandle<()> {
+            std::thread::spawn(move || {
+                listener.set_nonblocking(true).unwrap();
+                let deadline = Instant::now() + Duration::from_secs(4);
+                let (mut stream, _) = loop {
+                    match listener.accept() {
+                        Ok(pair) => break pair,
+                        Err(e)
+                            if e.kind() == io::ErrorKind::WouldBlock
+                                && Instant::now() < deadline =>
+                        {
+                            std::thread::sleep(Duration::from_millis(10))
+                        }
+                        Err(e) => panic!("fixture accept: {e}"),
+                    }
+                };
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let mut reader = io::BufReader::new(&mut stream);
+                assert_eq!(
+                    crate::resp::read_reply(&mut reader).unwrap(),
+                    Reply::Array(vec![Reply::Bulk(b"PING".to_vec())])
+                );
+                if reply {
+                    stream.write_all(b"+PONG\r\n").unwrap();
+                }
+            })
+        }
+        let first = serve(source_listener, false);
+        let second = serve(global_listener, true);
+        let source_config = Config {
+            port: source_port,
+            ..Config::default()
+        };
+        let mut source = connect_node(
+            &source_config,
+            NodeInfo {
+                host: "127.0.0.1".into(),
+                port: i32::from(source_port),
+                ..NodeInfo::default()
+            },
+        )
+        .unwrap();
+        source
+            .session
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let global_config = Config {
+            port: global_port,
+            auth: Some(b"ignored-after-reconnect".to_vec()),
+            db: 3,
+            connect_timeout: 1.0,
+            ..Config::default()
+        };
+        assert_eq!(
+            source_command_inner(
+                &mut source,
+                &words(&["PING"]),
+                &global_config,
+                Some(Instant::now() + Duration::from_secs(5))
+            )
+            .unwrap(),
+            Reply::Simple(b"PONG".to_vec())
+        );
+        first.join().unwrap();
+        second.join().unwrap();
     }
 }
