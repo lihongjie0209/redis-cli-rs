@@ -1104,3 +1104,24 @@ nodes.json directory and /dev/full symlink cases. Synthetic SYNC payload validat
 transfer/file-state only, not real RDB engine validity. TLS-enabled executable
 uses plainTCP; no encrypted-backup claim. Original10 assertions and toolunchanged;
 no production edits, serializer16 claims or cluster20 rerun.
+
+
+### Independent integrated epoch-only serializer16 receipt:14/16, runnerFAIL
+
+Parentfe26594 BOTHBUILDREADY; checked root tool --help, used unchanged opt-in
+--serializer-atomic only. Current root tests/cluster_backup_paths.py retains
+original10 and adds epochnegative/prefix/uppercaseID xTERMdumb/xterm.
+EACH integrated run14/16 exact, runnerEXIT1 (not accepted fullgreen):
+artifacts/backup-serializer-epoch-integrated-default/summary.json and -tls.
+Original10 plus definedepoch4 all stream/status/wire/file-state invariants pass.
+UppercaseID2 remainFAIL BOTH: stream_tuple_equal=false, file_state_equal=false;
+wire_equal/fixture_valid/expected_status/file_assertions/source-shape alltrue.
+JSON/display/RDBfilename byte and file-state differences remain knownopen,
+not normalized or skipped. Full stdout/stderr/status/wire/files retained,
+three-second child deadlines and immutable tool/binary snapshots. Hashes:
+default SHA256 2240eec020f7176e75c250e63992cd0738609d55ad232233b3d275c57141a8bf
+tls SHA256 a2040399c81ad8f5ac7f3ccec76b4d9ae816bc0f838902ecb71dcc7df8cd089c
+PlainTCP for TLS-enabled executable; fixed synthetic RDB payload proves
+transfer/file effects only. No edits to owner backup tool/production or broad
+cluster20/default91 runs. Awaiting ASCII-ID/Unix-pipe BUILDREADY; Session buffer
+helpers alone are not production pipe integration evidence.
