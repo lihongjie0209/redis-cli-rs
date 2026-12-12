@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$Candidate,
     [string]$Artifacts = (Join-Path $env:TEMP ('rcli-console-smoke-' + [guid]::NewGuid().ToString('N'))),
-    [int]$DeadlineMillis = 6000
+    [int]$DeadlineMillis = 6000,
+    [switch]$StagedPing
 )
 $ErrorActionPreference = 'Stop'
 if ($DeadlineMillis -lt 1000 -or $DeadlineMillis -gt 15000) { throw 'bounded deadline must be 1000..15000 ms' }
@@ -41,6 +42,7 @@ $Manifest = [ordered]@{
     powershell_version = $PSVersionTable.PSVersion.ToString()
     os_version = [Environment]::OSVersion.VersionString
     size_columns = 80; size_rows = 24
+    scenario = $(if ($StagedPing) { 'staged-ping' } else { 'minimal' })
     deadline_millis = $DeadlineMillis
     rendering_policy = 'Raw ConPTY bytes retained; no exact Linux PTY rendering claim'
     cleanup_policy = 'Only owned child handles/pipes/private console/loopback listener; artifacts retained'
@@ -61,15 +63,21 @@ $Summary = [ordered]@{ manifest=$Manifest; capability_valid=$CapabilityValid; se
 if ($CapabilityValid) {
     $Peer = New-Object OwnedConsoleSmoke+Peer
     try {
-        $Run = [OwnedConsoleSmoke]::Run($Snapshot, ('-h 127.0.0.1 -p ' + $Peer.Port),
-            [Text.Encoding]::ASCII.GetBytes("PING`rexit`r"), $DeadlineMillis, $true, (Join-Path $Artifacts 'candidate-child.pid'), $null, $null, $ChildWrapper)
+        if ($StagedPing) {
+            $Run = [OwnedConsoleSmoke]::Run($Snapshot, ('-h 127.0.0.1 -p ' + $Peer.Port),
+                [Text.Encoding]::ASCII.GetBytes("PING`r"), $DeadlineMillis, $true, (Join-Path $Artifacts 'candidate-child.pid'),
+                'PONG', [Text.Encoding]::ASCII.GetBytes("exit`r"), $ChildWrapper)
+        } else {
+            $Run = [OwnedConsoleSmoke]::Run($Snapshot, ('-h 127.0.0.1 -p ' + $Peer.Port),
+                [Text.Encoding]::ASCII.GetBytes("PING`rexit`r"), $DeadlineMillis, $true, (Join-Path $Artifacts 'candidate-child.pid'), $null, $null, $ChildWrapper)
+        }
     } finally { $Peer.Dispose() }
     Save-Run 'candidate' $Run
     $Summary.candidate_executed = $true
     $Summary.candidate = $Run
     $Summary.candidate_console = $null
     if (-not [string]::IsNullOrEmpty($Run.ChildConsoleReceipt)) { $Summary.candidate_console = $Run.ChildConsoleReceipt | ConvertFrom-Json }
-    $Summary.peer = [ordered]@{ port=$Peer.Port; commands_hex=$Peer.CommandsHex; raw_hex=$Peer.RawHex;
+    $Summary.peer = [ordered]@{ port=$Peer.Port; commands_hex=$Peer.CommandsHex; raw_hex=$Peer.RawHex; responses_hex=$Peer.ResponsesHex;
         errors=$Peer.Errors; worker_stopped=$Peer.WorkerStopped }
     $Summary.candidate_console_verified = ($null -ne $Summary.candidate_console -and $Summary.candidate_console.before_valid -and $Summary.candidate_console.after_valid)
     $PingSeen = $false
@@ -77,6 +85,10 @@ if ($CapabilityValid) {
     $Summary.candidate_editor_ready = ($Summary.candidate_console_verified -and $Run.PromptObserved -and $Run.InputWritten -and
         $PingSeen -and $Run.ExitObserved -and $Run.ExitCode -eq 0 -and -not $Run.TimedOut -and $Run.Error -eq '' -and
         $Run.ReaderStopped -and $Run.ConsoleClosed -and $Run.HandlesClosed -and $Peer.WorkerStopped -and $Peer.Errors.Count -eq 0)
+    $Summary.reader_observed_pong = $Run.RawHex.Contains('504f4e47')
+    $Summary.pong_gate_before_exit = ($Run.OutputGateObserved -and $Run.AfterInputWritten -and
+        $Run.OutputGateObservedMillis -le $Run.AfterInputWrittenMillis)
+    if ($StagedPing) { $Summary.candidate_editor_ready = ($Summary.candidate_editor_ready -and $Summary.reader_observed_pong -and $Summary.pong_gate_before_exit) }
     $Summary.baseline_policy = 'Observed console status/error and actual wire only; unsupported raw-mode baseline is a functional gap, not healthy editor acceptance'
 }
 $Summary | ConvertTo-Json -Depth 18 | Set-Content -LiteralPath (Join-Path $Artifacts 'summary.json') -Encoding UTF8

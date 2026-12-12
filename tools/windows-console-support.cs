@@ -56,7 +56,8 @@ public static class OwnedConsoleSmoke {
     public sealed class ConsoleResult {
         public string Error, InputHex, RawHex, ReadError, ChildConsoleReceipt;
         public bool Capability, TimedOut, ExitObserved, InputWritten, PromptObserved, OutputGateObserved;
-        public bool ReaderStopped, ConsoleClosed, HandlesClosed, ParentModesUnchanged, OwnedJobAssigned;
+        public bool ReaderStopped, ConsoleClosed, HandlesClosed, ParentModesUnchanged, OwnedJobAssigned, AfterInputWritten;
+        public long OutputGateObservedMillis, AfterInputWrittenMillis;
         public uint ProcessId, ExitCode;
         public long ElapsedMillis;
         public Mode[] ParentModesBefore, ParentModesAfter;
@@ -161,12 +162,15 @@ public static class OwnedConsoleSmoke {
                     string gateHex=Hex(Encoding.ASCII.GetBytes(outputGate));
                     while(clock.ElapsedMilliseconds<Math.Min(deadlineMillis,3000)) {
                         byte[] current; lock(sync) current=transcript.ToArray();
-                        if(Hex(current).Contains(gateHex)) { result.OutputGateObserved=true; break; }
+                        if(Hex(current).Contains(gateHex)) { result.OutputGateObserved=true; result.OutputGateObservedMillis=clock.ElapsedMilliseconds; break; }
                         if(WaitForSingleObject(process.process,0)==0) break;
                         Thread.Sleep(10);
                     }
                     if(!result.OutputGateObserved) throw new IOException("capability output sentinel deadline");
-                    if(afterInput!=null) Check(WriteFile(inputWrite,afterInput,afterInput.Length,out written,IntPtr.Zero) && written==afterInput.Length,"WriteFile staged exit");
+                    if(afterInput!=null) {
+                        Check(WriteFile(inputWrite,afterInput,afterInput.Length,out written,IntPtr.Zero) && written==afterInput.Length,"WriteFile staged exit");
+                        result.AfterInputWritten=true; result.AfterInputWrittenMillis=clock.ElapsedMilliseconds;
+                    }
                 }
             }
             uint remaining=(uint)Math.Max(1,deadlineMillis-clock.ElapsedMilliseconds);
@@ -208,7 +212,7 @@ public static class OwnedConsoleSmoke {
 
     public sealed class Peer : IDisposable {
         TcpListener listener; Thread worker; volatile bool stop; public int Port;
-        public List<string[]> CommandsHex=new List<string[]>(); public List<string> Errors=new List<string>();
+        public List<string[]> CommandsHex=new List<string[]>(); public List<string> ResponsesHex=new List<string>(); public List<string> Errors=new List<string>();
         public string RawHex=""; public bool WorkerStopped;
         MemoryStream raw=new MemoryStream(); object sync=new object();
         public Peer() {
@@ -248,6 +252,7 @@ public static class OwnedConsoleSmoke {
                         else if(args.Count==1 && Encoding.ASCII.GetString(args[0]).ToUpperInvariant()=="PING") response="+PONG\r\n";
                         else { lock(sync) Errors.Add("unexpected actual command "+String.Join(",",hex)); response="-ERR unexpected fixture command\r\n"; }
                         byte[] output=Encoding.ASCII.GetBytes(response); stream.Write(output,0,output.Length);
+                        lock(sync) ResponsesHex.Add(Hex(output));
                     }
                 }
             } catch(Exception error) { if(!stop) lock(sync) Errors.Add(error.ToString()); }
