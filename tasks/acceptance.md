@@ -1,3 +1,20 @@
+# Current acceptance checkpoint
+
+Full compatibility remains NOT ACCEPTED; the original first-integration record below is historical and superseded only where newer evidence exists.
+
+At main a3db8d2, after argument warning/stdio, inherited signal, interval and scan fixes:
+- Rust:180 library+12 executable tests pass; all-target/all-feature locked Clippy -D warnings passes. Python harness17 tests pass.
+- Parent baseline149/149 passes at artifacts/parent-stdio-scan-baseline. Parent did not rebuild the candidate during this run; frame companion snapshots retain candidate SHA25699e2622b59e0fa8622c85ddc2dbf967546dc8256b4c2247be9595d39820b3ef0.
+- Parent raw RESP frame60/60 passes at artifacts/parent-stdio-scan-frames; exact raw streams/status and immutable binary snapshots retained.
+- Independent option audit corrected972cases/build:1896 healthy exact matches,0 mismatches,48 exceptional/UB observations held separately. Independent password-prefetch boundary120/120 exact matches spans both builds, -x/-X, both password flags, five lengths and three delivery schedules. Agent artifacts and source provenance are recorded in input-report.md; no normalization.
+- Earlier original suite milestones91/91 ordinary integration,20/20 cluster,82/82 TLS integration and13/13 TLS-specific assertions remain evidence for their recorded builds; they are not implicitly transferred to current source.
+
+Unit-first regressions added for repeat-delay microsecond truncation/wrap and scan cursor numeric prefixes. Full-process repeat wrapping and complete-RESP two-page scan probes matched outputs/status/wire. An initial quick scan probe used recv without framing and was invalid; it is withdrawn, not counted. Persistent independent scan signal/cursor fixtures and original terminal/stdin reruns are in progress.
+
+Remaining observed discrepancies include upstream Lua-debugger restart and import-reconnection crashes, malformed reply assertions/null dereferences, ordinary latency reconnect/interval fidelity under active repair, and uncompleted platform/build/adversarial matrix dimensions. Healthy finite passes never waive those gaps.
+
+---
+
 # First integration acceptance
 
 Status: foundations implemented and reviewed. FULL COMPATIBILITY NOT ACCEPTED.
