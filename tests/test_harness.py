@@ -300,3 +300,12 @@ class TlsClusterNetworkTests(unittest.TestCase):
         self.assertIn('tls-port 60000', lines)
         self.assertIn('cluster-port 21001', lines)
         self.assertIn('cluster-announce-bus-port 21001', lines)
+
+class OrderedClusterSourceTests(unittest.TestCase):
+    def test_each_nonempty_direction_contributes_source_error(self):
+        path = pathlib.Path(__file__).resolve().parents[1] / 'tools/cluster-ordered-regressions.py'
+        module_spec = importlib.util.spec_from_file_location('ordered_cluster', path)
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        self.assertEqual(module.source_error_count([(b'2', b'B')], [(b'3', b'C')]), 2)
+        self.assertEqual(module.source_error_count([(b'2tail', b'B')], []), 1)

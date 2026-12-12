@@ -1237,3 +1237,44 @@ referenceTLSCLI6c136c98f2a1269e4a59eeb99d669d21b2d3fa5ad26efe49ae830bc4dd613d29;
 referenceTLSserver676c40ea93f3e0bbe82b4fb220e01560d6e76b47cf150ac474a0bfd577772020.
 Python26 tests pass, py_compile/diff-check pass. No reshard/backup stages, original
 assertion/tag edits, othermatrixreruns or productionchanges.
+
+
+### Independent ordered-union registered boundary and new source-golden scenarios
+
+Parentbe10cb8 BOTHBUILDREADY frozen via unchanged owner tool --serializer-atomic
+--lookup-ascii --ordered-metadata. Owner21/21 EACH runner0 at
+artifacts/ordered-union-owner21-integrated-default/-tls. Eight complete invariant
+fields independently checked including source warning/JSON shapes. Snapshots:
+default05de7d9fc19ca5bed19a5eba14652706c898b5487c0ef6cf76c5c519f882366f;
+TLS1d70cf9bd8db767ac63b7ae6041a3d415ae5bb2f43baa7c016efbf15f35f9560.
+No edit to input-owned tests/cluster_backup_paths.py; dependency snapshot/hash
+bd7d2a3c39f5884a9fb223fb4dfa88b4dc42170ba0863ab8f0e48fc2e2fb546f retained.
+
+New tools/cluster-ordered-regressions.py fourexplicitASCII scenarios xTERM=
+eightcases. Mixed0002/2/10/01 duplicates,40unique growth migratingthenimporting,
+sevenunique+duplicateattempts near expansion, and sole2tail safeatoi-prefix2.
+Allnormalownedslots0-16383, one-master topology, onlyINFO/NODES/SYNC; no FIX,
+newrawFF, numerical repair calls or productionhelper used for expectedordering.
+Source-only8/8 valid at ordered-union-independent-source-corrected; source-self
+8/8 fulltuple passes /tmp/rcli-cluster-ordered-reference-self. Every sourcegolden
+stdout/JSON/wire/file record and SHA provenance saved BEFORE candidate executes;
+union raworder captured directly, explicit inputarrays/duplicate JSON/nodewarning
+fragments validated withoutsorting. Setmembership validates unioncoverage only,
+never transforms comparedoutput. Per-case sameownedlistener/path reused eachrole.
+
+Frozen candidates EACH6/8 runnerEXIT1 at ordered-union-independent-default/-tls,
+all8sourceoraclesvalid. Firstthree xTERM sixcases full stdout/stderr/status/wire/
+files exact, including40-key sourceunionorder. Only2tailxTERM fails: sourceprints
+pernodewarningAND The following slots are open: 2tail. plusJSONcluster_errors1;
+candidate prints samepernodewarning but omitsunionwarning AND cluster_errors
+field entirely (notnumeric0). Bothstatus0/stderr/wire/RDBpayload match; stdout
+andnodesJSON filebytes mismatch. Parent notified forunit-first rawdict-presence
+gating correction. No assertions weakened; allRED receipts retained.
+
+Initialsource-oracle cluster_errors1 assumption for BOTHdirections waswrong:
+referencecounts2, singlemigratingcounts1. Added RED/GREEN smallharness unit before
+correctingexpectedcount; originalsource bytes retained as superseded expectation
+artifact, no candidateclaim made there. Python27 tests/pycompile/diffcheck PASS.
+Tool/sourcefixture cleanup bounded3s; rawartifacts and dependencyhash retained.
+PlainTCP on TLS-feature executable, syntheticRDBpayload only. No cluster20 or
+otherbroad reruns. Awaiting defined2tail correction BUILDREADY.
