@@ -2,7 +2,7 @@
 
 Reference: `666220065b7cd5073fde6d176dbd278b510c263c`. Source: `/root/code/redis` (read-only).
 
-This is an inventory, not a full compatibility claim. Independent argv audit covers all105 source option names in default/TLS matrices (972 cases each;1862 healthy,34 mismatches,48 separately classified exceptions in initial audit). That evidence is in input report and /tmp/option-fuzz-complete; failing interactions are not accepted. Every row starts as a gap unless a concrete test mapping is listed. Default pinned reference is BUILD_TLS=no. A separate BUILD_TLS=yes sibling and original82-scenario TLS reference suite are recorded; default and TLS matrices are distinguished in named evidence. Integrated candidate TLS82 and CLI identity13 pass on recorded builds; feature/default argument and byte fixture matrices remain separate.
+This is an inventory, not a full compatibility claim. Independent argv audit covers all105 source option names in default/TLS matrices (latest audit:2038 healthy exact matches,0 mismatches,56 held numeric-UB/random-sentinel exceptions; boundary120/120 and interval4/4). Evidence is in input report and /tmp/option-fuzz-all-current; held cases are not accepted parity. Earlier mismatches remain retained in /tmp/option-fuzz-complete. Every row starts as a gap unless a concrete test mapping is listed. Default pinned reference is BUILD_TLS=no. A separate BUILD_TLS=yes sibling and original82-scenario TLS reference suite are recorded; default and TLS matrices are distinguished in named evidence. Integrated candidate TLS82 and CLI identity13 pass on recorded builds; feature/default argument and byte fixture matrices remain separate.
 
 ## Complete literal options inventory
 

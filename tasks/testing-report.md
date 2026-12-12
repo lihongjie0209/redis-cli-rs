@@ -619,3 +619,43 @@ Ordinary latency reconnect8target fixture reference-self8/8; current pre-port ro
 CLI0/8 (immediateI/O error, no reconnect). Protocol owner now reports local port8/8;
 root integration validation pending. Scan6cursor/SIGINT/wrap reference-self6/6
 prepared; bounded RDB/DNS fixtures next. No broad repeat of passed91 requested.
+
+
+### Registered latency, scan controls, RDB transfer bodies, immutable harness inputs
+
+All three tools were reference-self-tested before candidate execution, with finite
+process/socket deadlines and retained raw streams, status, requests and effects.
+Registered default candidate latency8/8 passes at
+artifacts/latency-reconnect-registered: four exact bytes/wire/status cases and
+four timing-semantic CSV cases (raw timing tuples differ and are not byte passes).
+Reconnect variants include auth/DB, RESP3 and Unix initial connection switching
+to global TCP; no AUTH/SELECT/HELLO replay is silently assumed.
+Candidate SHA256:4ee925b79e56494a66186700df86eb16db69b74ad9c5a923513548ff0c441c58.
+The earlier pre-port0/8 artifacts remain valid historical failures.
+
+Scan6/6 exact passes at artifacts/scan-control-candidate, snapshot
+31a23d42d9b858fb3d56953654cd278de96ea0d9296f395f2f22b44527da724b.
+Cases read complete RESP, exercise cursor numeric prefixes/sign/overflow,
+32-bit usleep wrapping, and SIGINT during interval after the first page. Signal
+control timestamps and owned-process sleep observation are retained.
+
+RDB14/14 exact passes at artifacts/rdb-body-candidate, same snapshot as latency.
+Includes nonUTF8 filename, transfer-start before open error, stdout, partial fixed
+and EOF payload effects, EOF stdout marker, /dev/full, /dev/null fsync, shortwrite
+RLIMIT_FSIZE, existing file tail, umask000 mode0644, and functions REPLCONF.
+Malformed replication headers are explicitly excluded from this body acceptance;
+shared header integration still needs its own full-CLI fixture stage. TLS RDB
+file-mode checks are unrun against the later default-only build.
+
+Differential.py now snapshots all supplied reference/candidate/server executables
+before running cases, records input hashes, and runs only those copied paths.
+The small harness regression was RED before implementation and now GREEN;
+reference-self fixture-simple-default passes using snapshots. No broad suite was
+repeated merely for snapshot hardening. Python harness checks:19 pass.
+
+Connection audit remains input-owned (c542b50): both build matrices13 exact,
+5 Unix mismatches each; DNS/TCP/URI cases pass. Parent is fixing native Unix
+sockaddr/nonblocking behavior; no Unix acceptance claimed. Owner protocol's live
+TLS reconnect alert6 and ignored-SIGPIPE abrupt6 pass separately, while default
+abrupt TLS SIGPIPE remains open. LDB restart/default-SIGPIPE and cluster import
+reconnect status gaps remain open. Full compatibility is not established.
