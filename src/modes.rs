@@ -484,6 +484,8 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
         eprintln!("ftruncate failed: {}.", error_text(&error));
     }
     io::stderr().write_all(&rdb_finished(marker.is_some(), count))?;
+    // Source frees the network context before potentially slow fsync.
+    session.disconnect();
     if let Some(file) = &file
         && let Err(error) = file.sync_all()
     {
