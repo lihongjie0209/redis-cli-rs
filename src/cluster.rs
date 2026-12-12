@@ -413,6 +413,36 @@ fn open_slots_warning_if_present(keys: &[Vec<u8>]) -> Option<Vec<u8>> {
     (!keys.is_empty()).then(|| open_slots_warning(keys))
 }
 
+// Source7159–7168 converts each dictionary key only after dictionary iteration.
+fn open_slot_repair_attempts(keys: &[Vec<u8>]) -> io::Result<Vec<u16>> {
+    cluster_dict::ordered_keys(keys)
+        .iter()
+        .map(|key| {
+            let slot = crate::args::atoi(key);
+            if !(0..16384).contains(&slot) {
+                return Err(fail(format!("Invalid open slot: {}", text(key))));
+            }
+            Ok(slot as u16)
+        })
+        .collect()
+}
+fn first_slot_peer(pairs: &RawSlotPairs, slot: u16) -> Option<&[u8]> {
+    pairs
+        .iter()
+        .find(|(key, _)| crate::args::atoi(key) == i32::from(slot))
+        .map(|(_, peer)| peer.as_slice())
+}
+fn open_slot_membership(node: &NodeInfo, slot: u16) -> (bool, bool) {
+    let migrating = first_slot_peer(&node.migrating_raw, slot).is_some();
+    (
+        migrating,
+        !migrating && first_slot_peer(&node.importing_raw, slot).is_some(),
+    )
+}
+fn fix_open_needs_count(node: &NodeInfo, slot: u16) -> bool {
+    node.master() && !node.slots.contains(&slot)
+}
+
 struct Node {
     info: NodeInfo,
     session: Session,
@@ -871,12 +901,11 @@ impl<'a> Manager<'a> {
             self.errors_count += 1;
         }
         logln!(0, ">>> Check for open slots...");
-        let mut open = BTreeSet::new();
         let mut raw_open_keys = Vec::new();
         for node in &self.nodes {
-            for (importing, pairs, slots) in [
-                (false, &node.info.migrating_raw, &node.info.migrating),
-                (true, &node.info.importing_raw, &node.info.importing),
+            for (importing, pairs) in [
+                (false, &node.info.migrating_raw),
+                (true, &node.info.importing_raw),
             ] {
                 if pairs.is_empty() {
                     continue;
@@ -884,7 +913,6 @@ impl<'a> Manager<'a> {
                 let message = slot_state_warning(&node.info, importing);
                 let _ = crate::stdio::stdout().write_all(&raw_log_bytes(2, &message, color_term()));
                 self.errors_count += 1;
-                open.extend(slots.keys().copied());
                 // Keep every dictReplace attempt, in source node/direction/pair order.
                 raw_open_keys.extend(pairs.iter().map(|(slot, _)| slot.clone()));
             }
@@ -893,7 +921,7 @@ impl<'a> Manager<'a> {
             success = false;
             let _ = crate::stdio::stdout().write_all(&raw_log_bytes(2, &message, color_term()));
             if fix {
-                for slot in open {
+                for slot in open_slot_repair_attempts(&raw_open_keys)? {
                     self.fix_open(slot)?;
                 }
                 success = true;
@@ -2196,19 +2224,34 @@ impl Manager<'_> {
         self.nodes[node].info.importing.remove(&slot);
         Ok(())
     }
-    fn fix_open(&mut self, slot: u16) -> io::Result<()> {
-        self.check_fix_danger("open slots")?;
-        logln!(0, ">>> Fixing open slot {slot}");
-        let owners = self.owners(slot)?;
-        for &(i, _) in &owners {
-            if !self.nodes[i].info.slots.contains(&slot) {
+    // Unlike shared owners(), source FixOpenSlot does not count keys on
+    // configured owners. Keep multiple-owner discovery/counting independent.
+    fn fix_open_owners(&mut self, slot: u16) -> io::Result<Vec<(usize, i64)>> {
+        let mut owners = Vec::new();
+        for i in 0..self.nodes.len() {
+            if !self.nodes[i].info.master() {
+                continue;
+            }
+            if !fix_open_needs_count(&self.nodes[i].info, slot) {
+                owners.push((i, 0));
+                continue;
+            }
+            let count = number(self.cmd(i, &["CLUSTER", "COUNTKEYSINSLOT", &slot.to_string()])?)?;
+            if count > 0 {
                 logln!(
                     1,
                     "*** Found keys about slot {slot} in non-owner node {}!",
                     self.nodes[i].info.address()
                 );
+                owners.push((i, count));
             }
         }
+        Ok(owners)
+    }
+    fn fix_open(&mut self, slot: u16) -> io::Result<()> {
+        self.check_fix_danger("open slots")?;
+        logln!(0, ">>> Fixing open slot {slot}");
+        let owners = self.fix_open_owners(slot)?;
         let mut owner = if owners.len() == 1 {
             Some(owners[0].0)
         } else {
@@ -2220,9 +2263,10 @@ impl Manager<'_> {
             if !self.nodes[i].info.master() {
                 continue;
             }
-            if self.nodes[i].info.migrating.contains_key(&slot) {
+            let (is_migrating, is_importing) = open_slot_membership(&self.nodes[i].info, slot);
+            if is_migrating {
                 migrating.push(i);
-            } else if self.nodes[i].info.importing.contains_key(&slot) {
+            } else if is_importing {
                 importing.push(i);
             } else if Some(i) != owner
                 && number(self.cmd(i, &["CLUSTER", "COUNTKEYSINSLOT", &slot.to_string()])?)? > 0
@@ -2335,7 +2379,8 @@ impl Manager<'_> {
         }
         if migrating.len() == 1 && importing.len() > 1 {
             let src = migrating[0];
-            let target = self.nodes[src].info.migrating.get(&slot).cloned();
+            let target =
+                first_slot_peer(&self.nodes[src].info.migrating_raw, slot).map(<[u8]>::to_vec);
             let mut dst = None;
             let mut can_fix = true;
             for &i in &importing {
@@ -2343,7 +2388,7 @@ impl Manager<'_> {
                     can_fix = false;
                     break;
                 }
-                if target.as_deref() == Some(&self.nodes[i].info.id) {
+                if target.as_deref() == Some(self.nodes[i].info.id.as_bytes()) {
                     dst = Some(i);
                 }
             }
@@ -3284,6 +3329,65 @@ mod tests {
             open_slots_warning_if_present(&keys),
             Some(b"[WARNING] The following slots are open: 2tail.\n".to_vec())
         );
+    }
+    // Pinned redis-cli.c7159–7168: iterate raw dict entries, atoi each, no
+    // second numeric dedup. Only defined in-range slot conversions are covered.
+    #[test]
+    fn repair_attempts_follow_raw_dictionary_order_and_keep_numeric_aliases() {
+        assert_eq!(
+            open_slot_repair_attempts(&[b"7".to_vec(), b"2".to_vec()]).unwrap(),
+            vec![7, 2]
+        );
+        assert_eq!(
+            open_slot_repair_attempts(&[b"0002".to_vec(), b"2".to_vec()]).unwrap(),
+            vec![2, 2]
+        );
+        assert_eq!(
+            open_slot_repair_attempts(&[b"2tail".to_vec()]).unwrap(),
+            vec![2]
+        );
+    }
+    // Source6770–6792,6942–6949 scans arrays from the front using atoi.
+    #[test]
+    fn repair_membership_and_peer_use_first_raw_numeric_match() {
+        let pairs = vec![
+            (b"0002".to_vec(), b"first".to_vec()),
+            (b"2".to_vec(), b"last".to_vec()),
+        ];
+        assert_eq!(first_slot_peer(&pairs, 2), Some(b"first".as_slice()));
+        assert_eq!(
+            first_slot_peer(&vec![(b"2tail".to_vec(), b"prefix".to_vec())], 2),
+            Some(b"prefix".as_slice())
+        );
+    }
+    #[test]
+    fn repair_membership_prefers_migrating_and_retains_snapshot_after_numeric_clear() {
+        let mut node = ordered_metadata_node(false);
+        node.importing_raw = vec![(b"2tail".to_vec(), b"importer".to_vec())];
+        assert_eq!(open_slot_membership(&node, 2), (true, false));
+        let snapshot = node.migrating_raw.clone();
+        node.migrating.remove(&2);
+        node.importing.remove(&2);
+        assert_eq!(node.migrating_raw, snapshot);
+        assert_eq!(open_slot_membership(&node, 2), (true, false));
+        node.migrating_raw.clear();
+        assert_eq!(open_slot_membership(&node, 2), (false, true));
+    }
+    #[test]
+    fn repair_rejects_out_of_range_converted_slots_without_clamping() {
+        for key in [b"-1".as_slice(), b"16384"] {
+            assert!(open_slot_repair_attempts(&[key.to_vec()]).is_err());
+        }
+    }
+    // Source6731–6758 only FixOpenSlot skips configured-owner COUNT.
+    #[test]
+    fn repair_owner_discovery_skips_count_for_configured_owner_only() {
+        let mut node = ordered_metadata_node(false);
+        assert!(!fix_open_needs_count(&node, 2));
+        node.slots.remove(&2);
+        assert!(fix_open_needs_count(&node, 2));
+        node.flags.push("slave".into());
+        assert!(!fix_open_needs_count(&node, 2));
     }
     fn ordered_metadata_node(importing: bool) -> NodeInfo {
         let marker = if importing { "-<-" } else { "->-" };
