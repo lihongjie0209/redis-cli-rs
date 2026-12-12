@@ -9,7 +9,7 @@ use crate::{
     session::{Session, error_text},
 };
 use hdrhistogram::Histogram;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -701,9 +701,9 @@ fn sleep(config: &Config, loops: u64) {
 }
 
 pub fn run(session: &mut Session, config: &Config, options: &AnalysisOptions) -> io::Result<u8> {
-    let tty = io::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some();
-    let mut out = io::stdout().lock();
-    let mut err = io::stderr().lock();
+    let tty = crate::stdio::stdout().is_terminal() || std::env::var_os("FAKETTY").is_some();
+    let mut out = crate::stdio::stdout().lock();
+    let mut err = crate::stdio::stderr().lock();
     let result = if options.bigkeys {
         big_keys(
             session,

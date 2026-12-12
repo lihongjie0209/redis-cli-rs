@@ -53,7 +53,7 @@ pub fn scan(session: &mut Session, config: &Config, standard: bool) -> io::Resul
         let reply = match session.command(&command) {
             Ok(reply) => reply,
             Err(_) => {
-                eprintln!("\nI/O error");
+                crate::cli_eprintln!("\nI/O error");
                 return Ok(1);
             }
         };
@@ -63,7 +63,7 @@ pub fn scan(session: &mut Session, config: &Config, standard: bool) -> io::Resul
                 keys
             }
             Err(message) => {
-                io::stderr().write_all(&message)?;
+                crate::stdio::stderr().write_all(&message)?;
                 return Ok(1);
             }
         };
@@ -72,10 +72,10 @@ pub fn scan(session: &mut Session, config: &Config, standard: bool) -> io::Resul
                 let formatted =
                     try_format_reply(&Reply::Bulk(key), OutputMode::Standard, b"\n", b"\n")
                         .map_err(io::Error::other)?;
-                io::stdout().write_all(&formatted)?;
+                crate::stdio::stdout().write_all(&formatted)?;
             } else {
-                io::stdout().write_all(c_string(&key))?;
-                io::stdout().write_all(b"\n")?;
+                crate::stdio::stdout().write_all(c_string(&key))?;
+                crate::stdio::stdout().write_all(b"\n")?;
             }
         }
         sleep_interval(config.interval);
@@ -161,7 +161,7 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
                 }
                 Ok(Input::End) => eof = true,
                 Ok(Input::Error(message)) => {
-                    eprintln!("Error reading from stdin: {message}");
+                    crate::cli_eprintln!("Error reading from stdin: {message}");
                     return Ok(1);
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => eof = true,
@@ -173,22 +173,22 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
             crate::resp::write_command(&mut output, &[b"ECHO".to_vec(), magic.clone()])?;
             position = 0;
             marker_sent = true;
-            println!("All data transferred. Waiting for the last reply...");
-            io::stdout().flush()?;
+            crate::cli_println!("All data transferred. Waiting for the last reply...");
+            crate::stdio::stdout().flush()?;
         }
         // SSL may already hold decrypted bytes, so drain before waiting on the fd.
         loop {
             match session.read() {
                 Ok(Reply::Bulk(value)) if marker_sent && value == magic => {
-                    println!("Last reply received from server.");
+                    crate::cli_println!("Last reply received from server.");
                     break 'transfer;
                 }
                 Ok(reply) => {
                     last_read = Instant::now();
                     replies += 1;
                     if let Reply::Error(error) = reply {
-                        io::stderr().write_all(c_string(&error))?;
-                        eprintln!();
+                        crate::stdio::stderr().write_all(c_string(&error))?;
+                        crate::cli_eprintln!();
                         errors += 1;
                     }
                 }
@@ -203,7 +203,7 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
                     break;
                 }
                 Err(_) => {
-                    eprintln!("Error reading replies from server");
+                    crate::cli_eprintln!("Error reading replies from server");
                     return Ok(1);
                 }
             }
@@ -232,7 +232,7 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
                         io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
                     ) => {}
                 Err(error) => {
-                    eprintln!("Error writing to the server: {}", error_text(&error));
+                    crate::cli_eprintln!("Error writing to the server: {}", error_text(&error));
                     return Ok(1);
                 }
             }
@@ -241,13 +241,13 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
             && config.pipe_timeout > 0
             && last_read.elapsed().as_secs() > config.pipe_timeout as u64
         {
-            eprintln!("No replies for {} seconds: exiting.", config.pipe_timeout);
+            crate::cli_eprintln!("No replies for {} seconds: exiting.", config.pipe_timeout);
             errors += 1;
             break;
         }
     }
     session.set_nonblocking(false)?;
-    println!("errors: {errors}, replies: {replies}");
+    crate::cli_println!("errors: {errors}, replies: {replies}");
     Ok(u8::from(errors != 0))
 }
 
@@ -280,8 +280,8 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
                     io::Error::other(format!("Error writing to the server: {}", error_text(&e)))
                 })?;
             }
-            println!("All data transferred. Waiting for the last reply...");
-            io::stdout().flush()?;
+            crate::cli_println!("All data transferred. Waiting for the last reply...");
+            crate::stdio::stdout().flush()?;
             done_tx
                 .send(Ok(()))
                 .map_err(|_| io::Error::other("pipe reader closed"))?;
@@ -303,21 +303,21 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
             match result {
                 Ok(()) => eof = true,
                 Err(message) => {
-                    eprintln!("{message}");
+                    crate::cli_eprintln!("{message}");
                     return Ok(1);
                 }
             }
         }
         match session.read() {
             Ok(Reply::Bulk(value)) if value == magic => {
-                println!("Last reply received from server.");
+                crate::cli_println!("Last reply received from server.");
                 break;
             }
             Ok(reply) => {
                 last_read = Instant::now();
                 if let Reply::Error(error) = reply {
-                    io::stderr().write_all(c_string(&error))?;
-                    eprintln!();
+                    crate::stdio::stderr().write_all(c_string(&error))?;
+                    crate::cli_eprintln!();
                     errors += 1;
                 }
                 replies += 1;
@@ -330,7 +330,7 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
                         | io::ErrorKind::Interrupted
                 ) => {}
             Err(_) => {
-                eprintln!("Error reading replies from server");
+                crate::cli_eprintln!("Error reading replies from server");
                 return Ok(1);
             }
         }
@@ -338,12 +338,12 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
             && config.pipe_timeout > 0
             && last_read.elapsed().as_secs() > config.pipe_timeout as u64
         {
-            eprintln!("No replies for {} seconds: exiting.", config.pipe_timeout);
+            crate::cli_eprintln!("No replies for {} seconds: exiting.", config.pipe_timeout);
             errors += 1;
             break;
         }
     }
-    println!("errors: {errors}, replies: {replies}");
+    crate::cli_println!("errors: {errors}, replies: {replies}");
     Ok(u8::from(errors != 0))
 }
 
@@ -393,11 +393,12 @@ fn replconf_reply(
     }
 }
 fn replconf(session: &mut Session, key: &[u8], value: &[u8]) -> io::Result<Replconf> {
-    io::stderr().write_all(&[b"sending REPLCONF ".as_slice(), key, b" ", value, b"\n"].concat())?;
+    crate::stdio::stderr()
+        .write_all(&[b"sending REPLCONF ".as_slice(), key, b" ", value, b"\n"].concat())?;
     replconf_reply(
         session.command(&[b"REPLCONF".to_vec(), key.to_vec(), value.to_vec()]),
         key,
-        &mut io::stderr(),
+        &mut crate::stdio::stderr(),
     )
 }
 
@@ -443,16 +444,16 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
             Replconf::Accepted => {}
             Replconf::Failed => return Ok(1),
             Replconf::Unsupported => {
-                eprintln!("Failed requesting functions only RDB from server, aborting");
+                crate::cli_eprintln!("Failed requesting functions only RDB from server, aborting");
                 return Ok(1);
             }
         }
     }
     let filename = config.rdb.as_deref().unwrap_or(b"-");
-    let header = match crate::replication::send_sync(session, true, &mut io::stderr()) {
+    let header = match crate::replication::send_sync(session, true, &mut crate::stdio::stderr()) {
         Ok(header) => header,
         Err(error) => {
-            io::stderr().write_all(&error.0)?;
+            crate::stdio::stderr().write_all(&error.0)?;
             return Ok(1);
         }
     };
@@ -462,7 +463,7 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
     let marker = header
         .marker
         .or_else(|| (!header.full_mode).then_some([0; 40]));
-    io::stderr().write_all(&rdb_started(filename, length))?;
+    crate::stdio::stderr().write_all(&rdb_started(filename, length))?;
     let mut file = if filename == b"-" {
         None
     } else {
@@ -476,7 +477,11 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
         match options.open(path(filename)) {
             Ok(file) => Some(file),
             Err(error) => {
-                io::stderr().write_all(&rdb_file_error(b"Error opening", filename, &error))?;
+                crate::stdio::stderr().write_all(&rdb_file_error(
+                    b"Error opening",
+                    filename,
+                    &error,
+                ))?;
                 return Ok(1);
             }
         }
@@ -493,7 +498,7 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
         }
         let size = session.read_raw(&mut buffer[..needed]).unwrap_or(0);
         if size == 0 {
-            eprintln!("I/O Error reading RDB payload from socket");
+            crate::cli_eprintln!("I/O Error reading RDB payload from socket");
             return Ok(1);
         }
         count += size as u64;
@@ -515,15 +520,15 @@ pub fn download_rdb(session: &mut Session, config: &Config) -> io::Result<u8> {
         && marker.is_some()
         && let Err(error) = file.set_len(count)
     {
-        eprintln!("ftruncate failed: {}.", error_text(&error));
+        crate::cli_eprintln!("ftruncate failed: {}.", error_text(&error));
     }
-    io::stderr().write_all(&rdb_finished(marker.is_some(), count))?;
+    crate::stdio::stderr().write_all(&rdb_finished(marker.is_some(), count))?;
     // Source frees the network context before potentially slow fsync.
     session.disconnect();
     if let Some(file) = &file
         && let Err(error) = file.sync_all()
     {
-        io::stderr().write_all(&rdb_file_error(b"Fail to fsync", filename, &error))?;
+        crate::stdio::stderr().write_all(&rdb_file_error(b"Fail to fsync", filename, &error))?;
         return Ok(1);
     }
     Ok(0)
@@ -555,7 +560,7 @@ fn write_rdb(file: &mut Option<std::fs::File>, bytes: &[u8]) -> io::Result<bool>
                 Err(error) => error_text(&error),
                 _ => "short write".to_owned(),
             };
-            writeln!(io::stderr(), "Error writing data to file: {message}")?;
+            writeln!(crate::stdio::stderr(), "Error writing data to file: {message}")?;
             Ok(false)
         }
     }
@@ -570,13 +575,14 @@ pub fn replica(session: &mut Session, setup: bool, send_sync: bool) -> io::Resul
             return Ok(1);
         }
     }
-    let header = match crate::replication::send_sync(session, send_sync, &mut io::stderr()) {
-        Ok(header) => header,
-        Err(error) => {
-            io::stderr().write_all(&error.0)?;
-            return Ok(1);
-        }
-    };
+    let header =
+        match crate::replication::send_sync(session, send_sync, &mut crate::stdio::stderr()) {
+            Ok(header) => header,
+            Err(error) => {
+                crate::stdio::stderr().write_all(&error.0)?;
+                return Ok(1);
+            }
+        };
     let partial = !header.full_mode;
     let length = if partial { Some(0) } else { header.length };
     let marker = header.marker;
@@ -586,11 +592,13 @@ pub fn replica(session: &mut Session, setup: bool, send_sync: bool) -> io::Resul
         "Full resync"
     };
     if partial {
-        eprintln!("{kind} with master...");
+        crate::cli_eprintln!("{kind} with master...");
     } else if marker.is_some() {
-        eprintln!("{kind} with master, discarding bytes of bulk transfer until EOF marker...");
+        crate::cli_eprintln!(
+            "{kind} with master, discarding bytes of bulk transfer until EOF marker..."
+        );
     } else {
-        eprintln!(
+        crate::cli_eprintln!(
             "{kind} with master, discarding {} bytes of bulk transfer...",
             length.unwrap_or(0)
         );
@@ -607,7 +615,7 @@ pub fn replica(session: &mut Session, setup: bool, send_sync: bool) -> io::Resul
         }
         let size = session.read_raw(&mut buffer[..needed])?;
         if size == 0 {
-            eprintln!("Error reading RDB payload while {kind}ing");
+            crate::cli_eprintln!("Error reading RDB payload while {kind}ing");
             return Ok(1);
         }
         count += size as u64;
@@ -622,20 +630,20 @@ pub fn replica(session: &mut Session, setup: bool, send_sync: bool) -> io::Resul
         }
     }
     if marker.is_some() {
-        eprintln!("{kind} done after {count} bytes. Logging commands from master.");
+        crate::cli_eprintln!("{kind} done after {count} bytes. Logging commands from master.");
         std::thread::sleep(Duration::from_secs(1));
         if replconf(session, b"ACK", b"0")? == Replconf::Failed {
             return Ok(1);
         }
     } else {
-        eprintln!("{kind} done. Logging commands from master.");
+        crate::cli_eprintln!("{kind} done. Logging commands from master.");
     }
     loop {
         let reply = session.read()?;
         let bytes =
             try_format_reply(&reply, OutputMode::Csv, b"\n", b"\n").map_err(io::Error::other)?;
-        io::stdout().write_all(&bytes)?;
-        io::stdout().flush()?;
+        crate::stdio::stdout().write_all(&bytes)?;
+        crate::stdio::stdout().flush()?;
     }
 }
 
