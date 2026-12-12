@@ -144,12 +144,17 @@ pub(crate) fn now() -> i64 {
         .map(|v| v.as_micros() as i64)
         .unwrap_or(0)
 }
+/// Sleep using the source's wrapping useconds_t conversion.
 pub(crate) fn pause(micros: i64) {
+    let micros = micros as u32;
+    #[cfg(unix)]
     // SAFETY: usleep's duration is an integer, and its interrupted return is
     // intentionally not retried, matching the source loops.
     unsafe {
-        libc::usleep(micros as u32);
+        libc::usleep(micros);
     }
+    #[cfg(not(unix))]
+    std::thread::sleep(std::time::Duration::from_micros(u64::from(micros)));
 }
 fn configured_interval(config: &Config) -> i64 {
     crate::input::interval_micros(config.interval)

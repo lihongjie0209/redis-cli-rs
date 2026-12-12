@@ -693,10 +693,7 @@ impl Drop for InterruptGuard {
 fn sleep(config: &Config, loops: u64) {
     if config.interval != 0.0 && loops.is_multiple_of(100) {
         let micros = crate::input::interval_micros(config.interval) as u32;
-        // SAFETY: usleep takes an integer duration and is interrupted by SIGINT like upstream.
-        unsafe {
-            libc::usleep(micros);
-        }
+        crate::extra_diagnostics::pause(i64::from(micros));
     }
 }
 

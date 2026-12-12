@@ -27,7 +27,9 @@
 //! OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
 //! ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-use std::fs::{self, File, OpenOptions};
+#[cfg(unix)]
+use std::fs;
+use std::fs::{File, OpenOptions};
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::PathBuf;
 
@@ -35,6 +37,7 @@ use std::path::PathBuf;
 // editing. Sharing the C stdin buffer preserves password prefetch boundaries
 // when subsequent -x/-X or pipe input deliberately bypasses stdio.
 struct TerminalInput {
+    #[cfg(unix)]
     buffered: bool,
 }
 impl Read for TerminalInput {
@@ -223,6 +226,7 @@ impl Editor {
         let fake = std::env::var_os("FAKETTY_WITH_PROMPT").is_some();
         let tty = io::stdin().is_terminal();
         let mut input = TerminalInput {
+            #[cfg(unix)]
             buffered: !fake && (!tty || unsupported_terminal()),
         };
         let mut output = io::stdout().lock();

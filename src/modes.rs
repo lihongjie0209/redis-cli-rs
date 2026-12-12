@@ -425,10 +425,7 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
 fn sleep_interval(seconds: f64) {
     let micros = crate::input::interval_micros(seconds) as u32;
     if micros != 0 {
-        // SAFETY: match source useconds_t conversion and interrupted sleep.
-        unsafe {
-            libc::usleep(micros);
-        }
+        crate::extra_diagnostics::pause(i64::from(micros));
     }
 }
 
