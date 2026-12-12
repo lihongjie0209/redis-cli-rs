@@ -22,6 +22,14 @@ import time
 PIN='666220065b7cd5073fde6d176dbd278b510c263c'
 CASES={'raw-manager-host':b'h-\xff:1','ascii-closed-control':b'127.0.0.1:1'}
 
+def cases_for_group(group):
+    if group == 'default':
+        return dict(CASES)
+    if group == 'address-grammar':
+        return {'comma-in-host': b'h,tail:1', 'comma-before-last-colon': b'h:1,tail:2', 'ascii-closed-control': b'127.0.0.1:1'}
+    raise ValueError('unknown case group: ' + group)
+
+
 
 def namespace_contained_nss(sources):
     return bool(sources) and all(v in (b'files',b'dns') for v in sources)
@@ -144,10 +152,14 @@ def inside(opts,root):
         with source.open('rb') as stream:data=stream.read()
         target=root/(role+'.binary');target.write_bytes(data);target.chmod(0o555);manifest['binaries'][role]=dict(source=str(source.resolve()),snapshot=str(target),sha256=hashlib.sha256(data).hexdigest())
     (root/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+    cases=cases_for_group(getattr(opts,'case_group','default'))
+    manifest['case_group']=getattr(opts,'case_group','default')
+    manifest['case_addresses_hex']={name:value.hex() for name,value in cases.items()}
+    (root/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     records={};source_rows=[]
     for feature in ('default','tls'):
         role='reference-'+feature
-        for name,address in CASES.items():
+        for name,address in cases.items():
             folder=root/name;folder.mkdir(exist_ok=True)
             one=execute(manifest['binaries'][role]['snapshot'],address,opts.timeout,folder,role)
             two=execute(manifest['binaries'][role]['snapshot'],address,opts.timeout,folder,role+'-repeat')
@@ -161,7 +173,7 @@ def inside(opts,root):
         for role in roles:
             if role.startswith('reference-'):continue
             feature='tls' if role.endswith('-tls') else 'default'
-            for name,address in CASES.items():
+            for name,address in cases.items():
                 record=execute(manifest['binaries'][role]['snapshot'],address,opts.timeout,root/name,role);reference=records[(feature,name)];differences=[k for k in ('status','stdout_hex','stderr_hex') if reference[k]!=record[k]]
                 healthy=not record['timeout'] and record['status']==1
                 passed=healthy and not differences
@@ -177,6 +189,7 @@ def main():
     for role in ('old-default','old-tls','current-default','current-tls'):parser.add_argument('--'+role,type=Path)
     parser.add_argument('--artifacts',type=Path,required=True);parser.add_argument('--timeout',type=float,default=3)
     parser.add_argument('--files-only-nss',action='store_true',help='opt-in NEW mount+net namespaces and private read-only hosts: files NSS bind; no DNS coverage')
+    parser.add_argument('--case-group',choices=('default','address-grammar'),default='default',help='explicit opt-in grammar cases; default two cases unchanged')
     parser.add_argument('--guard-only',action='store_true',help='check isolation only; never launch resolver or CLI cases')
     parser.add_argument('--isolated',action='store_true',help=argparse.SUPPRESS);parser.add_argument('--origin-netns',help=argparse.SUPPRESS);parser.add_argument('--origin-mntns',help=argparse.SUPPRESS)
     opts=parser.parse_args();root=opts.artifacts.resolve()

@@ -455,3 +455,13 @@ class PrivateHostsBackupGuardTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 module.bind_hosts(pathlib.Path(tmp), SimpleNamespace(private_mounts=lambda value: True))
             self.assertEqual(len(run.call_args_list), 2)
+
+class HostGrammarSelectionTests(unittest.TestCase):
+    def test_explicit_group_preserves_default_and_raw_grammar(self):
+        spec = importlib.util.spec_from_file_location('host_selection', pathlib.Path(__file__).resolve().parents[1] / 'tools/cluster-host-bytes.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(module.cases_for_group('default'), {'raw-manager-host': b'h-\xff:1', 'ascii-closed-control': b'127.0.0.1:1'})
+        self.assertEqual(module.cases_for_group('address-grammar'), {'comma-in-host': b'h,tail:1', 'comma-before-last-colon': b'h:1,tail:2', 'ascii-closed-control': b'127.0.0.1:1'})
+        with self.assertRaises(ValueError):
+            module.cases_for_group('unknown')

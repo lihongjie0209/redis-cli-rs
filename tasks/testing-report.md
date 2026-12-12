@@ -1814,3 +1814,7 @@ No ordinaryDNS/actualTLS/advertisedfriend/MIGRATE/MEET/realengine inference.
 Parent c5b3aef rootpins andcommaselector acceptednext, nottransferredfromthese
 owner780 snapshots. Existinghostdiagunchanged duringbackups; grammarpersistence
 followsseparately withoutduplicatingparent/tmpbehaviorprobes.
+
+### Explicit host grammar selection persistence
+
+Added opt-in `--case-group address-grammar` to cluster-host-bytes.py: untouched default two cases; grammar selects exact raw `h,tail:1`, `h:1,tail:2`, and ASCII closed control. Parent source-first artifacts cluster-host-grammar-source and reviewed-before remain provenance; no behavior rerun in this persistence step. Selection regression observed RED (missing helper), then all40 harness unit checks GREEN. Existing files-only NSS isolation guards and default blocked policy unchanged. No production edits.
