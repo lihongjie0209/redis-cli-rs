@@ -1,504 +1,377 @@
-name: Native builds and compatibility
+name: Manual official macOS CLI reference diagnostic
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: macos-reference-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
-  CARGO_TERM_COLOR: always
+  CARGO_TERM_COLOR: never
   RUST_BACKTRACE: '1'
 
 jobs:
-  quality:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: 1.96.0
-          components: rustfmt, clippy
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
-      - run: python3 -m unittest discover -s tests
-
-  native:
-    name: ${{ matrix.platform.target }} / ${{ matrix.features }}
+  official-macos:
+    name: Official macOS reference / ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
-        features: [default, tls]
-        platform:
-          - runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-          - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
+        include:
           - runner: macos-15-intel
             target: x86_64-apple-darwin
+            machine: x86_64
           - runner: macos-15
             target: aarch64-apple-darwin
-          - runner: windows-2025
-            target: x86_64-pc-windows-msvc
-    runs-on: ${{ matrix.platform.runner }}
-    timeout-minutes: 45
+            machine: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
     env:
-      OPENSSL_STATIC: '1'
+      BUILD_TARGET: ${{ matrix.target }}
+      NATIVE_MACHINE: ${{ matrix.machine }}
+      CC: cc
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout diagnostic branch
+        id: project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Checkout exact official source (read only)
+        id: upstream
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: redis/redis
+          ref: 666220065b7cd5073fde6d176dbd278b510c263c
+          path: artifacts/upstream-checkout
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
         with:
           toolchain: 1.96.0
-          targets: ${{ matrix.platform.target }}
-          components: llvm-tools-preview, rust-docs, clippy
+          targets: ${{ matrix.target }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Native Unix shell argument checks
-        if: runner.os != 'Windows'
+      - name: Source-first official reference and unchanged full91
+        id: exercise
+        timeout-minutes: 31
         shell: bash
         run: |
-          bash --version
-          python -m unittest discover -s tests -p test_ci_shell_arguments.py
-      - name: Linux OpenSSL development libraries
-        if: runner.os == 'Linux' && matrix.features == 'tls'
-        run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes libssl-dev pkg-config
-          # Bypass pkg-config's shared-library fallback for system directories.
-          echo "OPENSSL_LIB_DIR=$(pkg-config --variable=libdir openssl)" >> "$GITHUB_ENV"
-          echo "OPENSSL_INCLUDE_DIR=$(pkg-config --variable=includedir openssl)" >> "$GITHUB_ENV"
-      - name: macOS OpenSSL development libraries
-        if: runner.os == 'macOS' && matrix.features == 'tls'
-        run: |
-          brew install openssl@3
-          echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
-      - name: Pinned Windows OpenSSL build tools
-        if: runner.os == 'Windows' && matrix.features == 'tls'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: microsoft/vcpkg
-          ref: db20020a4860fff83f4345c0f67f24eba553b7d7
-          path: .ci-vcpkg
-          persist-credentials: false
-      - name: Static Windows CRT
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: '"RUSTFLAGS=-Ctarget-feature=+crt-static" >> $env:GITHUB_ENV'
-      - name: Static Windows OpenSSL
-        if: runner.os == 'Windows' && matrix.features == 'tls'
-        shell: pwsh
-        run: |
-          & ./.ci-vcpkg/bootstrap-vcpkg.bat -disableMetrics
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ./.ci-vcpkg/vcpkg.exe install openssl:x64-windows-static --disable-metrics
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "OPENSSL_DIR=$((Resolve-Path ./.ci-vcpkg/installed/x64-windows-static).Path)" >> $env:GITHUB_ENV
-      - name: Native release tests and executable
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          # Bash3.2 treats an empty array as unset under nounset.
-          features=(--features "$FEATURE_SET")
-          cargo test --locked --release --target "$BUILD_TARGET" "${features[@]}"
-          cargo clippy --locked --release --all-targets --target "$BUILD_TARGET" "${features[@]}" -- -D warnings
-          cargo build --locked --release --target "$BUILD_TARGET" "${features[@]}"
-      - name: Pinned TLS fixture generator
-        if: matrix.features == 'tls'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: redis/redis
-          ref: 666220065b7cd5073fde6d176dbd278b510c263c
-          path: .ci-tls-reference
-          persist-credentials: false
-      - name: Generate private loopback TLS test assets
-        if: matrix.features == 'tls'
-        shell: bash
-        working-directory: .ci-tls-reference
-        run: |
-          set -euo pipefail
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            # Preserve OpenSSL subjects; they are not MSYS filesystem paths.
-            # https://www.msys2.org/docs/filesystem-paths/
-            export MSYS2_ARG_CONV_EXCL=/O=
+          # Exact pinned runtest policy, local to this job's process tree.
+          nofile_before=$(ulimit -n 2>/dev/null || true)
+          if [ -n "$nofile_before" ] && [ "$nofile_before" != unlimited ] && [ "$nofile_before" -lt 1024 ]; then
+            ulimit -n 1024 2>/dev/null || true
           fi
-          # The unchanged upstream script does not itself enable errexit.
-          bash -e -o pipefail utils/gen-test-certs.sh
-          for asset in ca.crt server.crt server.key; do test -s "tests/tls/$asset"; done
-          openssl verify -CAfile tests/tls/ca.crt -verify_hostname localhost tests/tls/server.crt
-      - name: Inspect native executable dependencies
-        shell: bash
-        env:
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          binary="target/$BUILD_TARGET/release/redis-cli"
-          if [[ "$RUNNER_OS" == Windows ]]; then binary+=".exe"; fi
-          host=$(rustc -vV | sed -n 's/^host: //p')
-          sysroot=$(rustc --print sysroot)
-          if [[ "$RUNNER_OS" == Windows ]]; then sysroot=$(cygpath -u "$sysroot"); fi
-          llvm="$sysroot/lib/rustlib/$host/bin"
-          mkdir -p artifacts
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            "$llvm/llvm-readobj" --file-header "$binary" > artifacts/native-linkage.txt
-            "$llvm/llvm-objdump" --macho --dylibs-used "$binary" >> artifacts/native-linkage.txt
-          else
-            "$llvm/llvm-readobj" --file-header --needed-libs --coff-imports "$binary" > artifacts/native-linkage.txt
-          fi
-          cat artifacts/native-linkage.txt
-          if grep -Ei '(^|[/[:space:]])(libssl|libcrypto|ssleay|libeay)' artifacts/native-linkage.txt; then
-            echo 'Unexpected shared OpenSSL dependency' >&2
-            exit 1
-          fi
-          if [[ "$RUNNER_OS" == Windows ]] && grep -Ei 'Name:.*(vcruntime|msvcp|ucrtbase|api-ms-win-crt-)' artifacts/native-linkage.txt; then
-            echo 'Unexpected Visual C++ redistributable dependency' >&2
-            exit 1
-          fi
-      - name: Native executable smoke
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          python -m unittest discover -s tests -p test_platform_smoke.py
-          binary="target/$BUILD_TARGET/release/redis-cli"
-          if [[ "$RUNNER_OS" == Windows ]]; then binary+=".exe"; fi
-          arguments=(--candidate "$binary" --artifacts artifacts/native-smoke)
-          if [[ "$FEATURE_SET" == tls ]]; then arguments+=(--tls-feature --tls-assets .ci-tls-reference/tests/tls); fi
-          python tools/platform-smoke.py "${arguments[@]}"
-      - name: Native Windows plain pipe contract
-        if: runner.os == 'Windows'
-        shell: bash
-        env:
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          binary="target/$BUILD_TARGET/release/redis-cli.exe"
-          pin=$(python -c 'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$binary")
-          python tools/windows-pipe-regressions.py \
-            --candidate "$binary" --candidate-sha256 "$pin" \
-            --source-baseline data/oracles/windows-pipe-source.json \
-            --source-baseline-sha256 d4567dbbf8db38d1f0b7de152d73120f9ac693b5bd5eeb5bb2b1fc4499c32b88 \
-            --artifacts artifacts/native-plain-pipe
-      - name: Verify offline dependency and runtime notices
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo fetch --locked
+          export RCLI_NOFILE_BEFORE="$nofile_before"
+          export RCLI_NOFILE_AFTER="$(ulimit -n 2>/dev/null || true)"
           python - <<'PY'
-          import os
-          from pathlib import Path
-          import subprocess
-          cargo = Path(os.environ.get('CARGO_HOME', Path.home() / '.cargo'))
-          sysroot = subprocess.check_output(['rustc', '--print', 'sysroot'], text=True).strip()
-          command = ['python', 'tools/package-licenses.py', '--lockfile', 'Cargo.lock',
-                     '--cargo-home', str(cargo), '--sysroot', sysroot,
-                     '--output', 'artifacts/native-license-bundle']
-          roots = sorted(path for path in (cargo / 'registry/src').iterdir() if path.is_dir())
-          if not roots:
-              raise SystemExit('Cargo registry sources are missing after fetch')
-          for root in roots:
-              command.extend(['--registry-source-root', str(root)])
-          subprocess.run(command, check=True)
-          PY
-      - name: Stage explicit Linux OpenSSL notices
-        if: runner.os == 'Linux' && matrix.features == 'tls'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import hashlib
-          import json
-          import os
-          from pathlib import Path
-          import re
-          import subprocess
-          def owners_for(rows, path):
-              claims = [row.rsplit(': ', 1)[0] for row in rows if row.endswith(': ' + path)]
-              if len(claims) != 1:
-                  raise SystemExit('Selected OpenSSL input lacks one exact ownership record')
-              owners = claims[0].split(', ')
-              if (len(set(owners)) != len(owners)
-                      or not all(re.fullmatch(r'[a-z0-9][a-z0-9+.-]*(?::[a-z0-9][a-z0-9-]*)?', owner)
-                                 for owner in owners)):
-                  raise SystemExit('Selected OpenSSL input has invalid package owners')
-              return owners
-          def provider(package):
-              raw = subprocess.check_output([
-                  'dpkg-query', '-W', '-f=${Version}\t${source:Package}\t${source:Version}',
-                  package], text=True).strip().split('\t')
-              if len(raw) != 3 or not all(re.fullmatch(r'[A-Za-z0-9.+:~_-]+', item) for item in raw):
-                  raise SystemExit('Unexpected installed OpenSSL provider identity')
-              return dict(package_version=raw[0], source_package=raw[1], source_version=raw[2])
-          identity = provider('libssl-dev')
-          if identity['source_package'] != 'openssl':
-              raise SystemExit('Unexpected OpenSSL source package')
-          inputs = []
-          for role, path in [
-              ('header', Path(os.environ['OPENSSL_INCLUDE_DIR']) / 'openssl/opensslv.h'),
-              ('ssl-archive', Path(os.environ['OPENSSL_LIB_DIR']) / 'libssl.a'),
-              ('crypto-archive', Path(os.environ['OPENSSL_LIB_DIR']) / 'libcrypto.a'),
-              ('copyright', Path('/usr/share/doc/libssl-dev/copyright')),
-          ]:
-              resolved = path.resolve(strict=True)
-              rows = subprocess.check_output(['dpkg-query', '-S', str(resolved)], text=True).splitlines()
-              owners = owners_for(rows, str(resolved))
-              if not resolved.is_file():
-                  raise SystemExit('Selected OpenSSL input is not a regular file')
-              providers = [dict(package=owner, **provider(owner)) for owner in owners]
-              for actual in providers:
-                  if any(actual[key] != identity[key] for key in ('source_package', 'source_version')):
-                      raise SystemExit('Selected OpenSSL input/provider source mismatch')
-              data = resolved.read_bytes()
-              inputs.append(dict(role=role, owners=providers,
-                                 source_package=identity['source_package'], source_version=identity['source_version'],
-                                 sha256=hashlib.sha256(data).hexdigest(), size=len(data)))
-          selected = [
-              ('OpenSSL package copyright', Path('/usr/share/doc/libssl-dev/copyright')),
-              ('Apache-2.0 full text', Path('/usr/share/common-licenses/Apache-2.0')),
-              ('Artistic full text', Path('/usr/share/common-licenses/Artistic')),
-              ('GPL-1 full text', Path('/usr/share/common-licenses/GPL-1')),
-          ]
-          output = Path('artifacts/native-notices')
-          output.mkdir(exist_ok=False)
-          parts, records = [], []
-          for label, path in selected:
-              resolved = path.resolve(strict=True)
-              if not resolved.is_file():
-                  raise SystemExit('Selected native notice is not a regular file')
-              data = resolved.read_bytes()
-              if not data:
-                  raise SystemExit('Selected native notice is empty')
-              parts.append(('=== ' + label + ' ===\n').encode() + data + b'\n')
-              records.append({'label': label, 'sha256': hashlib.sha256(data).hexdigest(),
-                              'size': len(data)})
-          notice = b''.join(parts)
-          (output / 'openssl.txt').write_bytes(notice)
-          (output / 'openssl-provenance.json').write_text(json.dumps({
-              'provider': 'Ubuntu libssl-dev', **identity, 'inputs': inputs, 'files': records,
-              'notice_sha256': hashlib.sha256(notice).hexdigest(),
-              'policy': 'Verbatim selected notices and referenced full texts; no license-option substitution.'
-          }, sort_keys=True, indent=2) + '\n')
-          with open(os.environ['GITHUB_ENV'], 'a') as environment:
-              environment.write('OPENSSL_SOURCE_URL=https://launchpad.net/ubuntu/+source/openssl/' + identity['source_version'] + '\n')
-          PY
-      - name: Collect Linux producer record
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git diff --exit-code "$GITHUB_SHA" --
-          native=()
-          if [[ "$FEATURE_SET" == tls ]]; then
-            native=(--openssl-header "$OPENSSL_INCLUDE_DIR/openssl/opensslv.h"
-                    --libssl "$OPENSSL_LIB_DIR/libssl.a"
-                    --libcrypto "$OPENSSL_LIB_DIR/libcrypto.a"
-                    --openssl-notice artifacts/native-notices/openssl.txt
-                    --openssl-source-url "$OPENSSL_SOURCE_URL")
-          fi
-          python3 tools/collect-build-record.py \
-            --binary "target/$BUILD_TARGET/release/redis-cli" \
-            --source . --commit "$GITHUB_SHA" \
-            --repository-url "https://github.com/$GITHUB_REPOSITORY" \
-            --target "$BUILD_TARGET" --features "$FEATURE_SET" \
-            --license-bundle artifacts/native-license-bundle \
-            --smoke-dir artifacts/native-smoke \
-            --dependency-report artifacts/native-linkage.txt --inspection llvm-readobj \
-            --output artifacts/native-producer "${native[@]}"
-      - name: Package Linux CI executable
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          record=artifacts/native-producer/build-record.json
-          pin=$(sha256sum "$record" | cut -d ' ' -f1)
-          version=$(python3 -c 'import json; print(json.load(open("artifacts/native-producer/build-record.json"))["artifact"]["version"])')
-          mkdir artifacts/native-package
-          archive="artifacts/native-package/redis-cli-rs-$version-$BUILD_TARGET-$FEATURE_SET.tar.gz"
-          native=()
-          if [[ "$FEATURE_SET" == tls ]]; then native=(--native-notice openssl=artifacts/native-notices/openssl.txt); fi
-          # No --release: native smoke is not full compatibility acceptance.
-          python3 tools/package-executable.py \
-            --binary "target/$BUILD_TARGET/release/redis-cli" \
-            --build-record "$record" --build-record-sha256 "$pin" --source . \
-            --license-bundle artifacts/native-license-bundle \
-            --smoke-manifest artifacts/native-smoke/manifest.json \
-            --smoke-summary artifacts/native-smoke/summary.json \
-            --linkage-report artifacts/native-producer/linkage.json \
-            --format tar.gz --output "$archive" "${native[@]}"
-          (cd artifacts/native-package && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
-      - name: Verify Linux archive and smoke extracted executable
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-        run: |
-          set -euo pipefail
-          archives=(artifacts/native-package/*.tar.gz)
-          test "${#archives[@]}" -eq 1
-          archive="${archives[0]}"
-          pin=$(cut -d ' ' -f1 "$archive.sha256")
-          python3 tools/verify-executable-package.py \
-            --archive "$archive" --archive-sha256 "$pin" --format tar.gz \
-            --output artifacts/native-extracted > artifacts/native-package-verification.json
-          relative=$(python3 -c 'import json; print(json.load(open("artifacts/native-package-verification.json"))["binary_relpath"])')
-          features=()
-          if [[ "$FEATURE_SET" == tls ]]; then features=(--tls-feature --tls-assets "$GITHUB_WORKSPACE/.ci-tls-reference/tests/tls"); fi
-          smoke_cwd=$(mktemp -d "$RUNNER_TEMP/rcli-extracted-smoke.XXXXXX")
-          (cd "$smoke_cwd" && python3 "$GITHUB_WORKSPACE/tools/platform-smoke.py" \
-            --candidate "$GITHUB_WORKSPACE/artifacts/native-extracted/$relative" \
-            --artifacts "$GITHUB_WORKSPACE/artifacts/native-extracted-smoke" "${features[@]}")
-          python3 - "$smoke_cwd" <<'PY'
-          import json
-          from pathlib import Path
-          import sys
-          verified = json.loads(Path('artifacts/native-package-verification.json').read_text())
-          manifest = json.loads(Path('artifacts/native-extracted-smoke/manifest.json').read_text())
-          summary = json.loads(Path('artifacts/native-extracted-smoke/summary.json').read_text())
-          if (verified['compatibility_status'] != 'not-accepted'
-                  or manifest['candidate']['sha256'] != verified['binary_sha256']
-                  or summary['all_passed'] is not True or any(Path(sys.argv[1]).iterdir())):
-              raise SystemExit('Extracted executable/hash/clean-cwd verification failed')
-          PY
-      - name: Inventory Windows CRT notice candidates
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          & ./tools/windows-crt-inventory.ps1 -SelfTest
-          if ($LASTEXITCODE -ne 0) { throw 'CRT inventory self-test failed' }
-          & ./tools/windows-crt-inventory.ps1 -OutputPath artifacts/windows-crt-inventory.json
-          if ($LASTEXITCODE -ne 0) { throw 'CRT inventory failed' }
-          # Candidate metadata is not selected-linker or redistribution acceptance.
-      - name: Preserve native smoke reports
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: native-smoke-${{ matrix.platform.target }}-${{ matrix.features }}
-          if-no-files-found: warn
-          retention-days: 30
-          path: |
-            artifacts/native-smoke/manifest.json
-            artifacts/native-smoke/summary.json
-            artifacts/native-smoke/*/first.json
-            artifacts/native-smoke/*/first.stdout
-            artifacts/native-smoke/*/first.stderr
-            artifacts/native-linkage.txt
-            artifacts/windows-crt-inventory.json
-            artifacts/native-plain-pipe/manifest.json
-            artifacts/native-plain-pipe/summary.json
-            artifacts/native-plain-pipe/*/candidate.json
-            artifacts/native-plain-pipe/*/candidate.stdout
-            artifacts/native-plain-pipe/*/candidate.stderr
-      - name: Preserve verified Linux CI packages
-        if: success() && runner.os == 'Linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: executable-ci-${{ matrix.platform.target }}-${{ matrix.features }}
-          if-no-files-found: error
-          retention-days: 30
-          path: |
-            artifacts/native-package/*.tar.gz
-            artifacts/native-package/*.sha256
-            artifacts/native-package-verification.json
-            artifacts/native-producer/build-record.json
-            artifacts/native-producer/linkage.json
-            artifacts/native-producer/producer-evidence.json
-            artifacts/native-producer/SHA256SUMS
-            artifacts/native-notices/openssl-provenance.json
-            artifacts/native-extracted-smoke/manifest.json
-            artifacts/native-extracted-smoke/summary.json
-      # macOS and Windows archives await actual native notice/linkage review.
-      # CI packages remain not-accepted; this workflow never publishes a release.
+          import hashlib, json, os, pathlib, platform, shutil, signal, stat, subprocess, sys, time
 
-  upstream:
-    name: Unchanged Linux upstream / ${{ matrix.features }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        features: [default, tls]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Pinned upstream source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: redis/redis
-          ref: 666220065b7cd5073fde6d176dbd278b510c263c
-          path: .ci-reference
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: 1.96.0
-      - name: Test prerequisites
-        run: sudo apt-get update && sudo apt-get install --yes build-essential tcl tcl-tls openssl libssl-dev pkg-config
-      - name: Build pinned reference and candidate
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-        run: |
-          set -euo pipefail
-          features=()
-          reference=()
-          if [[ "$FEATURE_SET" == tls ]]; then features=(--features tls); reference=(--tls); fi
-          cargo build --release --locked "${features[@]}"
-          python3 tools/build-reference.py --source .ci-reference --output artifacts/ci-reference "${reference[@]}"
-      - name: Original assertions, reference first
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-        run: |
-          set -euo pipefail
-          tls=()
-          expected=91
-          if [[ "$FEATURE_SET" == tls ]]; then tls=(--tls); expected=82; fi
-          python3 tools/run-upstream-tests.py --source .ci-reference --candidate artifacts/ci-reference/redis-cli --server artifacts/ci-reference/redis-server --timeout 180 --baseport 12111 --artifacts artifacts/ci-reference-cli "${tls[@]}"
-          python3 tools/check-upstream-result.py artifacts/ci-reference-cli --expected "$expected"
-          python3 tools/run-upstream-tests.py --source .ci-reference --candidate target/release/redis-cli --server artifacts/ci-reference/redis-server --timeout 180 --baseport 24111 --artifacts artifacts/ci-candidate-cli "${tls[@]}"
-          python3 tools/check-upstream-result.py artifacts/ci-candidate-cli --expected "$expected"
-      - name: Original cluster assertions, reference first
-        if: matrix.features == 'default'
-        run: |
-          set -euo pipefail
-          python3 tools/run-upstream-tests.py --source .ci-reference --candidate artifacts/ci-reference/redis-cli --server artifacts/ci-reference/redis-server --suite cluster --timeout 180 --baseport 12111 --artifacts artifacts/ci-reference-cluster
-          python3 tools/check-upstream-result.py artifacts/ci-reference-cluster --expected 20
-          python3 tools/run-upstream-tests.py --source .ci-reference --candidate target/release/redis-cli --server artifacts/ci-reference/redis-server --suite cluster --timeout 180 --baseport 24111 --artifacts artifacts/ci-candidate-cluster
-          python3 tools/check-upstream-result.py artifacts/ci-candidate-cluster --expected 20
-      - name: Preserve only selected test reports
+          ROOT = pathlib.Path.cwd()
+          UP = ROOT / 'artifacts/upstream-checkout'
+          REPORTS = ROOT / 'artifacts/macos-reference-reports'
+          REPORTS.mkdir(parents=True, exist_ok=True)
+          STREAMS = ROOT / 'artifacts/macos-reference-command-streams'
+          STREAMS.mkdir(parents=True, exist_ok=True)
+          PIN = '666220065b7cd5073fde6d176dbd278b510c263c'
+          BASE = '3b7072cdf0ea68c8cb734e228b767e3008daed78'
+          TARGET, MACHINE = os.environ['BUILD_TARGET'], os.environ['NATIVE_MACHINE']
+          CASES = ['version', 'help', 'ping', 'binary-echo', 'stdin-echo']
+          TOOLS = ['tools/build-reference.py', 'tools/run-upstream-tests.py', 'tools/platform-smoke.py']
+          DEADLINE = time.monotonic() + 1740
+          exports = []
+          summary = dict(scope='Official native pinned macOS default CLI/server; smoke5+self and original full91, not full compatibility',
+                         source_healthy=False, source_smoke_healthy=False, candidate_executed=False, accepted=False,
+                         source_upstream_counts=None, candidate_upstream_counts=None,
+                         nofile_before=os.environ['RCLI_NOFILE_BEFORE'], nofile_after=os.environ['RCLI_NOFILE_AFTER'],
+                         phase='prerequisites', classification='BLOCK', reason=None,
+                         upstream_pin=PIN, production_base_commit=BASE, target=TARGET)
+
+          def write(name, value):
+              (REPORTS / name).write_text(json.dumps(value, indent=2) + '\n')
+
+          def digest(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+
+          def require(condition, reason):
+              if not condition:
+                  raise RuntimeError(reason)
+
+          def command(argv, label, timeout, cwd=ROOT, input_data=None):
+              remaining = int(DEADLINE - time.monotonic())
+              require(remaining > 0, 'diagnostic total time budget exhausted')
+              if label.endswith('-upstream'):
+                  require(remaining >= timeout, 'insufficient full Tcl deadline/cleanup budget; do not start a partial run')
+              out, err = STREAMS / (label + '.stdout'), STREAMS / (label + '.stderr')
+              exports.extend([(out, label + '.stdout'), (err, label + '.stderr')])
+              timed_out = False
+              with out.open('wb') as stdout, err.open('wb') as stderr:
+                  proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.PIPE if input_data is not None else subprocess.DEVNULL,
+                                          stdout=stdout, stderr=stderr, start_new_session=True)
+                  try:
+                      proc.communicate(input_data, timeout=min(timeout, remaining))
+                  except subprocess.TimeoutExpired:
+                      timed_out = True
+                      os.killpg(proc.pid, signal.SIGTERM)
+                      try:
+                          proc.wait(timeout=3)
+                      except subprocess.TimeoutExpired:
+                          os.killpg(proc.pid, signal.SIGKILL)
+                          proc.wait(timeout=3)
+              result = dict(command=argv, status=proc.returncode, timed_out=timed_out)
+              write(label + '.json', result)
+              require(not timed_out and proc.returncode == 0, label + ' failed or timed out')
+              return out.read_bytes()
+
+          def git(*args, cwd=ROOT):
+              return subprocess.check_output(['git', *args], cwd=cwd, timeout=10).decode().strip()
+
+          def clean_checkouts():
+              require(git('status', '--porcelain', '--untracked-files=all') == '', 'project checkout dirty')
+              require(git('status', '--porcelain', '--untracked-files=all', cwd=UP) == '', 'upstream checkout dirty')
+              require(git('rev-parse', 'HEAD', cwd=UP) == PIN, 'upstream HEAD changed')
+              for name, expected in tool_hashes.items():
+                  require(digest(ROOT / name) == expected, 'diagnostic tool changed: ' + name)
+
+          def binary(path, expected_hash=None):
+              require(path.is_file() and not path.is_symlink(), 'missing regular binary: ' + str(path))
+              arch = command(['xcrun', 'lipo', '-archs', str(path)], 'arch-' + path.name + '-' + str(len(exports)), 10).decode().strip()
+              require(arch == MACHINE, 'not the required native binary architecture: ' + arch)
+              value = dict(path=str(path), sha256=digest(path), architecture=arch)
+              if expected_hash is not None:
+                  require(value['sha256'] == expected_hash, 'binary digest changed')
+              return value
+
+          def all_true(mapping):
+              return isinstance(mapping, dict) and bool(mapping) and all(value is True for value in mapping.values())
+
+          def smoke(folder, expected_binary, repeat):
+              exports.extend((folder / leaf, folder.name + '-' + leaf) for leaf in ['manifest.json', 'summary.json'])
+              for case in CASES:
+                  for role in ['first', 'repeat'] if repeat else ['first']:
+                      for suffix in ['json', 'stdout', 'stderr']:
+                          exports.append((folder / case / (role + '.' + suffix), folder.name + '-' + case + '-' + role + '.' + suffix))
+              manifest = json.loads((folder / 'manifest.json').read_text())
+              data = json.loads((folder / 'summary.json').read_text())
+              require(manifest['source_pin'] == PIN and manifest['candidate']['sha256'] == expected_binary, 'smoke source/binary pin mismatch')
+              require(manifest['tool_sha256'] == tool_hashes['tools/platform-smoke.py'], 'smoke tool mismatch')
+              require(manifest['tls_feature'] is False and manifest['reference_self'] is repeat, 'wrong smoke profile')
+              runtime = manifest['runtime']
+              require(runtime['os_name'] == 'posix' and runtime['system'] == 'Darwin' and runtime['machine'] == MACHINE, 'wrong smoke native runtime')
+              require(data['all_passed'] is True and type(data['total']) is int and type(data['passed']) is int and data['total'] == data['passed'] == 5, 'smoke5 unhealthy')
+              require([row['case'] for row in data['results']] == CASES, 'smoke case identities changed')
+              records = {}
+              for row in data['results']:
+                  case = row['case']
+                  require(row['passed'] is True and all_true(row['assertions']), 'smoke row assertions failed')
+                  if repeat:
+                      require(row['repeat_passed'] is True and row['reference_self_equal'] is True and row['differences'] == [], 'source smoke self differs')
+                  for role in ['first', 'repeat'] if repeat else ['first']:
+                      record = json.loads((folder / case / (role + '.json')).read_text())
+                      require(record['case'] == case and record['role'] == role and record['passed'] is True and all_true(record['assertions']), 'raw smoke assertions unhealthy')
+                      require(record['assertions'] == row['assertions'], 'smoke assertion summary differs')
+                      keys = {'native_status_zero', 'no_spawn_failure', 'empty_stderr', 'exact_output', 'snapshot_unchanged'}
+                      if case not in ['version', 'help']:
+                          keys |= {'exact_command', 'exact_raw_resp', 'peer_healthy'}
+                      require(set(record['assertions']) == keys, 'smoke assertion set changed')
+                      status = record['status']
+                      require(type(status['raw_returncode']) is int and status['raw_returncode'] == 0 and status['unix_signal'] is None and status['windows_dword'] is None, 'smoke process unhealthy')
+                      require(record['timeout'] is False and record['failure'] is None and record['stderr_hex'] == '', 'smoke timeout/failure/stderr')
+                      for stream in ['stdout', 'stderr']:
+                          require((folder / case / (role + '.' + stream)).read_bytes() == bytes.fromhex(record[stream + '_hex']), 'smoke raw stream mismatch')
+                      actual_output = bytes.fromhex(record['stdout_hex'])
+                      outputs = {'version': b'redis-cli 255.255.255 (git:66622006)\n', 'ping': b'PONG\n',
+                                 'binary-echo': b'smoke\x00\xff\r\n\n', 'stdin-echo': b'\x00\xffstdin\r\nlast\n'}
+                      if case == 'help':
+                          require(len(actual_output) == 9038 and hashlib.sha256(actual_output).hexdigest() == '56e588ced662c780242bf9c3dc1ca736c02f5c4adbe8a8f1053ac1579ca093ab', 'official help bytes differ from existing pinned oracle')
+                      else:
+                          require(actual_output == outputs[case], 'smoke output bytes differ')
+                      if case not in ['version', 'help']:
+                          wire = record['wire']
+                          require(type(wire['accepted_connections']) is int and wire['accepted_connections'] == 1 and wire['thread_stopped'] is True and wire['errors'] == [], 'smoke peer unhealthy')
+                          values = {'ping': [b'PING'], 'binary-echo': [b'ECHO', b'smoke\x00\xff\r\n'],
+                                    'stdin-echo': [b'ECHO', b'\x00\xffstdin\r\nlast']}[case]
+                          raw = b'*' + str(len(values)).encode() + b'\r\n' + b''.join(b'$' + str(len(value)).encode() + b'\r\n' + value + b'\r\n' for value in values)
+                          require(wire['commands_hex'] == [[value.hex() for value in values]] and wire['raw_commands_hex'] == [raw.hex()], 'smoke known raw command differs')
+                      else:
+                          require(record['wire'] is None, 'local smoke unexpectedly used a peer')
+                      records[case, role] = record
+                  if repeat:
+                      for key in ['stdout_hex', 'stderr_hex', 'status', 'wire', 'timeout', 'failure']:
+                          require(records[case, 'first'][key] == records[case, 'repeat'][key], 'source self raw tuple differs')
+              return records
+
+          def upstream(folder, cli_hash, server_hash):
+              runs = [p for p in folder.glob('run-*') if p.is_dir() and not p.is_symlink()]
+              require(len(runs) == 1, 'expected one original Tcl run')
+              run = runs[0]
+              for leaf in ['result.json', 'stdout.log', 'stderr.log']:
+                  exports.append((run / leaf, folder.name + '-' + leaf))
+              data = json.loads((run / 'result.json').read_text())
+              require(data['source_commit'] == PIN and data['suite'] == 'integration/redis-cli', 'wrong original source suite')
+              require(data['command'] == [tcl, 'tests/test_helper.tcl', '--single', 'integration/redis-cli', '--clients', '1', '--dont-clean', '--timeout', '300', '--baseport', '22111'], 'original command/selector changed')
+              require(data['binaries']['redis-cli']['sha256'] == cli_hash and data['binaries']['redis-server']['sha256'] == server_hash, 'original Tcl binary pins differ')
+              require(type(data['status']) is int and data['status'] == 0 and data['timed_out'] is False, 'original Tcl source/process unhealthy')
+              require(data['assertions_modified'] is False and data['partial_selection'] is False and data['only'] == [] and data['tls'] is False, 'original suite was modified or selected')
+              require(data['harness_blockers'] == [], 'original harness blocker')
+              counts = {name: data[name] for name in ['original_ok_count', 'original_error_count', 'original_exception_count', 'original_skip_count']}
+              require(all(type(value) is int for value in counts.values()) and list(counts.values()) == [91, 0, 0, 0], 'full91 counts unhealthy')
+              return counts
+
+          def collect_failed_reports():
+              # Fixed leaf allowlist only; never follow source/ or binaries/.
+              for folder_name in ['source-smoke', 'candidate-smoke']:
+                  folder = ROOT / 'artifacts' / folder_name
+                  for leaf in ['manifest.json', 'summary.json']:
+                      exports.append((folder / leaf, folder_name + '-' + leaf))
+                  for case in CASES:
+                      for role in ['first', 'repeat']:
+                          for suffix in ['json', 'stdout', 'stderr']:
+                              exports.append((folder / case / (role + '.' + suffix), folder_name + '-' + case + '-' + role + '.' + suffix))
+              for folder_name in ['source-upstream', 'candidate-upstream']:
+                  folder = ROOT / 'artifacts' / folder_name
+                  for run in folder.glob('run-*'):
+                      if run.is_dir() and not run.is_symlink():
+                          for leaf in ['result.json', 'stdout.log', 'stderr.log']:
+                              exports.append((run / leaf, folder_name + '-' + leaf))
+                          result_path = run / 'result.json'
+                          if result_path.is_file() and not result_path.is_symlink() and result_path.stat().st_size <= 2_000_000:
+                              data = json.loads(result_path.read_text())
+                              role = 'source' if folder_name == 'source-upstream' else 'candidate'
+                              summary[role + '_upstream_counts'] = {name: data.get(name) for name in ['original_ok_count', 'original_error_count', 'original_exception_count', 'original_skip_count']}
+                              summary[role + '_upstream_status'] = dict(status=data.get('status'), timed_out=data.get('timed_out'))
+              exports.extend([(ROOT / '.reference/build.log', 'official-build.log'),
+                              (ROOT / 'artifacts/reference/build-manifest.json', 'official-build-manifest.json')])
+              seen, total = {}, 0
+              for source, name in exports:
+                  if name in seen:
+                      require(seen[name] == source, 'ambiguous report sources for ' + name)
+                      continue
+                  if not source.exists():
+                      continue
+                  require(source.is_file() and not source.is_symlink() and stat.S_ISREG(source.lstat().st_mode), 'unsafe report file')
+                  size = source.stat().st_size
+                  require(size <= 2_000_000 and total + size <= 12_000_000, 'report size limit exceeded; do not truncate')
+                  require(name == pathlib.Path(name).name, 'unsafe report name')
+                  shutil.copyfile(source, REPORTS / name)
+                  total += size
+                  seen[name] = source
+
+          tool_hashes = {name: digest(ROOT / name) for name in TOOLS}
+          try:
+              require(os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch' and os.environ['GITHUB_REF'] == 'refs/heads/macos-reference', 'manual diagnostic branch only')
+              head = git('rev-parse', 'HEAD')
+              summary['source_commit'] = head
+              require(head == os.environ['GITHUB_SHA'], 'project HEAD mismatch')
+              git('merge-base', '--is-ancestor', BASE, head)
+              changed = git('diff', '--name-only', '--no-renames', BASE, head).splitlines()
+              require(set(changed) <= {'.github/workflows/ci.yml', 'tasks/protocol-report.md'}, 'unapproved production diff')
+              require(platform.system() == 'Darwin' and platform.machine() == MACHINE, 'not a native Mac matrix lane')
+              require(json.loads((ROOT / 'docs/reference.json').read_text())['commit'] == PIN, 'reference docs pin mismatch')
+              clean_checkouts()
+              for name in ['cc', 'make', 'git', 'tar', 'xcrun', 'file']:
+                  require(shutil.which(name) is not None, 'missing existing prerequisite ' + name)
+              tcl = next((shutil.which(name) for name in ['tclsh9.0', 'tclsh8.7', 'tclsh8.6', 'tclsh8.5'] if shutil.which(name)), None)
+              require(tcl is not None, 'Tcl 8.5+ versioned command missing; no installation/fallback')
+              after = os.environ['RCLI_NOFILE_AFTER']
+              require(after == 'unlimited' or (after.isdigit() and int(after) >= 1024), 'upstream nofile prerequisite unsatisfied')
+              metadata = dict(source_commit=head, source_changed_paths=changed, upstream_pin=PIN, production_base_commit=BASE,
+                              target=TARGET, native_machine=MACHINE, features=[], tool_sha256=tool_hashes,
+                              nofile_before=os.environ['RCLI_NOFILE_BEFORE'], nofile_after=after, tcl=tcl,
+                              runtime=dict(system=platform.system(), machine=platform.machine(), python=sys.version),
+                              compiler_path=shutil.which('cc'), make_path=shutil.which('make'), tracked_clean=True)
+              write('source-metadata.json', metadata)
+              command(['cc', '--version'], 'cc-version', 10)
+              command(['make', '--version'], 'make-version', 10)
+              command(['xcrun', '--show-sdk-path'], 'sdk-path', 10)
+              command(['xcrun', '--show-sdk-version'], 'sdk-version', 10)
+              rust_host = command(['rustc', '-vV'], 'rustc-version', 10).decode()
+              require('host: ' + TARGET + '\n' in rust_host, 'Rust toolchain is not native matrix target')
+              tcl_version = command([tcl], 'tcl-capability', 10, input_data=b'if {[catch {package require Tcl 8.5-10} version]} {puts stderr $version; exit 1}; puts $version; puts [info patchlevel]; exit 0\n').decode().splitlines()
+              require(len(tcl_version) == 2 and tcl_version[0] == tcl_version[1], 'Tcl capability response invalid')
+              metadata['tcl_version'] = tcl_version[0]
+              write('source-metadata.json', metadata)
+
+              summary['phase'] = 'official-source-build'
+              command([sys.executable, 'tools/build-reference.py', '--source', str(UP), '--output', 'artifacts/reference'], 'official-builder', 650)
+              build = json.loads((ROOT / 'artifacts/reference/build-manifest.json').read_text())
+              require(build['commit'] == PIN and build['flags'] == ['MALLOC=libc', 'BUILD_TLS=no', 'OPT=-O2', 'release_hdr='], 'wrong official build flags/source')
+              official_cli = binary(ROOT / 'artifacts/reference/redis-cli', build['binaries']['redis-cli']['sha256'])
+              official_server = binary(ROOT / 'artifacts/reference/redis-server', build['binaries']['redis-server']['sha256'])
+              write('official-binary-pins.json', dict(cli=official_cli, server=official_server))
+              clean_checkouts()
+              summary['phase'] = 'source-smoke5-self'
+              command([sys.executable, 'tools/platform-smoke.py', '--candidate', official_cli['path'], '--reference-self', '--artifacts', 'artifacts/source-smoke'], 'source-smoke', 90)
+              source_records = smoke(ROOT / 'artifacts/source-smoke', official_cli['sha256'], True)
+              summary['source_smoke_healthy'] = True
+              summary['phase'] = 'source-full91'
+              common = ['--source', str(UP), '--server', official_server['path'], '--timeout', '300']
+              command([sys.executable, 'tools/run-upstream-tests.py', *common, '--candidate', official_cli['path'], '--artifacts', 'artifacts/source-upstream'], 'source-upstream', 360)
+              summary['source_upstream_counts'] = upstream(ROOT / 'artifacts/source-upstream', official_cli['sha256'], official_server['sha256'])
+              clean_checkouts()
+              require(digest(pathlib.Path(official_cli['path'])) == official_cli['sha256'] and digest(pathlib.Path(official_server['path'])) == official_server['sha256'], 'official binary changed after source calibration')
+              summary.update(source_healthy=True, classification='source-healthy-candidate-not-started')
+              write('source-validation.json', dict(summary))  # Written BEFORE any Rust build/comparison.
+
+              summary['classification'] = 'candidate-unhealthy'
+              summary['phase'] = 'rust-default-build'
+              command(['cargo', 'build', '--locked', '--release', '--target', TARGET], 'rust-builder', 600)
+              candidate = binary(ROOT / 'target' / TARGET / 'release/redis-cli')
+              write('candidate-binary-pin.json', candidate)
+              summary['candidate_executed'] = True
+              summary['phase'] = 'candidate-smoke5'
+              command([sys.executable, 'tools/platform-smoke.py', '--candidate', candidate['path'], '--artifacts', 'artifacts/candidate-smoke'], 'candidate-smoke', 60)
+              candidate_records = smoke(ROOT / 'artifacts/candidate-smoke', candidate['sha256'], False)
+              for case in CASES:
+                  for key in ['stdout_hex', 'stderr_hex', 'status', 'wire', 'timeout', 'failure']:
+                      require(candidate_records[case, 'first'][key] == source_records[case, 'first'][key], 'candidate differs from valid native source: ' + case + '/' + key)
+              summary['candidate_smoke_equal'] = True
+              summary['phase'] = 'candidate-full91'
+              command([sys.executable, 'tools/run-upstream-tests.py', *common, '--candidate', candidate['path'], '--artifacts', 'artifacts/candidate-upstream'], 'candidate-upstream', 360)
+              summary['candidate_upstream_counts'] = upstream(ROOT / 'artifacts/candidate-upstream', candidate['sha256'], official_server['sha256'])
+              clean_checkouts()
+              require(all(digest(pathlib.Path(pin['path'])) == pin['sha256'] for pin in [official_cli, official_server, candidate]), 'native binary changed during comparison')
+              summary.update(accepted=True, classification='accepted-scoped-default', phase='complete')
+          except Exception as error:
+              summary['reason'] = type(error).__name__ + ': ' + str(error)
+              if not summary['source_healthy']:
+                  summary['classification'] = 'BLOCK' if summary['phase'] == 'prerequisites' else 'source-unhealthy'
+          finally:
+              try:
+                  collect_failed_reports()
+              except Exception as error:
+                  summary.update(accepted=False, classification='report-preservation-blocked', preservation_error=str(error))
+              write('acceptance.json', summary)
+              print(json.dumps(summary))
+          raise SystemExit(0 if summary['accepted'] else 1)
+          PY
+      - name: Preserve diagnostic stage outcome
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        shell: bash
+        env:
+          PROJECT_OUTCOME: ${{ steps.project.outcome }}
+          UPSTREAM_OUTCOME: ${{ steps.upstream.outcome }}
+          EXERCISE_OUTCOME: ${{ steps.exercise.outcome }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib
+          root = pathlib.Path('artifacts/macos-reference-reports')
+          root.mkdir(parents=True, exist_ok=True)
+          (root / 'job-stages.json').write_text(json.dumps({name: os.environ.get(name) for name in
+              ['PROJECT_OUTCOME', 'UPSTREAM_OUTCOME', 'EXERCISE_OUTCOME']}, indent=2) + '\n')
+          if not (root / 'acceptance.json').exists():
+              (root / 'acceptance.json').write_text(json.dumps(dict(accepted=False, source_healthy=False,
+                  candidate_executed=False, classification='BLOCK', reason='diagnostic did not reach report finalization')) + '\n')
+          PY
+      - name: Upload explicit metadata and streams only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.0
         with:
-          name: upstream-${{ matrix.features }}
+          name: macos-official-reference-${{ matrix.target }}
+          path: artifacts/macos-reference-reports/
           if-no-files-found: error
-          retention-days: 30
-          path: |
-            artifacts/ci-reference/build-manifest.json
-            artifacts/ci-*/run-*/result.json
-            artifacts/ci-*/run-*/stdout.log
-            artifacts/ci-*/run-*/stderr.log
+          retention-days: 14
