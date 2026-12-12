@@ -392,23 +392,8 @@ fn initialize_inner(session: &mut Session, config: &Config) -> io::Result<bool> 
             io::stderr().write_all(c_string(error))?;
             io::stderr().write_all(b"\n")?;
         } else {
-            let pairs = match &reply {
-                Reply::Map(pairs) => pairs
-                    .iter()
-                    .map(|(key, value)| (key, value))
-                    .collect::<Vec<_>>(),
-                Reply::Array(entries) => entries
-                    .chunks_exact(2)
-                    .map(|pair| (&pair[0], &pair[1]))
-                    .collect::<Vec<_>>(),
-                _ => Vec::new(),
-            };
-            for (key, value) in pairs {
-                if matches!(key,Reply::Bulk(name) if name==b"version")
-                    && let Reply::Bulk(version) = value
-                {
-                    session.server_version = Some(c_string(version).to_vec());
-                }
+            if let Some(version) = redis_cli_rs::hello::server_version(&reply) {
+                session.server_version = Some(version);
             }
         }
         // cliSwitchProto sets this flag even when the server rejects HELLO.
