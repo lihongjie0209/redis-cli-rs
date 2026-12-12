@@ -8,6 +8,28 @@ use std::io::{self, BufRead, Write};
 use std::net::ToSocketAddrs;
 use std::time::{Duration, Instant};
 
+fn color_term() -> bool {
+    std::env::var_os("TERM").is_some_and(|v| v.to_string_lossy().contains("xterm"))
+}
+fn log_bytes(level: u8, body: &str, color: bool) -> Vec<u8> {
+    if !color {
+        return body.as_bytes().to_vec();
+    }
+    let code = match level {
+        0 => "29;1m",
+        1 => "33;1m",
+        2 => "31;1m",
+        3 => "32;1m",
+        _ => "0m",
+    };
+    format!("\x1b[{code}{body}\x1b[0m").into_bytes()
+}
+fn cluster_log(level: u8, body: &str) {
+    let bytes = log_bytes(level, body, color_term());
+    let _ = io::stdout().write_all(&bytes);
+}
+macro_rules! logln { ($level:expr, $($arg:tt)*) => { cluster_log($level,&format!("{}\n",format_args!($($arg)*))) }; }
+
 #[derive(Clone, Debug)]
 pub struct ClusterOptions {
     pub command: Option<Vec<u8>>,
@@ -288,8 +310,8 @@ struct NodeInfo {
     dirty: bool,
     id: String,
     host: String,
-    port: u16,
-    bus: u16,
+    port: i32,
+    bus: i32,
     flags: Vec<String>,
     replica: Option<String>,
     slots: BTreeSet<u16>,
@@ -309,24 +331,24 @@ struct Node {
     info: NodeInfo,
     session: Session,
 }
-fn address(value: &[u8]) -> Option<(String, u16, u16)> {
+fn address(value: &[u8]) -> Option<(String, i32, i32)> {
     let value = text(value);
     let value = value.split(',').next()?;
     let (addr, bus) = value
         .rsplit_once('@')
-        .map_or((value, 0), |(a, b)| (a, atoi(b.as_bytes()) as u16));
+        .map_or((value, 0), |(a, b)| (a, atoi(b.as_bytes())));
     let (host, port) = if let Some(rest) = addr.strip_prefix('[') {
         rest.split_once("]:")?
     } else {
         addr.rsplit_once(':')?
     };
-    Some((host.to_owned(), atoi(port.as_bytes()) as u16, bus))
+    Some((host.to_owned(), atoi(port.as_bytes()), bus))
 }
-fn host_args(args: &[Vec<u8>]) -> Option<(String, u16, u16)> {
+fn host_args(args: &[Vec<u8>]) -> Option<(String, i32, i32)> {
     if args.len() == 1 {
         address(&args[0]).filter(|(_, p, _)| *p != 0)
     } else {
-        Some((text(args.first()?), atoi(args.get(1)?) as u16, 0)).filter(|(_, p, _)| *p != 0)
+        Some((text(args.first()?), atoi(args.get(1)?), 0)).filter(|(_, p, _)| *p != 0)
     }
 }
 fn parse_nodes(value: &[u8]) -> io::Result<Vec<NodeInfo>> {
@@ -401,11 +423,33 @@ fn slots_string(slots: &BTreeSet<u16>) -> String {
         .collect::<Vec<_>>()
         .join(",")
 }
+#[derive(Debug)]
+struct ReportedConnection(io::Error);
+impl std::fmt::Display for ReportedConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+impl std::error::Error for ReportedConnection {}
+fn connection_error(error: &io::Error) -> String {
+    let message = error_text(error);
+    message
+        .strip_prefix("failed to lookup address information: ")
+        .unwrap_or(&message)
+        .to_owned()
+}
 fn connect_node(config: &Config, info: NodeInfo) -> io::Result<Node> {
     let mut config = config.clone();
     config.host = info.host.clone();
     config.host_bytes = info.host.as_bytes().to_vec();
-    config.port = info.port;
+    if info.port < 0 {
+        eprintln!(
+            "Could not connect to Redis at {}: Servname not supported for ai_socktype",
+            info.address()
+        );
+        return Err(io::Error::from(io::ErrorKind::AddrNotAvailable));
+    }
+    config.port = info.port as u16;
     config.socket = None;
     config.socket_bytes = None;
     let mut session = match Session::connect(&config) {
@@ -414,9 +458,9 @@ fn connect_node(config: &Config, info: NodeInfo) -> io::Result<Node> {
             eprintln!(
                 "Could not connect to Redis at {}: {}",
                 info.address(),
-                error_text(&e)
+                connection_error(&e)
             );
-            return Err(e);
+            return Err(io::Error::new(e.kind(), ReportedConnection(e)));
         }
     };
     if let Some(auth) = &config.auth {
@@ -458,7 +502,7 @@ impl<'a> Manager<'a> {
     fn cmd(&mut self, node: usize, args: &[&str]) -> io::Result<Reply> {
         self.command(node, &words(args))
     }
-    fn open(&mut self, host: String, port: u16) -> io::Result<usize> {
+    fn open(&mut self, host: String, port: i32) -> io::Result<usize> {
         let node = connect_node(
             self.config,
             NodeInfo {
@@ -483,14 +527,9 @@ impl<'a> Manager<'a> {
         Ok(nodes)
     }
     fn ensure_cluster(&mut self, index: usize) -> io::Result<()> {
-        let data = payload(self.cmd(index, &["INFO"])?)?;
-        if !data.windows(17).any(|w| w == b"cluster_enabled:1") {
-            return Err(fail(format!(
-                "[ERR] Node {} is not configured as a cluster node.",
-                self.nodes[index].info.address()
-            )));
-        }
-        Ok(())
+        let address = self.nodes[index].info.address();
+        let reply = self.nodes[index].session.command(&words(&["INFO"]));
+        check_cluster_info(&address, reply)
     }
     fn ensure_empty(&mut self, index: usize) -> io::Result<()> {
         let info = payload(self.cmd(index, &["INFO"])?)?;
@@ -503,7 +542,7 @@ impl<'a> Manager<'a> {
         }
         Ok(())
     }
-    fn load(&mut self, host: String, port: u16) -> io::Result<()> {
+    fn load(&mut self, host: String, port: i32) -> io::Result<()> {
         self.nodes.clear();
         let root = self.open(host, port)?;
         self.ensure_cluster(root)?;
@@ -614,10 +653,8 @@ impl<'a> Manager<'a> {
             masters += 1;
             keys += size;
         }
-        println!(
-            "[OK] {keys} keys in {masters} masters.\n{:.2} keys per slot on average.",
-            keys as f32 / 16384.0
-        );
+        logln!(3, "[OK] {keys} keys in {masters} masters.");
+        println!("{:.2} keys per slot on average.", keys as f32 / 16384.0);
         Ok(())
     }
     fn consistent(&mut self) -> io::Result<bool> {
@@ -648,7 +685,8 @@ impl<'a> Manager<'a> {
         Ok(())
     }
     fn check(&mut self, quiet: bool, fix: bool) -> io::Result<bool> {
-        println!(
+        logln!(
+            0,
             ">>> Performing Cluster Check (using node {})",
             self.nodes[0].info.address()
         );
@@ -658,12 +696,12 @@ impl<'a> Manager<'a> {
         self.errors_count = 0;
         let mut success = self.consistent()?;
         if success {
-            println!("[OK] All nodes agree about slots configuration.");
+            logln!(3, "[OK] All nodes agree about slots configuration.");
         } else {
-            println!("[ERR] Nodes don't agree about configuration!");
+            logln!(2, "[ERR] Nodes don't agree about configuration!");
             self.errors_count += 1;
         }
-        println!(">>> Check for open slots...");
+        logln!(0, ">>> Check for open slots...");
         let mut open = BTreeSet::new();
         for node in &self.nodes {
             for (kind, slots) in [
@@ -678,7 +716,8 @@ impl<'a> Manager<'a> {
                     .map(u16::to_string)
                     .collect::<Vec<_>>()
                     .join(",");
-                println!(
+                logln!(
+                    2,
                     "[WARNING] Node {} has slots in {kind} state {ids}.",
                     node.info.address()
                 );
@@ -688,7 +727,8 @@ impl<'a> Manager<'a> {
         }
         if !open.is_empty() {
             success = false;
-            println!(
+            logln!(
+                2,
                 "[WARNING] The following slots are open: {}.",
                 open.iter()
                     .map(u16::to_string)
@@ -702,7 +742,7 @@ impl<'a> Manager<'a> {
                 success = true;
             }
         }
-        println!(">>> Check slots coverage...");
+        logln!(0, ">>> Check slots coverage...");
         let covered: BTreeSet<_> = self
             .nodes
             .iter()
@@ -710,9 +750,9 @@ impl<'a> Manager<'a> {
             .flat_map(|n| n.info.slots.iter().copied())
             .collect();
         if covered.len() == 16384 {
-            println!("[OK] All 16384 slots covered.");
+            logln!(3, "[OK] All 16384 slots covered.");
         } else {
-            println!("[ERR] Not all 16384 slots are covered by nodes.\n");
+            logln!(2, "[ERR] Not all 16384 slots are covered by nodes.\n");
             self.errors_count += 1;
             success = false;
             if fix {
@@ -724,6 +764,30 @@ impl<'a> Manager<'a> {
         }
         Ok(success)
     }
+}
+fn check_cluster_info(address: &str, reply: io::Result<Reply>) -> io::Result<()> {
+    let fallback = || {
+        fail(format!(
+            "[ERR] Node {address} is not configured as a cluster node."
+        ))
+    };
+    match reply {
+        Ok(Reply::Error(error)) => Err(fail(format!("[ERR] Node {address} {}", text(&error)))),
+        Ok(reply) => {
+            if payload(reply).is_ok_and(|data| info_field(&data, "cluster_enabled") != 0) {
+                Ok(())
+            } else {
+                Err(fallback())
+            }
+        }
+        Err(_) => Err(fallback()),
+    }
+}
+fn reply_error(error: &io::Error) -> String {
+    let message = error_text(error);
+    message
+        .split_once("replied with error:\n")
+        .map_or(message.clone(), |(_, body)| body.to_owned())
 }
 fn info_field(data: &[u8], field: &str) -> i64 {
     String::from_utf8_lossy(data)
@@ -777,7 +841,10 @@ fn optimize_anti_affinity(nodes: &mut [NodeInfo]) {
     if affinity_score(nodes).0 == 0 {
         return;
     }
-    println!(">>> Trying to optimize slaves allocation for anti-affinity");
+    logln!(
+        0,
+        ">>> Trying to optimize slaves allocation for anti-affinity"
+    );
     let mut seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -816,16 +883,22 @@ fn optimize_anti_affinity(nodes: &mut [NodeInfo]) {
     }
     let score = affinity_score(nodes).0;
     if score == 0 {
-        println!("[OK] Perfect anti-affinity obtained!");
+        logln!(3, "[OK] Perfect anti-affinity obtained!");
     } else if score >= 10000 {
-        println!("[WARNING] Some slaves are in the same host as their master");
+        logln!(
+            1,
+            "[WARNING] Some slaves are in the same host as their master"
+        );
     } else {
-        println!("[WARNING] Some slaves of the same master are in the same host");
+        logln!(
+            1,
+            "[WARNING] Some slaves of the same master are in the same host"
+        );
     }
 }
 
-fn resolve(host: &str, port: u16, config: &Config) -> io::Result<String> {
-    let addresses: Vec<_> = (host, port).to_socket_addrs()?.collect();
+fn resolve(host: &str, port: i32, config: &Config) -> io::Result<String> {
+    let addresses: Vec<_> = (host, port as u16).to_socket_addrs()?.collect();
     addresses
         .iter()
         .find(|a| (!config.ipv4 || a.is_ipv4()) && (!config.ipv6 || a.is_ipv6()))
@@ -838,7 +911,7 @@ impl Manager<'_> {
         let n = self.nodes[reference].info.clone();
         let ip = resolve(&n.host, n.port, self.config)?;
         let mut cmd = words(&["CLUSTER", "MEET", &ip, &n.port.to_string()]);
-        if n.bus != 0 && u32::from(n.bus) != u32::from(n.port) + 10000 {
+        if n.bus != 0 && i64::from(n.bus) != i64::from(n.port) + 10000 {
             cmd.push(n.bus.to_string().into_bytes());
         }
         self.command(index, &cmd)?;
@@ -863,13 +936,23 @@ impl Manager<'_> {
             0
         };
         if masters < 3 {
-            println!(
-                "*** ERROR: Invalid configuration for cluster creation.\n*** Redis Cluster requires at least 3 master nodes.\n*** This is not possible with {count} nodes and {replicas} replicas per node.\n*** At least {} nodes are required.",
+            cluster_log(
+                2,
+                &format!(
+                    "*** ERROR: Invalid configuration for cluster creation.\n*** Redis Cluster requires at least 3 master nodes.\n*** This is not possible with {count} nodes and {replicas} replicas per node."
+                ),
+            );
+            logln!(
+                2,
+                "\n*** At least {} nodes are required.",
                 3i64 * (i64::from(replicas) + 1)
             );
             return Ok(false);
         }
-        println!(">>> Performing hash slots allocation on {count} nodes...");
+        logln!(
+            0,
+            ">>> Performing hash slots allocation on {count} nodes..."
+        );
         // Interleave hosts in first-seen order before selecting masters.
         let mut hosts: Vec<String> = vec![];
         for node in &self.nodes {
@@ -980,13 +1063,12 @@ impl Manager<'_> {
             );
             self.command(i, &cmd)?;
         }
-        println!(
-            ">>> Nodes configuration updated\n>>> Assign a different config epoch to each node"
-        );
+        logln!(0, ">>> Nodes configuration updated");
+        logln!(0, ">>> Assign a different config epoch to each node");
         for i in 0..count {
             self.cmd(i, &["CLUSTER", "SET-CONFIG-EPOCH", &(i + 1).to_string()])?;
         }
-        println!(">>> Sending CLUSTER MEET messages to join the cluster");
+        logln!(0, ">>> Sending CLUSTER MEET messages to join the cluster");
         for i in 1..count {
             self.meet(i, 0)?;
         }
@@ -1011,7 +1093,10 @@ impl Manager<'_> {
             eprint!("{INVALID_HOST}");
             return Ok(false);
         };
-        println!(">>> Adding node {host}:{port} to cluster {refhost}:{refport}");
+        logln!(
+            0,
+            ">>> Adding node {host}:{port} to cluster {refhost}:{refport}"
+        );
         self.load(refhost, refport)?;
         if !self.check(false, false)? {
             return Ok(false);
@@ -1019,7 +1104,7 @@ impl Manager<'_> {
         let master = if self.options.slave {
             if let Some(id) = &self.options.master_id {
                 let Some(i) = self.find_id(id) else {
-                    println!("[ERR] No such master ID {}", text(id));
+                    logln!(2, "[ERR] No such master ID {}", text(id));
                     return Ok(false);
                 };
                 Some(i)
@@ -1041,29 +1126,33 @@ impl Manager<'_> {
         self.refresh(new)?;
         self.ensure_empty(new)?;
         if master.is_none() {
-            println!(">>> Getting functions from cluster");
+            logln!(0, ">>> Getting functions from cluster");
             let dump = self.nodes[0]
                 .session
                 .command(&words(&["FUNCTION", "DUMP"]))?;
             match dump {
-                Reply::Error(e) => println!(
+                Reply::Error(e) => logln!(
+                    0,
                     ">>> Failed retrieving Functions from the cluster, skip this step as Redis version do not support function command (error = '{}')",
                     text(&e)
                 ),
                 Reply::Bulk(data) => {
-                    println!(
+                    logln!(
+                        0,
                         ">>> Send FUNCTION LIST to {} to verify there is no functions in it",
                         self.nodes[new].info.address()
                     );
                     if let Reply::Array(list) = self.cmd(new, &["FUNCTION", "LIST"])?
                         && !list.is_empty()
                     {
-                        print!(
-                            ">>> New node already contains functions and can not be added to the cluster. Use FUNCTION FLUSH and try again.\r\n"
+                        cluster_log(
+                            2,
+                            ">>> New node already contains functions and can not be added to the cluster. Use FUNCTION FLUSH and try again.\r\n",
                         );
                         return Ok(false);
                     }
-                    println!(
+                    logln!(
+                        0,
                         ">>> Send FUNCTION RESTORE to {}",
                         self.nodes[new].info.address()
                     );
@@ -1072,7 +1161,8 @@ impl Manager<'_> {
                 _ => return Err(fail("unexpected FUNCTION DUMP reply")),
             }
         }
-        println!(
+        logln!(
+            0,
             ">>> Send CLUSTER MEET to node {} to make it join the cluster.",
             self.nodes[new].info.address()
         );
@@ -1080,14 +1170,15 @@ impl Manager<'_> {
         if let Some(master) = master {
             std::thread::sleep(Duration::from_secs(1));
             self.wait_join()?;
-            println!(
+            logln!(
+                0,
                 ">>> Configure node as replica of {}.",
                 self.nodes[master].info.address()
             );
             let id = self.nodes[master].info.id.clone();
             self.cmd(new, &["CLUSTER", "REPLICATE", &id])?;
         }
-        println!("[OK] New node added correctly.");
+        logln!(3, "[OK] New node added correctly.");
         Ok(true)
     }
     fn find_id(&self, id: &[u8]) -> Option<usize> {
@@ -1115,20 +1206,21 @@ impl Manager<'_> {
             return Ok(false);
         };
         let id = text(&self.options.args[1]);
-        println!(">>> Removing node {id} from cluster {host}:{port}");
+        logln!(0, ">>> Removing node {id} from cluster {host}:{port}");
         self.load(host, port)?;
         let Some(deleted) = self.find_id(id.as_bytes()) else {
-            println!("[ERR] No such node ID {id}");
+            logln!(2, "[ERR] No such node ID {id}");
             return Ok(false);
         };
         if !self.nodes[deleted].info.slots.is_empty() {
-            println!(
+            logln!(
+                2,
                 "[ERR] Node {} is not empty! Reshard data away and try again.",
                 self.nodes[deleted].info.address()
             );
             return Ok(false);
         }
-        println!(">>> Sending CLUSTER FORGET messages to the cluster...");
+        logln!(0, ">>> Sending CLUSTER FORGET messages to the cluster...");
         for i in 0..self.nodes.len() {
             if i == deleted {
                 continue;
@@ -1137,7 +1229,8 @@ impl Manager<'_> {
                 let master = self
                     .least_replicas(Some(deleted))
                     .ok_or_else(|| fail("No replacement master"))?;
-                println!(
+                logln!(
+                    0,
                     ">>> {} as replica of {}",
                     self.nodes[i].info.address(),
                     self.nodes[master].info.address()
@@ -1147,7 +1240,7 @@ impl Manager<'_> {
             }
             self.cmd(i, &["CLUSTER", "FORGET", &id])?;
         }
-        println!(">>> Sending CLUSTER RESET SOFT to the deleted node.");
+        logln!(0, ">>> Sending CLUSTER RESET SOFT to the deleted node.");
         self.cmd(deleted, &["CLUSTER", "RESET", "SOFT"])?;
         Ok(true)
     }
@@ -1325,31 +1418,33 @@ impl Manager<'_> {
             if let Reply::Error(error) = &reply {
                 let busy = error.windows(7).any(|v| v == b"BUSYKEY");
                 if busy {
-                    println!("\n*** Target key exists");
+                    logln!(1, "\n*** Target key exists");
                     if !self.options.replace {
-                        println!("*** Checking key values on both nodes...");
+                        logln!(1, "*** Checking key values on both nodes...");
                         let mut digest = words(&["DEBUG", "DIGEST-VALUE"]);
                         digest.extend(keys.clone());
                         let a = self.command(src, &digest)?;
                         let b = self.command(dst, &digest)?;
                         let diffs = different_digest_keys(&keys, a, b)?;
                         if !diffs.is_empty() {
-                            println!(
+                            logln!(
+                                2,
                                 "*** Found {} key(s) in both source node and target node having different values.\n    Source node: {}\n    Target node: {}\n    Keys(s):",
                                 diffs.len(),
                                 source.address(),
                                 target.address()
                             );
                             for key in diffs {
-                                println!("    - {}", text(&key));
+                                logln!(2, "    - {}", text(&key));
                             }
-                            println!(
+                            logln!(
+                                2,
                                 "Please fix the above key(s) manually and try again or relaunch the command \nwith --cluster-replace option to force key overriding."
                             );
                             return Err(fail("MIGRATE aborted due to conflicting key values"));
                         }
                     }
-                    println!("*** Replacing target keys...");
+                    logln!(1, "*** Replacing target keys...");
                     reply = self.nodes[src].session.command(&migrate_keys_command(
                         self.config,
                         &target,
@@ -1360,7 +1455,8 @@ impl Manager<'_> {
                 } else if self.options.command.as_deref() == Some(b"fix")
                     && !self.slot_served(src, slot)?
                 {
-                    println!(
+                    logln!(
+                        1,
                         "*** Slot was not served, setting owner to node {}.",
                         target.address()
                     );
@@ -1462,7 +1558,8 @@ impl Manager<'_> {
             Self::input("What is the receiving node ID? ")?
         };
         let Some(dst) = self.find_id(&to).filter(|&i| self.nodes[i].info.master()) else {
-            println!(
+            logln!(
+                2,
                 "*** The specified node ({}) is not known or not a master, please retry.",
                 text(&to)
             );
@@ -1500,14 +1597,18 @@ impl Manager<'_> {
                 continue;
             }
             let Some(src) = self.find_id(id).filter(|&i| self.nodes[i].info.master()) else {
-                println!(
+                logln!(
+                    2,
                     "*** The specified node ({}) is not known or not a master, please retry.",
                     text(id)
                 );
                 return Ok(false);
             };
             if src == dst {
-                println!("*** It is not possible to use the target node as source node.");
+                logln!(
+                    2,
+                    "*** It is not possible to use the target node as source node."
+                );
                 continue;
             }
             if !sources.contains(&src) {
@@ -1571,7 +1672,7 @@ impl Manager<'_> {
         let mut weights = vec![1.0f32; self.nodes.len()];
         for raw in &self.options.weights {
             let Some(eq) = raw.iter().position(|&c| c == b'=') else {
-                println!("*** invalid input {}", text(raw));
+                logln!(2, "*** invalid input {}", text(raw));
                 return Ok(false);
             };
             let prefix = text(&raw[..eq]).to_lowercase();
@@ -1580,7 +1681,7 @@ impl Manager<'_> {
                 .iter()
                 .position(|n| n.info.id.starts_with(&prefix))
             else {
-                println!("*** No such master node {prefix}");
+                logln!(2, "*** No such master node {prefix}");
                 return Ok(false);
             };
             weights[i] = atof(&raw[eq + 1..]) as f32;
@@ -1592,7 +1693,7 @@ impl Manager<'_> {
             })
             .collect();
         if !self.check(true, false)? {
-            println!("*** Please fix your cluster problems before rebalancing");
+            logln!(2, "*** Please fix your cluster problems before rebalancing");
             return Ok(false);
         }
         let total: f32 = involved.iter().map(|&i| weights[i]).sum();
@@ -1616,7 +1717,8 @@ impl Manager<'_> {
             }
         }
         if !threshold {
-            println!(
+            logln!(
+                1,
                 "*** No rebalancing needed! All nodes are within the {:.2}% threshold.",
                 self.options.threshold
             );
@@ -1637,7 +1739,8 @@ impl Manager<'_> {
         }
         let mut sorted = involved.clone();
         sorted.sort_by_key(|&i| balance[i]);
-        println!(
+        logln!(
+            0,
             ">>> Rebalancing across {} nodes. Total weight = {:.2}",
             involved.len(),
             total
@@ -1708,7 +1811,7 @@ impl Manager<'_> {
             eprintln!("Setting a node timeout of less than 100 milliseconds is a bad idea.");
             return Ok(false);
         }
-        println!(">>> Reconfiguring node timeout in every cluster node...");
+        logln!(0, ">>> Reconfiguring node timeout in every cluster node...");
         let (mut ok, mut errors) = (0, 0);
         for i in 0..self.nodes.len() {
             let result = self
@@ -1724,19 +1827,25 @@ impl Manager<'_> {
                 .and_then(|_| self.cmd(i, &["CONFIG", "REWRITE"]));
             match result {
                 Ok(_) => {
-                    println!("*** New timeout set for {}", self.nodes[i].info.address());
+                    logln!(
+                        1,
+                        "*** New timeout set for {}",
+                        self.nodes[i].info.address()
+                    );
                     ok += 1;
                 }
                 Err(e) => {
-                    println!(
-                        "ERR setting node-timeout for {}: {e}",
-                        self.nodes[i].info.address()
+                    logln!(
+                        2,
+                        "ERR setting node-timeout for {}: {}",
+                        self.nodes[i].info.address(),
+                        reply_error(&e)
                     );
                     errors += 1;
                 }
             }
         }
-        println!(">>> New node timeout set. {ok} OK, {errors} ERR.");
+        logln!(0, ">>> New node timeout set. {ok} OK, {errors} ERR.");
         Ok(true)
     }
     fn call(&mut self) -> io::Result<bool> {
@@ -1744,7 +1853,7 @@ impl Manager<'_> {
             .iter()
             .map(|v| c_string(v).to_vec())
             .collect();
-        print!(">>> Calling");
+        cluster_log(0, ">>> Calling");
         for arg in &args {
             print!(" {}", text(arg));
         }
@@ -1825,11 +1934,12 @@ impl Manager<'_> {
     }
     fn fix_open(&mut self, slot: u16) -> io::Result<()> {
         self.check_fix_danger("open slots")?;
-        println!(">>> Fixing open slot {slot}");
+        logln!(0, ">>> Fixing open slot {slot}");
         let owners = self.owners(slot)?;
         for &(i, _) in &owners {
             if !self.nodes[i].info.slots.contains(&slot) {
-                println!(
+                logln!(
+                    1,
                     "*** Found keys about slot {slot} in non-owner node {}!",
                     self.nodes[i].info.address()
                 );
@@ -1853,7 +1963,8 @@ impl Manager<'_> {
             } else if Some(i) != owner
                 && number(self.cmd(i, &["CLUSTER", "COUNTKEYSINSLOT", &slot.to_string()])?)? > 0
             {
-                println!(
+                logln!(
+                    1,
                     "*** Found keys about slot {slot} in node {}!",
                     self.nodes[i].info.address()
                 );
@@ -1877,7 +1988,10 @@ impl Manager<'_> {
             println!("Set as importing in: {importing_str}");
         }
         if owner.is_none() {
-            println!(">>> No single clear owner for the slot, selecting an owner by # of keys...");
+            logln!(
+                0,
+                ">>> No single clear owner for the slot, selecting an owner by # of keys..."
+            );
             let mut counts = vec![];
             for i in 0..self.nodes.len() {
                 if self.nodes[i].info.master() {
@@ -1890,7 +2004,8 @@ impl Manager<'_> {
             let Some(selected) = most_keys(&counts) else {
                 return Err(fail("[ERR] Can't select a slot owner. Impossible to fix."));
             };
-            println!(
+            logln!(
+                1,
                 "*** Configuring {} as the slot owner",
                 self.nodes[selected].info.address()
             );
@@ -1920,7 +2035,8 @@ impl Manager<'_> {
         }
         if migrating.len() == 1 && importing.len() == 1 {
             let (src, dst) = (migrating[0], importing[0]);
-            println!(
+            logln!(
+                0,
                 ">>> Case 1: Moving slot {slot} from {} to {}",
                 self.nodes[src].info.address(),
                 self.nodes[dst].info.address()
@@ -1929,7 +2045,8 @@ impl Manager<'_> {
             return Ok(());
         }
         if migrating.is_empty() && !importing.is_empty() {
-            println!(
+            logln!(
+                0,
                 ">>> Case 2: Moving all the {slot} slot keys to its owner {}",
                 self.nodes[owner].info.address()
             );
@@ -1938,7 +2055,8 @@ impl Manager<'_> {
                     continue;
                 }
                 self.move_slot(i, owner, slot, false, true)?;
-                println!(
+                logln!(
+                    0,
                     ">>> Setting {slot} as STABLE in {}",
                     self.nodes[i].info.address()
                 );
@@ -1967,7 +2085,8 @@ impl Manager<'_> {
             }
             if can_fix {
                 if let Some(dst) = dst {
-                    println!(
+                    logln!(
+                        0,
                         ">>> Case 3: Moving slot {slot} from {} to {} and closing it on all the other importing nodes.",
                         self.nodes[src].info.address(),
                         self.nodes[dst].info.address()
@@ -1979,7 +2098,8 @@ impl Manager<'_> {
                         }
                     }
                 } else {
-                    println!(
+                    logln!(
+                        0,
                         ">>> Case 3: Closing slot {slot} on both migrating and importing nodes."
                     );
                     self.clear_slot(src, slot)?;
@@ -1998,7 +2118,8 @@ impl Manager<'_> {
                 matches!(self.cmd(src,&["CLUSTER","GETKEYSINSLOT",&s,"10"])?,Reply::Array(keys)if keys.is_empty())
             };
             if empty {
-                println!(
+                logln!(
+                    0,
                     ">>> Case 4: Closing slot {slot} on {}",
                     self.nodes[src].info.address()
                 );
@@ -2013,7 +2134,7 @@ impl Manager<'_> {
     }
     fn fix_coverage(&mut self, covered: &BTreeSet<u16>) -> io::Result<bool> {
         self.check_fix_danger("slots coverage")?;
-        println!(">>> Fixing slots coverage...");
+        logln!(0, ">>> Fixing slots coverage...");
         let mut groups: [Vec<(u16, Vec<usize>)>; 3] = Default::default();
         for slot in 0..16384u16 {
             if covered.contains(&slot) {
@@ -2090,12 +2211,14 @@ impl Manager<'_> {
                         .ok_or_else(|| fail("No owner selected for uncovered slot"))?
                 };
                 if kind == 2 {
-                    println!(
+                    logln!(
+                        0,
                         ">>> Covering slot {slot} moving keys to {}",
                         self.nodes[owner].info.address()
                     );
                 } else {
-                    println!(
+                    logln!(
+                        0,
                         ">>> Covering slot {slot} with {}",
                         self.nodes[owner].info.address()
                     );
@@ -2122,7 +2245,7 @@ impl Manager<'_> {
         Ok(fixed > 0)
     }
     fn multiple_owners(&mut self, fix: bool) -> io::Result<bool> {
-        println!(">>> Check for multiple slot owners...");
+        logln!(0, ">>> Check for multiple slot owners...");
         let mut errors = 0;
         for slot in 0..16384u16 {
             let owners = self.owners(slot)?;
@@ -2130,12 +2253,12 @@ impl Manager<'_> {
                 continue;
             }
             errors += 1;
-            println!("[WARNING] Slot {slot} has {} owners:", owners.len());
+            logln!(2, "[WARNING] Slot {slot} has {} owners:", owners.len());
             for &(i, _) in &owners {
                 println!("    {}", self.nodes[i].info.address());
             }
             if fix {
-                println!(">>> Fixing multiple owners for slot {slot}...");
+                logln!(0, ">>> Fixing multiple owners for slot {slot}...");
                 let &(owner, _) = owners
                     .iter()
                     .max_by_key(|(_, n)| *n)
@@ -2158,7 +2281,7 @@ impl Manager<'_> {
             }
         }
         if errors == 0 {
-            println!("[OK] No multiple owners found.");
+            logln!(3, "[OK] No multiple owners found.");
         }
         Ok(errors == 0)
     }
@@ -2190,11 +2313,11 @@ impl Manager<'_> {
         )?;
         let info = payload(source.session.command(&words(&["INFO"]))?)?;
         if info_field(&info, "cluster_enabled") != 0 {
-            println!("[ERR] The source node should not be a cluster node.");
+            logln!(2, "[ERR] The source node should not be a cluster node.");
             return Ok(false);
         }
         let size = number(source.session.command(&words(&["DBSIZE"]))?)?;
-        println!("*** Importing {size} keys from DB 0");
+        logln!(1, "*** Importing {size} keys from DB 0");
         let mut cursor = b"0".to_vec();
         loop {
             let reply = source.session.command(&[
@@ -2239,14 +2362,15 @@ impl Manager<'_> {
                     cmd.push(b"REPLACE".to_vec());
                 }
                 if let Reply::Error(e) = source.session.command(&cmd)? {
-                    println!(
+                    logln!(
+                        2,
                         "Source {} replied with error:\n{}",
                         source.info.address(),
                         text(&e)
                     );
                     return Ok(false);
                 }
-                println!("OK");
+                logln!(3, "OK");
             }
             if cursor == b"0" {
                 break;
@@ -2256,23 +2380,28 @@ impl Manager<'_> {
     }
     fn backup(&mut self) -> io::Result<bool> {
         let healthy = self.check(false, false)?;
-        let dir = crate::modes::path(&self.options.args[1]);
+        let dir = crate::modes::path(c_string(&self.options.args[1]));
         let display = text(&self.options.args[1]);
         match std::fs::metadata(&dir) {
             Err(e) => {
                 if e.kind() == io::ErrorKind::NotFound {
-                    println!("[ERR] The specified backup directory '{display}' does not exist.");
+                    logln!(
+                        2,
+                        "[ERR] The specified backup directory '{display}' does not exist."
+                    );
                 } else {
-                    println!(
+                    logln!(
+                        2,
                         "[ERR] Cannot stat backup directory {display}: {}",
                         error_text(&e)
                     );
                 }
-                println!("[ERR] Failed to back cluster!");
+                logln!(2, "[ERR] Failed to back cluster!");
                 return Ok(false);
             }
             Ok(meta) if !meta.is_dir() => {
-                println!(
+                logln!(
+                    2,
                     "[ERR] The specified backup path '{display}' exists but is not a directory.\n[ERR] Failed to back cluster!"
                 );
                 return Ok(false);
@@ -2292,7 +2421,7 @@ impl Manager<'_> {
                 continue;
             }
             let node = &self.nodes[i].info;
-            println!(">>> Node {} -> Saving RDB...", node.address());
+            logln!(0, ">>> Node {} -> Saving RDB...", node.address());
             io::stdout().flush()?;
             let filename = dir.join(format!(
                 "redis-node-{}-{}-{}.rdb",
@@ -2315,14 +2444,15 @@ impl Manager<'_> {
         }
         json.push_str("\n]");
         let path = dir.join("nodes.json");
-        println!("Saving cluster configuration to: {}", path.display());
+        logln!(0, "Saving cluster configuration to: {}", path.display());
         std::fs::write(path, json)?;
         if !healthy {
-            println!(
+            logln!(
+                1,
                 "*** Cluster seems to have some problems, please be aware of it if you're going to restore this backup."
             );
         }
-        println!("[OK] Backup created into: {display}");
+        logln!(3, "[OK] Backup created into: {display}");
         Ok(true)
     }
 }
@@ -2458,6 +2588,12 @@ fn node_json(node: &NodeInfo, errors: usize) -> String {
 
 /// Execute a cluster-manager command. All server effects occur through Rust RESP.
 pub fn run(options: &ClusterOptions, config: &Config) -> io::Result<u8> {
+    let mut options = options.clone();
+    options.yes |= std::env::var_os("REDISCLI_CLUSTER_YES").is_some_and(|v| v == "1");
+    if options.from_askpass {
+        options.from_pass = crate::terminal::Editor::new()
+            .read_password(b"Please input import source node password: ")?;
+    }
     let Some(command) = options.command.as_deref() else {
         return Ok(0);
     };
@@ -2477,18 +2613,6 @@ pub fn run(options: &ClusterOptions, config: &Config) -> io::Result<u8> {
     if *name == "help" {
         io::stdout().write_all(&manager_help())?;
         return Ok(1);
-    }
-    let mut options = options.clone();
-    options.yes |= std::env::var_os("REDISCLI_CLUSTER_YES").is_some_and(|v| v == "1");
-    if options.from_askpass {
-        eprint!("Please input import source node password: ");
-        io::stderr().flush()?;
-        let mut password = vec![];
-        io::stdin().lock().read_until(b'\n', &mut password)?;
-        while matches!(password.last(), Some(b'\r' | b'\n')) {
-            password.pop();
-        }
-        options.from_pass = Some(password);
     }
     let mut manager = Manager {
         options: &options,
@@ -2521,7 +2645,8 @@ pub fn run(options: &ClusterOptions, config: &Config) -> io::Result<u8> {
                     && let Some((source, source_port, _)) =
                         options.from.as_deref().and_then(address)
                 {
-                    println!(
+                    logln!(
+                        0,
                         ">>> Importing data from {source}:{source_port} to cluster {host}:{port}"
                     );
                 }
@@ -2549,10 +2674,13 @@ pub fn run(options: &ClusterOptions, config: &Config) -> io::Result<u8> {
     match outcome {
         Ok(success) => Ok(u8::from(!success)),
         Err(e) => {
-            if e.kind() != io::ErrorKind::ConnectionRefused
+            if !e
+                .get_ref()
+                .is_some_and(|error| error.is::<ReportedConnection>())
+                && e.kind() != io::ErrorKind::ConnectionRefused
                 && e.kind() != io::ErrorKind::AddrNotAvailable
             {
-                println!("{}", error_text(&e));
+                cluster_log(2, &format!("{}\n", error_text(&e)));
             }
             Ok(1)
         }
@@ -2756,5 +2884,51 @@ mod tests {
         sibling.id = "c".into();
         assert_eq!(affinity_score(&[master, other, sibling]).0, 2);
         assert_eq!(most_keys(&[(0, 5), (1, 5)]), Some(0));
+    }
+    #[test]
+    fn manager_ansi_logs_color_each_call_even_when_redirected() {
+        assert_eq!(
+            log_bytes(0, ">>> Check slots coverage...\n", true),
+            b"\x1b[29;1m>>> Check slots coverage...\n\x1b[0m"
+        );
+        assert_eq!(
+            log_bytes(3, "[OK] All 16384 slots covered.\n", true),
+            b"\x1b[32;1m[OK] All 16384 slots covered.\n\x1b[0m"
+        );
+        assert_eq!(log_bytes(2, "failure\n", false), b"failure\n");
+        assert_eq!(
+            reply_error(&fail("Node h:1 replied with error:\nERR no config file")),
+            "ERR no config file"
+        );
+    }
+    #[test]
+    fn manager_addresses_preserve_signed_atoi_ports_for_diagnostics() {
+        assert_eq!(
+            address(b"127.0.0.1:65536"),
+            Some(("127.0.0.1".into(), 65536, 0))
+        );
+        assert_eq!(address(b"127.0.0.1:-1"), Some(("127.0.0.1".into(), -1, 0)));
+    }
+    #[test]
+    fn cluster_info_io_failure_uses_not_configured_diagnostic() {
+        assert_eq!(
+            check_cluster_info("bad.invalid:1", Err(io::ErrorKind::UnexpectedEof.into()))
+                .unwrap_err()
+                .to_string(),
+            "[ERR] Node bad.invalid:1 is not configured as a cluster node."
+        );
+        assert_eq!(
+            check_cluster_info("h:1", Ok(Reply::Error(b"NOPERM denied".to_vec())))
+                .unwrap_err()
+                .to_string(),
+            "[ERR] Node h:1 NOPERM denied"
+        );
+        assert!(
+            check_cluster_info(
+                "h:1",
+                Ok(Reply::Bulk(b"# Cluster\r\ncluster_enabled:1\r\n".to_vec()))
+            )
+            .is_ok()
+        );
     }
 }
