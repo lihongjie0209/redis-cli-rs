@@ -1,504 +1,243 @@
-name: Native builds and compatibility
+name: Manual MSVC linker evidence
 
+# Diagnostic branch only; do not merge this replacement into main.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: manual-msvc-link-evidence
+  cancel-in-progress: false
 
 env:
-  CARGO_TERM_COLOR: always
-  RUST_BACKTRACE: '1'
+  CARGO_TERM_COLOR: never
+  RUSTFLAGS: -Ctarget-feature=+crt-static
+  PROBE_BASE: ab225fcd5836a864f9c09994e9f0f7a0134df555
 
 jobs:
-  quality:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+  native-link:
+    runs-on: windows-2025
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
         with:
           toolchain: 1.96.0
-          components: rustfmt, clippy
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
-      - run: python3 -m unittest discover -s tests
-
-  native:
-    name: ${{ matrix.platform.target }} / ${{ matrix.features }}
-    strategy:
-      fail-fast: false
-      matrix:
-        features: [default, tls]
-        platform:
-          - runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-          - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
-          - runner: macos-15
-            target: aarch64-apple-darwin
-          - runner: windows-2025
-            target: x86_64-pc-windows-msvc
-    runs-on: ${{ matrix.platform.runner }}
-    timeout-minutes: 45
-    env:
-      OPENSSL_STATIC: '1'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: 1.96.0
-          targets: ${{ matrix.platform.target }}
-          components: llvm-tools-preview, rust-docs, clippy
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+          targets: x86_64-pc-windows-msvc
+          components: llvm-tools-preview
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.13'
-      - name: Native Unix shell argument checks
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          bash --version
-          python -m unittest discover -s tests -p test_ci_shell_arguments.py
-      - name: Linux OpenSSL development libraries
-        if: runner.os == 'Linux' && matrix.features == 'tls'
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes libssl-dev pkg-config
-          # Bypass pkg-config's shared-library fallback for system directories.
-          echo "OPENSSL_LIB_DIR=$(pkg-config --variable=libdir openssl)" >> "$GITHUB_ENV"
-          echo "OPENSSL_INCLUDE_DIR=$(pkg-config --variable=includedir openssl)" >> "$GITHUB_ENV"
-      - name: macOS OpenSSL development libraries
-        if: runner.os == 'macOS' && matrix.features == 'tls'
-        run: |
-          brew install openssl@3
-          echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
-      - name: Pinned Windows OpenSSL build tools
-        if: runner.os == 'Windows' && matrix.features == 'tls'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: microsoft/vcpkg
-          ref: db20020a4860fff83f4345c0f67f24eba553b7d7
-          path: .ci-vcpkg
-          persist-credentials: false
-      - name: Static Windows CRT
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: '"RUSTFLAGS=-Ctarget-feature=+crt-static" >> $env:GITHUB_ENV'
-      - name: Static Windows OpenSSL
-        if: runner.os == 'Windows' && matrix.features == 'tls'
+      - name: Freeze exact source, toolchain and VS product metadata
         shell: pwsh
         run: |
-          & ./.ci-vcpkg/bootstrap-vcpkg.bat -disableMetrics
+          @'
+          from pathlib import Path
+          import hashlib, json, os, platform, subprocess, sys
+          root = Path.cwd()
+          out = root / 'artifacts'
+          out.mkdir(exist_ok=False)
+          def command(args):
+              return subprocess.check_output(args, stderr=subprocess.STDOUT, timeout=30)
+          def git(*args):
+              return command(['git', '--no-replace-objects', *args])
+          base = os.environ['PROBE_BASE']
+          head = git('rev-parse', 'HEAD').decode().strip()
+          if head != os.environ['GITHUB_SHA'] or os.environ['GITHUB_REF'] != 'refs/heads/probe-msvc-link':
+              raise SystemExit('Unexpected diagnostic source or branch')
+          git('merge-base', '--is-ancestor', base, head)
+          changed = git('diff', '--name-only', '--no-renames', base, head).decode().splitlines()
+          if set(changed) - {'.github/workflows/ci.yml', 'tests/test_msvc_link_probe.py', 'tasks/release-0.1.0.md'}:
+              raise SystemExit('Production or tool changes in linker-only probe')
+          git('diff', '--exit-code', 'HEAD', '--')
+          if os.name != 'nt' or platform.machine().lower() not in ('amd64', 'x86_64') or sys.version_info[:2] != (3, 13):
+              raise SystemExit('Native Windows x64 Python3.13 required')
+          rustc = command(['rustc', '-vV'])
+          if b'host: x86_64-pc-windows-msvc\n' not in rustc.replace(b'\r\n', b'\n') or b'release: 1.96.0\n' not in rustc.replace(b'\r\n', b'\n'):
+              raise SystemExit('Unexpected native Rust host/version')
+          (out / 'rustc-vv.txt').write_bytes(rustc)
+          locator = Path(os.environ['ProgramFiles(x86)']) / 'Microsoft Visual Studio/Installer/vswhere.exe'
+          raw = command([str(locator), '-latest', '-products', '*', '-requires',
+                         'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-format', 'json', '-utf8', '-nologo'])
+          instances = json.loads(raw.decode('utf-8-sig'))
+          if len(instances) != 1:
+              raise SystemExit('Expected one explicitly selected VS discovery candidate')
+          item = instances[0]
+          selected = {key: item.get(key) for key in ('instanceId', 'installationVersion', 'productId', 'displayName')}
+          catalog = item.get('catalog', {})
+          selected['catalog'] = {key: catalog.get(key) for key in
+                                 ('productDisplayVersion', 'productLineVersion', 'productSemanticVersion', 'productName')}
+          selected['scope'] = 'VS discovery candidate; not actual consumed linker inputs or a license grant'
+          (out / 'vs-product.json').write_text(json.dumps(selected, indent=2) + '\n', encoding='utf-8')
+          tools = ('tools/windows-crt-inventory.ps1', 'tools/platform-smoke.py', 'Cargo.lock', 'Cargo.toml')
+          pins = {}
+          for name in tools:
+              data = Path(name).read_bytes()
+              if data != git('show', base + ':' + name):
+                  raise SystemExit('A frozen input differs from production base')
+              pins[name] = hashlib.sha256(data).hexdigest()
+          metadata = dict(project_commit=head, production_base=base, branch=os.environ['GITHUB_REF'],
+                          repository=os.environ['GITHUB_REPOSITORY'], target='x86_64-pc-windows-msvc',
+                          features=[], rustflags=os.environ['RUSTFLAGS'], input_sha256=pins,
+                          rustc_vv_sha256=hashlib.sha256(rustc).hexdigest(),
+                          scope='Default-only native diagnostic; no selected-CRT completeness, redistribution or release acceptance')
+          (out / 'source-metadata.json').write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
+          '@ | python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ./.ci-vcpkg/vcpkg.exe install openssl:x64-windows-static --disable-metrics
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "OPENSSL_DIR=$((Resolve-Path ./.ci-vcpkg/installed/x64-windows-static).Path)" >> $env:GITHUB_ENV
-      - name: Native release tests and executable
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          # Bash3.2 treats an empty array as unset under nounset.
-          features=(--features "$FEATURE_SET")
-          cargo test --locked --release --target "$BUILD_TARGET" "${features[@]}"
-          cargo clippy --locked --release --all-targets --target "$BUILD_TARGET" "${features[@]}" -- -D warnings
-          cargo build --locked --release --target "$BUILD_TARGET" "${features[@]}"
-      - name: Pinned TLS fixture generator
-        if: matrix.features == 'tls'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: redis/redis
-          ref: 666220065b7cd5073fde6d176dbd278b510c263c
-          path: .ci-tls-reference
-          persist-credentials: false
-      - name: Generate private loopback TLS test assets
-        if: matrix.features == 'tls'
-        shell: bash
-        working-directory: .ci-tls-reference
-        run: |
-          set -euo pipefail
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            # Preserve OpenSSL subjects; they are not MSYS filesystem paths.
-            # https://www.msys2.org/docs/filesystem-paths/
-            export MSYS2_ARG_CONV_EXCL=/O=
-          fi
-          # The unchanged upstream script does not itself enable errexit.
-          bash -e -o pipefail utils/gen-test-certs.sh
-          for asset in ca.crt server.crt server.key; do test -s "tests/tls/$asset"; done
-          openssl verify -CAfile tests/tls/ca.crt -verify_hostname localhost tests/tls/server.crt
-      - name: Inspect native executable dependencies
-        shell: bash
-        env:
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          binary="target/$BUILD_TARGET/release/redis-cli"
-          if [[ "$RUNNER_OS" == Windows ]]; then binary+=".exe"; fi
-          host=$(rustc -vV | sed -n 's/^host: //p')
-          sysroot=$(rustc --print sysroot)
-          if [[ "$RUNNER_OS" == Windows ]]; then sysroot=$(cygpath -u "$sysroot"); fi
-          llvm="$sysroot/lib/rustlib/$host/bin"
-          mkdir -p artifacts
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            "$llvm/llvm-readobj" --file-header "$binary" > artifacts/native-linkage.txt
-            "$llvm/llvm-objdump" --macho --dylibs-used "$binary" >> artifacts/native-linkage.txt
-          else
-            "$llvm/llvm-readobj" --file-header --needed-libs --coff-imports "$binary" > artifacts/native-linkage.txt
-          fi
-          cat artifacts/native-linkage.txt
-          if grep -Ei '(^|[/[:space:]])(libssl|libcrypto|ssleay|libeay)' artifacts/native-linkage.txt; then
-            echo 'Unexpected shared OpenSSL dependency' >&2
-            exit 1
-          fi
-          if [[ "$RUNNER_OS" == Windows ]] && grep -Ei 'Name:.*(vcruntime|msvcp|ucrtbase|api-ms-win-crt-)' artifacts/native-linkage.txt; then
-            echo 'Unexpected Visual C++ redistributable dependency' >&2
-            exit 1
-          fi
-      - name: Native executable smoke
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          python -m unittest discover -s tests -p test_platform_smoke.py
-          binary="target/$BUILD_TARGET/release/redis-cli"
-          if [[ "$RUNNER_OS" == Windows ]]; then binary+=".exe"; fi
-          arguments=(--candidate "$binary" --artifacts artifacts/native-smoke)
-          if [[ "$FEATURE_SET" == tls ]]; then arguments+=(--tls-feature --tls-assets .ci-tls-reference/tests/tls); fi
-          python tools/platform-smoke.py "${arguments[@]}"
-      - name: Native Windows plain pipe contract
-        if: runner.os == 'Windows'
-        shell: bash
-        env:
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          binary="target/$BUILD_TARGET/release/redis-cli.exe"
-          pin=$(python -c 'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$binary")
-          python tools/windows-pipe-regressions.py \
-            --candidate "$binary" --candidate-sha256 "$pin" \
-            --source-baseline data/oracles/windows-pipe-source.json \
-            --source-baseline-sha256 d4567dbbf8db38d1f0b7de152d73120f9ac693b5bd5eeb5bb2b1fc4499c32b88 \
-            --artifacts artifacts/native-plain-pipe
-      - name: Verify offline dependency and runtime notices
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo fetch --locked
-          python - <<'PY'
-          import os
-          from pathlib import Path
-          import subprocess
-          cargo = Path(os.environ.get('CARGO_HOME', Path.home() / '.cargo'))
-          sysroot = subprocess.check_output(['rustc', '--print', 'sysroot'], text=True).strip()
-          command = ['python', 'tools/package-licenses.py', '--lockfile', 'Cargo.lock',
-                     '--cargo-home', str(cargo), '--sysroot', sysroot,
-                     '--output', 'artifacts/native-license-bundle']
-          roots = sorted(path for path in (cargo / 'registry/src').iterdir() if path.is_dir())
-          if not roots:
-              raise SystemExit('Cargo registry sources are missing after fetch')
-          for root in roots:
-              command.extend(['--registry-source-root', str(root)])
-          subprocess.run(command, check=True)
-          PY
-      - name: Stage explicit Linux OpenSSL notices
-        if: runner.os == 'Linux' && matrix.features == 'tls'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import hashlib
-          import json
-          import os
-          from pathlib import Path
-          import re
-          import subprocess
-          def owners_for(rows, path):
-              claims = [row.rsplit(': ', 1)[0] for row in rows if row.endswith(': ' + path)]
-              if len(claims) != 1:
-                  raise SystemExit('Selected OpenSSL input lacks one exact ownership record')
-              owners = claims[0].split(', ')
-              if (len(set(owners)) != len(owners)
-                      or not all(re.fullmatch(r'[a-z0-9][a-z0-9+.-]*(?::[a-z0-9][a-z0-9-]*)?', owner)
-                                 for owner in owners)):
-                  raise SystemExit('Selected OpenSSL input has invalid package owners')
-              return owners
-          def provider(package):
-              raw = subprocess.check_output([
-                  'dpkg-query', '-W', '-f=${Version}\t${source:Package}\t${source:Version}',
-                  package], text=True).strip().split('\t')
-              if len(raw) != 3 or not all(re.fullmatch(r'[A-Za-z0-9.+:~_-]+', item) for item in raw):
-                  raise SystemExit('Unexpected installed OpenSSL provider identity')
-              return dict(package_version=raw[0], source_package=raw[1], source_version=raw[2])
-          identity = provider('libssl-dev')
-          if identity['source_package'] != 'openssl':
-              raise SystemExit('Unexpected OpenSSL source package')
-          inputs = []
-          for role, path in [
-              ('header', Path(os.environ['OPENSSL_INCLUDE_DIR']) / 'openssl/opensslv.h'),
-              ('ssl-archive', Path(os.environ['OPENSSL_LIB_DIR']) / 'libssl.a'),
-              ('crypto-archive', Path(os.environ['OPENSSL_LIB_DIR']) / 'libcrypto.a'),
-              ('copyright', Path('/usr/share/doc/libssl-dev/copyright')),
-          ]:
-              resolved = path.resolve(strict=True)
-              rows = subprocess.check_output(['dpkg-query', '-S', str(resolved)], text=True).splitlines()
-              owners = owners_for(rows, str(resolved))
-              if not resolved.is_file():
-                  raise SystemExit('Selected OpenSSL input is not a regular file')
-              providers = [dict(package=owner, **provider(owner)) for owner in owners]
-              for actual in providers:
-                  if any(actual[key] != identity[key] for key in ('source_package', 'source_version')):
-                      raise SystemExit('Selected OpenSSL input/provider source mismatch')
-              data = resolved.read_bytes()
-              inputs.append(dict(role=role, owners=providers,
-                                 source_package=identity['source_package'], source_version=identity['source_version'],
-                                 sha256=hashlib.sha256(data).hexdigest(), size=len(data)))
-          selected = [
-              ('OpenSSL package copyright', Path('/usr/share/doc/libssl-dev/copyright')),
-              ('Apache-2.0 full text', Path('/usr/share/common-licenses/Apache-2.0')),
-              ('Artistic full text', Path('/usr/share/common-licenses/Artistic')),
-              ('GPL-1 full text', Path('/usr/share/common-licenses/GPL-1')),
-          ]
-          output = Path('artifacts/native-notices')
-          output.mkdir(exist_ok=False)
-          parts, records = [], []
-          for label, path in selected:
-              resolved = path.resolve(strict=True)
-              if not resolved.is_file():
-                  raise SystemExit('Selected native notice is not a regular file')
-              data = resolved.read_bytes()
-              if not data:
-                  raise SystemExit('Selected native notice is empty')
-              parts.append(('=== ' + label + ' ===\n').encode() + data + b'\n')
-              records.append({'label': label, 'sha256': hashlib.sha256(data).hexdigest(),
-                              'size': len(data)})
-          notice = b''.join(parts)
-          (output / 'openssl.txt').write_bytes(notice)
-          (output / 'openssl-provenance.json').write_text(json.dumps({
-              'provider': 'Ubuntu libssl-dev', **identity, 'inputs': inputs, 'files': records,
-              'notice_sha256': hashlib.sha256(notice).hexdigest(),
-              'policy': 'Verbatim selected notices and referenced full texts; no license-option substitution.'
-          }, sort_keys=True, indent=2) + '\n')
-          with open(os.environ['GITHUB_ENV'], 'a') as environment:
-              environment.write('OPENSSL_SOURCE_URL=https://launchpad.net/ubuntu/+source/openssl/' + identity['source_version'] + '\n')
-          PY
-      - name: Collect Linux producer record
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git diff --exit-code "$GITHUB_SHA" --
-          native=()
-          if [[ "$FEATURE_SET" == tls ]]; then
-            native=(--openssl-header "$OPENSSL_INCLUDE_DIR/openssl/opensslv.h"
-                    --libssl "$OPENSSL_LIB_DIR/libssl.a"
-                    --libcrypto "$OPENSSL_LIB_DIR/libcrypto.a"
-                    --openssl-notice artifacts/native-notices/openssl.txt
-                    --openssl-source-url "$OPENSSL_SOURCE_URL")
-          fi
-          python3 tools/collect-build-record.py \
-            --binary "target/$BUILD_TARGET/release/redis-cli" \
-            --source . --commit "$GITHUB_SHA" \
-            --repository-url "https://github.com/$GITHUB_REPOSITORY" \
-            --target "$BUILD_TARGET" --features "$FEATURE_SET" \
-            --license-bundle artifacts/native-license-bundle \
-            --smoke-dir artifacts/native-smoke \
-            --dependency-report artifacts/native-linkage.txt --inspection llvm-readobj \
-            --output artifacts/native-producer "${native[@]}"
-      - name: Package Linux CI executable
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-          BUILD_TARGET: ${{ matrix.platform.target }}
-        run: |
-          set -euo pipefail
-          record=artifacts/native-producer/build-record.json
-          pin=$(sha256sum "$record" | cut -d ' ' -f1)
-          version=$(python3 -c 'import json; print(json.load(open("artifacts/native-producer/build-record.json"))["artifact"]["version"])')
-          mkdir artifacts/native-package
-          archive="artifacts/native-package/redis-cli-rs-$version-$BUILD_TARGET-$FEATURE_SET.tar.gz"
-          native=()
-          if [[ "$FEATURE_SET" == tls ]]; then native=(--native-notice openssl=artifacts/native-notices/openssl.txt); fi
-          # No --release: native smoke is not full compatibility acceptance.
-          python3 tools/package-executable.py \
-            --binary "target/$BUILD_TARGET/release/redis-cli" \
-            --build-record "$record" --build-record-sha256 "$pin" --source . \
-            --license-bundle artifacts/native-license-bundle \
-            --smoke-manifest artifacts/native-smoke/manifest.json \
-            --smoke-summary artifacts/native-smoke/summary.json \
-            --linkage-report artifacts/native-producer/linkage.json \
-            --format tar.gz --output "$archive" "${native[@]}"
-          (cd artifacts/native-package && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
-      - name: Verify Linux archive and smoke extracted executable
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-        run: |
-          set -euo pipefail
-          archives=(artifacts/native-package/*.tar.gz)
-          test "${#archives[@]}" -eq 1
-          archive="${archives[0]}"
-          pin=$(cut -d ' ' -f1 "$archive.sha256")
-          python3 tools/verify-executable-package.py \
-            --archive "$archive" --archive-sha256 "$pin" --format tar.gz \
-            --output artifacts/native-extracted > artifacts/native-package-verification.json
-          relative=$(python3 -c 'import json; print(json.load(open("artifacts/native-package-verification.json"))["binary_relpath"])')
-          features=()
-          if [[ "$FEATURE_SET" == tls ]]; then features=(--tls-feature --tls-assets "$GITHUB_WORKSPACE/.ci-tls-reference/tests/tls"); fi
-          smoke_cwd=$(mktemp -d "$RUNNER_TEMP/rcli-extracted-smoke.XXXXXX")
-          (cd "$smoke_cwd" && python3 "$GITHUB_WORKSPACE/tools/platform-smoke.py" \
-            --candidate "$GITHUB_WORKSPACE/artifacts/native-extracted/$relative" \
-            --artifacts "$GITHUB_WORKSPACE/artifacts/native-extracted-smoke" "${features[@]}")
-          python3 - "$smoke_cwd" <<'PY'
-          import json
-          from pathlib import Path
-          import sys
-          verified = json.loads(Path('artifacts/native-package-verification.json').read_text())
-          manifest = json.loads(Path('artifacts/native-extracted-smoke/manifest.json').read_text())
-          summary = json.loads(Path('artifacts/native-extracted-smoke/summary.json').read_text())
-          if (verified['compatibility_status'] != 'not-accepted'
-                  or manifest['candidate']['sha256'] != verified['binary_sha256']
-                  or summary['all_passed'] is not True or any(Path(sys.argv[1]).iterdir())):
-              raise SystemExit('Extracted executable/hash/clean-cwd verification failed')
-          PY
-      - name: Inventory Windows CRT notice candidates
-        if: runner.os == 'Windows'
+      - name: Retain bounded existing CRT metadata candidates
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          & ./tools/windows-crt-inventory.ps1 -SelfTest
-          if ($LASTEXITCODE -ne 0) { throw 'CRT inventory self-test failed' }
-          & ./tools/windows-crt-inventory.ps1 -OutputPath artifacts/windows-crt-inventory.json
-          if ($LASTEXITCODE -ne 0) { throw 'CRT inventory failed' }
-          # Candidate metadata is not selected-linker or redistribution acceptance.
-      - name: Preserve native smoke reports
+          & tools/windows-crt-inventory.ps1 -SelfTest > artifacts/crt-inventory-selftest.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & tools/windows-crt-inventory.ps1 -OutputPath artifacts/crt-candidates.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check diagnostic smoke binding contract
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_msvc_link_probe.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Warm dependencies then force one final verbose native CLI link
+        shell: pwsh
+        run: |
+          @'
+          from pathlib import Path
+          import hashlib, json, os, subprocess, time
+          out = Path('artifacts')
+          target = 'x86_64-pc-windows-msvc'
+          binary = Path('target') / target / 'release/redis-cli.exe'
+          def invoke(name, args, trace=False):
+              env = dict(os.environ)
+              env.pop('RUSTC_LOG', None)
+              if trace:
+                  env['RUSTC_LOG'] = 'rustc_codegen_ssa::back::link=info'
+              started = time.monotonic()
+              status, expired = None, False
+              with (out / (name + '.stdout')).open('xb') as stdout, (out / (name + '.stderr')).open('xb') as stderr:
+                  proc = subprocess.Popen(args, stdout=stdout, stderr=stderr, env=env)
+                  try:
+                      status = proc.wait(timeout=600)
+                  except subprocess.TimeoutExpired:
+                      expired = True
+                      subprocess.run(['taskkill.exe', '/PID', str(proc.pid), '/T', '/F'],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+                      proc.wait(timeout=15)
+              result = dict(command=args, status=status, timeout=expired,
+                            elapsed_seconds=time.monotonic()-started, trace_scope='final invocation only' if trace else 'dependency warmup')
+              (out / (name + '.json')).write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+              if expired or status != 0:
+                  raise SystemExit('Build prerequisite failed: ' + name)
+          invoke('warm-build', ['cargo', 'build', '--locked', '--release', '--target', target,
+                               '--bin', 'redis-cli', '--features', 'default', '--message-format=json'])
+          before = hashlib.sha256(binary.read_bytes()).hexdigest()
+          invoke('final-link', ['cargo', 'rustc', '--locked', '--release', '--target', target,
+                               '--bin', 'redis-cli', '--features', 'default', '--message-format=json',
+                               '--', '-C', 'link-arg=/VERBOSE:LIB'], trace=True)
+          messages = [json.loads(line) for line in (out / 'final-link.stdout').read_text(encoding='utf-8').splitlines() if line]
+          artifacts = [m for m in messages if m.get('reason') == 'compiler-artifact'
+                       and m.get('target', {}).get('name') == 'redis-cli'
+                       and m.get('target', {}).get('kind') == ['bin']]
+          if len(artifacts) != 1 or artifacts[0].get('fresh') is not False or artifacts[0].get('profile', {}).get('test') is not False:
+              raise SystemExit('Missing actual final executable relink; a Fresh result is not evidence')
+          if Path(artifacts[0]['executable']).resolve() != binary.resolve():
+              raise SystemExit('Cargo linked a different executable')
+          if not any(m.get('reason') == 'build-finished' and m.get('success') is True for m in messages):
+              raise SystemExit('Cargo did not report a successful final build')
+          log = (out / 'final-link.stderr').read_text(encoding='utf-8', errors='strict')
+          if '/VERBOSE:LIB' not in log or 'reporting linker output: flavor=Msvc' not in log or 'linker stdout:' not in log:
+              raise SystemExit('Pinned compiler did not retain requested native linker output')
+          payload = binary.read_bytes()
+          record = dict(binary_sha256=hashlib.sha256(payload).hexdigest(), binary_size=len(payload),
+                        warm_binary_sha256=before, cargo_artifact=artifacts[0],
+                        final_link_actual=True, source_commit=os.environ['GITHUB_SHA'],
+                        target=target, features=[], raw_linker_trace_sha256=hashlib.sha256((out / 'final-link.stderr').read_bytes()).hexdigest(),
+                        selected_inputs_status='unparsed-awaiting-native-format-review',
+                        scope='Actual final binary plus compiler/linker output; not all-loaded-input classification or license acceptance')
+          (out / 'final-binary.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Inspect and smoke the exact traced executable
+        shell: pwsh
+        run: |
+          @'
+          from pathlib import Path
+          import hashlib, json, os, subprocess
+          out = Path('artifacts')
+          def verify_smoke_binding(expected_pin, actual_pin, manifest, summary):
+              if manifest['candidate']['sha256'] != expected_pin or actual_pin != expected_pin:
+                  raise ValueError('Smoke does not bind the traced executable')
+              rows = summary['results']
+              expected_cases = ('version', 'help', 'ping', 'binary-echo', 'stdin-echo')
+              if (summary['all_passed'] is not True or summary['passed'] != 5
+                      or summary['total'] != 5 or len(rows) != 5
+                      or sorted(row['case'] for row in rows) != sorted(expected_cases)):
+                  raise ValueError('Native smoke incomplete or wrong case set')
+              for row in rows:
+                  if (row['passed'] is not True or not row['assertions']
+                          or not all(v is True for v in row['assertions'].values())):
+                      raise ValueError('A strict smoke assertion failed')
+          binary = Path('target/x86_64-pc-windows-msvc/release/redis-cli.exe')
+          record = json.loads((out / 'final-binary.json').read_text(encoding='utf-8'))
+          def pin():
+              return hashlib.sha256(binary.read_bytes()).hexdigest()
+          if pin() != record['binary_sha256']:
+              raise SystemExit('Traced executable changed')
+          sysroot = Path(subprocess.check_output(['rustc', '--print', 'sysroot'], text=True, timeout=15).strip())
+          llvm = sysroot / 'lib/rustlib/x86_64-pc-windows-msvc/bin/llvm-readobj.exe'
+          with (out / 'native-linkage.txt').open('xb') as log:
+              subprocess.run([str(llvm), '--file-header', '--needed-libs', '--coff-imports', str(binary)],
+                             stdout=log, stderr=subprocess.STDOUT, check=True, timeout=30)
+          subprocess.run(['python', 'tools/platform-smoke.py', '--candidate', str(binary),
+                          '--artifacts', str(out / 'native-smoke')], check=True, timeout=60)
+          manifest = json.loads((out / 'native-smoke/manifest.json').read_text(encoding='utf-8'))
+          summary = json.loads((out / 'native-smoke/summary.json').read_text(encoding='utf-8'))
+          verify_smoke_binding(record['binary_sha256'], pin(), manifest, summary)
+          subprocess.run(['git', '--no-replace-objects', 'diff', '--exit-code', 'HEAD', '--'], check=True, timeout=15)
+          (out / 'final-check.json').write_text(json.dumps(dict(exact_traced_smoke=True, cases=5,
+              binary_sha256=pin(), compatibility_status='not-accepted',
+              scope='Producer diagnostic evidence only; all-selected CRT inputs/full terms still unreviewed'), indent=2)+'\n', encoding='utf-8')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Retain only explicit metadata, driver traces and smoke streams
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: native-smoke-${{ matrix.platform.target }}-${{ matrix.features }}
-          if-no-files-found: warn
+          name: msvc-default-link-evidence
+          if-no-files-found: error
           retention-days: 30
           path: |
+            artifacts/source-metadata.json
+            artifacts/rustc-vv.txt
+            artifacts/vs-product.json
+            artifacts/crt-inventory-selftest.json
+            artifacts/crt-candidates.json
+            artifacts/warm-build.stdout
+            artifacts/warm-build.stderr
+            artifacts/warm-build.json
+            artifacts/final-link.stdout
+            artifacts/final-link.stderr
+            artifacts/final-link.json
+            artifacts/final-binary.json
+            artifacts/final-check.json
+            artifacts/native-linkage.txt
             artifacts/native-smoke/manifest.json
             artifacts/native-smoke/summary.json
-            artifacts/native-smoke/*/first.json
-            artifacts/native-smoke/*/first.stdout
-            artifacts/native-smoke/*/first.stderr
-            artifacts/native-linkage.txt
-            artifacts/windows-crt-inventory.json
-            artifacts/native-plain-pipe/manifest.json
-            artifacts/native-plain-pipe/summary.json
-            artifacts/native-plain-pipe/*/candidate.json
-            artifacts/native-plain-pipe/*/candidate.stdout
-            artifacts/native-plain-pipe/*/candidate.stderr
-      - name: Preserve verified Linux CI packages
-        if: success() && runner.os == 'Linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: executable-ci-${{ matrix.platform.target }}-${{ matrix.features }}
-          if-no-files-found: error
-          retention-days: 30
-          path: |
-            artifacts/native-package/*.tar.gz
-            artifacts/native-package/*.sha256
-            artifacts/native-package-verification.json
-            artifacts/native-producer/build-record.json
-            artifacts/native-producer/linkage.json
-            artifacts/native-producer/producer-evidence.json
-            artifacts/native-producer/SHA256SUMS
-            artifacts/native-notices/openssl-provenance.json
-            artifacts/native-extracted-smoke/manifest.json
-            artifacts/native-extracted-smoke/summary.json
-      # macOS and Windows archives await actual native notice/linkage review.
-      # CI packages remain not-accepted; this workflow never publishes a release.
-
-  upstream:
-    name: Unchanged Linux upstream / ${{ matrix.features }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        features: [default, tls]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Pinned upstream source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: redis/redis
-          ref: 666220065b7cd5073fde6d176dbd278b510c263c
-          path: .ci-reference
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: 1.96.0
-      - name: Test prerequisites
-        run: sudo apt-get update && sudo apt-get install --yes build-essential tcl tcl-tls openssl libssl-dev pkg-config
-      - name: Build pinned reference and candidate
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-        run: |
-          set -euo pipefail
-          features=()
-          reference=()
-          if [[ "$FEATURE_SET" == tls ]]; then features=(--features tls); reference=(--tls); fi
-          cargo build --release --locked "${features[@]}"
-          python3 tools/build-reference.py --source .ci-reference --output artifacts/ci-reference "${reference[@]}"
-      - name: Original assertions, reference first
-        env:
-          FEATURE_SET: ${{ matrix.features }}
-        run: |
-          set -euo pipefail
-          tls=()
-          expected=91
-          if [[ "$FEATURE_SET" == tls ]]; then tls=(--tls); expected=82; fi
-          python3 tools/run-upstream-tests.py --source .ci-reference --candidate artifacts/ci-reference/redis-cli --server artifacts/ci-reference/redis-server --timeout 180 --baseport 12111 --artifacts artifacts/ci-reference-cli "${tls[@]}"
-          python3 tools/check-upstream-result.py artifacts/ci-reference-cli --expected "$expected"
-          python3 tools/run-upstream-tests.py --source .ci-reference --candidate target/release/redis-cli --server artifacts/ci-reference/redis-server --timeout 180 --baseport 24111 --artifacts artifacts/ci-candidate-cli "${tls[@]}"
-          python3 tools/check-upstream-result.py artifacts/ci-candidate-cli --expected "$expected"
-      - name: Original cluster assertions, reference first
-        if: matrix.features == 'default'
-        run: |
-          set -euo pipefail
-          python3 tools/run-upstream-tests.py --source .ci-reference --candidate artifacts/ci-reference/redis-cli --server artifacts/ci-reference/redis-server --suite cluster --timeout 180 --baseport 12111 --artifacts artifacts/ci-reference-cluster
-          python3 tools/check-upstream-result.py artifacts/ci-reference-cluster --expected 20
-          python3 tools/run-upstream-tests.py --source .ci-reference --candidate target/release/redis-cli --server artifacts/ci-reference/redis-server --suite cluster --timeout 180 --baseport 24111 --artifacts artifacts/ci-candidate-cluster
-          python3 tools/check-upstream-result.py artifacts/ci-candidate-cluster --expected 20
-      - name: Preserve only selected test reports
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: upstream-${{ matrix.features }}
-          if-no-files-found: error
-          retention-days: 30
-          path: |
-            artifacts/ci-reference/build-manifest.json
-            artifacts/ci-*/run-*/result.json
-            artifacts/ci-*/run-*/stdout.log
-            artifacts/ci-*/run-*/stderr.log
+            artifacts/native-smoke/version/first.json
+            artifacts/native-smoke/version/first.stdout
+            artifacts/native-smoke/version/first.stderr
+            artifacts/native-smoke/help/first.json
+            artifacts/native-smoke/help/first.stdout
+            artifacts/native-smoke/help/first.stderr
+            artifacts/native-smoke/ping/first.json
+            artifacts/native-smoke/ping/first.stdout
+            artifacts/native-smoke/ping/first.stderr
+            artifacts/native-smoke/binary-echo/first.json
+            artifacts/native-smoke/binary-echo/first.stdout
+            artifacts/native-smoke/binary-echo/first.stderr
+            artifacts/native-smoke/stdin-echo/first.json
+            artifacts/native-smoke/stdin-echo/first.stdout
+            artifacts/native-smoke/stdin-echo/first.stderr

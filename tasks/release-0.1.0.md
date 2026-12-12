@@ -292,3 +292,44 @@ linkage packaging gates, especially selected static MSVC CRT evidence. All
 previous compatibility limits, held upstream undefined faults and unmeasured
 platform behavior remain open. No0.1.0 tag/release or project cache/worktree
 cleanup occurs at this checkpoint; native builds continue in GitHub CI.
+
+
+## Manual MSVC final-link evidence preparation (diagnostic branch only)
+
+A separate manual-only probe-msvc-link branch starts at ab225fcd5836a864f9c09994e9f0f7a0134df555;
+its replacement workflow is never intended for main. One native Windows2025
+x64 default lane uses unchanged Rust1.96/Cargo source with +crt-static. Warm
+build has no tracing; cargo rustc then adds only /VERBOSE:LIB to force the final
+CLI relink. Cargo JSON must bind one non-Fresh, non-test executable to the exact
+expected path and a successful final build. Its reported SHA/size and fresh
+native smoke5 bind the traced executable; raw dependency inspection is retained.
+
+Pinned Rust ac68faa compiler/rustc_codegen_ssa/src/back/link.rs lines697-703,
+880-886 and1057-1058 show info-level command/stdout/stderr retention for an actual
+successful linker invocation. RUSTC_LOG selects only that backend module during
+the final cargo rustc invocation; no wrapper, linker replacement, production
+code/exit/socket change or inferred selected-input list is introduced. Raw
+compiler command text is producer diagnostic output (possibly before response-
+file rewriting), not a kernel process attestation. Actual loaded-versus-searched
+library format remains unparsed-awaiting-native-format-review. Existing bounded
+CRT candidate hashes remain explicitly candidates; VS product/edition/catalog
+metadata is recorded separately. No license contents/native libraries/binaries
+are uploaded, and no MSVC collection/package completion gate is removed.
+
+Static preparation catches the real smoke manifest shape: candidate.sha256,
+not a nonexistent top-level binary_sha256, and role files are first.json/
+first.stdout/first.stderr. Four small unit guards first fail for missing binding
+helper, then pass for actual nested shape, wrong binary/manifest pins, hidden
+failed assertions and duplicate/missing cases. Test sources stay on this
+manual diagnostic branch. YAML/manual-only/action pins and three embedded Python
+ASTs pass; native Windows PowerShell parser validates all five independent run
+blocks without execution. An oversized first encoded parser command fails in
+WSL launch before parsing; the file-based correction explicitly checks five
+blocks (avoiding PowerShell5 nested-array enumeration). Neither is a native CLI
+or linker runtime result. No local Cargo/CC build/CLI probe was run.
+
+This commit prepares actual source-format capture only. Parent independent
+review precedes push/manual dispatch, and actual logs precede consumed-library
+classification or redistribution decisions. Packaging remains not accepted;
+source/lock/compiler/hash bindings and full applicable native notices still
+require completion. Existing CI4/RED evidence is preserved independently.
