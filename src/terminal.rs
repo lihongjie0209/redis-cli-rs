@@ -926,9 +926,150 @@ fn fgets<R: Read>(input: &mut R, max: usize) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
+#[cfg(any(windows, test))]
+mod windows_console {
+    use std::io;
+
+    pub(super) fn input_mode(saved: u32) -> u32 {
+        // Quick Edit requires EXTENDED_FLAGS for its disable to take effect.
+        (saved & !(0x0001 | 0x0002 | 0x0004 | 0x0040)) | 0x0080 | 0x0200
+    }
+    pub(super) fn output_mode(saved: u32) -> u32 {
+        // Process VT, wrap long editor lines, and defer wrap/newline return so
+        // the byte engine's explicit LF/CR and cursor movements remain useful.
+        saved | 0x0001 | 0x0002 | 0x0004 | 0x0008
+    }
+    pub(super) fn window_columns(left: i16, right: i16) -> Option<usize> {
+        (right >= left).then(|| (i32::from(right) - i32::from(left) + 1) as usize)
+    }
+    pub(super) trait ConsoleApi {
+        fn get_mode(&mut self, handle: isize) -> io::Result<u32>;
+        fn set_mode(&mut self, handle: isize, mode: u32) -> io::Result<()>;
+    }
+    pub(super) struct Modes {
+        input: (isize, u32),
+        output: Option<(isize, u32)>,
+    }
+    impl Modes {
+        pub(super) fn enable(
+            api: &mut impl ConsoleApi,
+            input: isize,
+            output: isize,
+        ) -> io::Result<Self> {
+            // Snapshot both before changing either; stdout may be redirected.
+            let saved = Self {
+                input: (input, api.get_mode(input)?),
+                output: api.get_mode(output).ok().map(|mode| (output, mode)),
+            };
+            let applied = api
+                .set_mode(input, input_mode(saved.input.1))
+                .and_then(|()| {
+                    if let Some((handle, mode)) = saved.output {
+                        api.set_mode(handle, output_mode(mode))?;
+                    }
+                    Ok(())
+                });
+            if let Err(error) = applied {
+                saved.restore(api);
+                return Err(error);
+            }
+            Ok(saved)
+        }
+        pub(super) fn restore(&self, api: &mut impl ConsoleApi) {
+            let _ = api.set_mode(self.input.0, self.input.1);
+            if let Some((handle, mode)) = self.output {
+                // An input restore failure must not skip the output restore.
+                let _ = api.set_mode(handle, mode);
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    mod native {
+        use super::{ConsoleApi, Modes, window_columns};
+        use std::ffi::c_void;
+        use std::io;
+        type Handle = *mut c_void;
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Coord {
+            x: i16,
+            y: i16,
+        }
+        #[repr(C)]
+        struct Rect {
+            left: i16,
+            top: i16,
+            right: i16,
+            bottom: i16,
+        }
+        #[repr(C)]
+        struct ScreenInfo {
+            size: Coord,
+            cursor: Coord,
+            attributes: u16,
+            window: Rect,
+            maximum: Coord,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetStdHandle(which: u32) -> Handle;
+            fn GetConsoleMode(handle: Handle, mode: *mut u32) -> i32;
+            fn SetConsoleMode(handle: Handle, mode: u32) -> i32;
+            fn GetConsoleScreenBufferInfo(handle: Handle, info: *mut ScreenInfo) -> i32;
+        }
+        pub(super) struct Api;
+        impl ConsoleApi for Api {
+            fn get_mode(&mut self, handle: isize) -> io::Result<u32> {
+                let mut mode = 0;
+                // SAFETY: the borrowed standard handle is never closed here;
+                // mode is writable and the API validates console membership.
+                if unsafe { GetConsoleMode(handle as Handle, &mut mode) } == 0 {
+                    Err(io::Error::last_os_error())
+                } else {
+                    Ok(mode)
+                }
+            }
+            fn set_mode(&mut self, handle: isize, mode: u32) -> io::Result<()> {
+                // SAFETY: set only documented mode bits on the saved handle.
+                if unsafe { SetConsoleMode(handle as Handle, mode) } == 0 {
+                    Err(io::Error::last_os_error())
+                } else {
+                    Ok(())
+                }
+            }
+        }
+        pub(crate) fn enable() -> io::Result<Modes> {
+            // SAFETY: these APIs borrow process standard handles; no ownership
+            // is transferred and no CloseHandle is performed.
+            let input = unsafe { GetStdHandle((-10_i32) as u32) } as isize;
+            let output = unsafe { GetStdHandle((-11_i32) as u32) } as isize;
+            Modes::enable(&mut Api, input, output)
+        }
+        pub(crate) fn restore(modes: &Modes) {
+            modes.restore(&mut Api);
+        }
+        pub(crate) fn columns() -> Option<usize> {
+            let mut info = std::mem::MaybeUninit::<ScreenInfo>::uninit();
+            // SAFETY: the API initializes the complete structure on success.
+            let handle = unsafe { GetStdHandle((-11_i32) as u32) };
+            if unsafe { GetConsoleScreenBufferInfo(handle, info.as_mut_ptr()) } == 0 {
+                return None;
+            }
+            // SAFETY: the successful call above initialized info.
+            let info = unsafe { info.assume_init() };
+            window_columns(info.window.left, info.window.right)
+        }
+    }
+    #[cfg(windows)]
+    pub(super) use native::{columns, enable, restore};
+}
+
 struct RawGuard {
     #[cfg(unix)]
     original: Option<libc::termios>,
+    #[cfg(windows)]
+    windows: Option<windows_console::Modes>,
 }
 impl RawGuard {
     fn enable(fake: bool) -> io::Result<Self> {
@@ -958,7 +1099,16 @@ impl RawGuard {
                 original: Some(original),
             })
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            if fake {
+                return Ok(Self { windows: None });
+            }
+            Ok(Self {
+                windows: Some(windows_console::enable()?),
+            })
+        }
+        #[cfg(not(any(unix, windows)))]
         {
             if fake {
                 Ok(Self {})
@@ -973,6 +1123,10 @@ impl RawGuard {
 }
 impl Drop for RawGuard {
     fn drop(&mut self) {
+        #[cfg(windows)]
+        if let Some(modes) = &self.windows {
+            windows_console::restore(modes);
+        }
         #[cfg(unix)]
         if let Some(original) = &self.original {
             // SAFETY: original was saved by successful tcgetattr on this fd.
@@ -1013,6 +1167,10 @@ fn columns<R: Read, W: Write>(input: &mut R, output: &mut W, fake: bool) -> io::
         if unsafe { libc::ioctl(1, libc::TIOCGWINSZ, &mut size) } == 0 && size.ws_col != 0 {
             return Ok(usize::from(size.ws_col));
         }
+    }
+    #[cfg(windows)]
+    if let Some(width) = windows_console::columns() {
+        return Ok(width);
     }
     let Some(start) = cursor(input, output)? else {
         return Ok(80);
@@ -1450,5 +1608,83 @@ mod tests {
         let _guard = RawGuard::enable(true).unwrap();
         // Ensure public read API remains reachable in the standalone test crate.
         let _reader = Editor::read_line;
+    }
+}
+
+#[cfg(test)]
+mod windows_mode_regressions {
+    use super::windows_console::{ConsoleApi, Modes, input_mode, output_mode, window_columns};
+    use std::collections::BTreeMap;
+    use std::io;
+
+    #[derive(Default)]
+    struct FakeConsole {
+        modes: BTreeMap<isize, u32>,
+        changes: Vec<(isize, u32)>,
+        fail_output_apply: bool,
+        fail_input_restore: bool,
+    }
+    impl FakeConsole {
+        fn new() -> Self {
+            Self {
+                modes: [(11, 503), (12, 0)].into(),
+                ..Self::default()
+            }
+        }
+    }
+    impl ConsoleApi for FakeConsole {
+        fn get_mode(&mut self, handle: isize) -> io::Result<u32> {
+            self.modes
+                .get(&handle)
+                .copied()
+                .ok_or_else(|| io::ErrorKind::NotFound.into())
+        }
+        fn set_mode(&mut self, handle: isize, mode: u32) -> io::Result<()> {
+            self.changes.push((handle, mode));
+            if (self.fail_output_apply && handle == 12 && mode == output_mode(0))
+                || (self.fail_input_restore && handle == 11 && mode == 503)
+            {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            self.modes.insert(handle, mode);
+            Ok(())
+        }
+    }
+    #[test]
+    fn windows_raw_keys_remove_console_consumption_preserving_other_bits() {
+        // LINE/ECHO/PROCESSED/QUICK_EDIT must not consume editor keys.
+        // EXTENDED_FLAGS is required to apply the Quick Edit change.
+        assert_eq!(input_mode(0x47), 0x280);
+        assert_eq!(input_mode(0x1000 | 0x18 | 0x47), 0x1000 | 0x18 | 0x280);
+        assert_eq!(output_mode(0), 0x0f);
+        assert_eq!(output_mode(0x1000), 0x100f);
+    }
+    #[test]
+    fn windows_output_failure_rolls_back_original_input_and_output() {
+        let mut api = FakeConsole::new();
+        api.fail_output_apply = true;
+        assert!(Modes::enable(&mut api, 11, 12).is_err());
+        assert_eq!(api.modes, [(11, 503), (12, 0)].into());
+        assert_eq!(&api.changes[api.changes.len() - 2..], &[(11, 503), (12, 0)]);
+    }
+    #[test]
+    fn windows_restore_output_even_if_input_restore_fails() {
+        let mut api = FakeConsole::new();
+        let saved = Modes::enable(&mut api, 11, 12).unwrap();
+        api.fail_input_restore = true;
+        saved.restore(&mut api);
+        assert_eq!(api.modes[&12], 0);
+        assert_eq!(&api.changes[api.changes.len() - 2..], &[(11, 503), (12, 0)]);
+    }
+    #[test]
+    fn windows_redirected_output_only_changes_input_and_width_is_visible_window() {
+        let mut api = FakeConsole::new();
+        api.modes.remove(&12);
+        let saved = Modes::enable(&mut api, 11, 12).unwrap();
+        saved.restore(&mut api);
+        assert_eq!(api.changes, vec![(11, input_mode(503)), (11, 503)]);
+        assert_eq!(window_columns(20, 49), Some(30));
+        assert_eq!(window_columns(49, 49), Some(1));
+        assert_eq!(window_columns(50, 49), None);
     }
 }
