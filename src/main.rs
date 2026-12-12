@@ -164,7 +164,21 @@ fn run() -> io::Result<u8> {
         if let Some(session) = &mut session {
             let _ = initialize(session, &config);
         }
-        let help = load_help(session.as_mut());
+        let (hint_file, help) = if config.test_hint.is_none()
+            && let Some(filename) = &config.test_hint_file
+        {
+            match open_hint_file_then(filename, || load_help(session.as_mut())) {
+                Ok((file, help)) => (Some(file), help),
+                Err(error) => {
+                    redis_cli_rs::stdio::stderr().write_all(b"Can't open file '")?;
+                    redis_cli_rs::stdio::stderr().write_all(c_string(filename))?;
+                    writeln!(redis_cli_rs::stdio::stderr(), "': {}", error_text(&error))?;
+                    std::process::exit(255);
+                }
+            }
+        } else {
+            (None, load_help(session.as_mut()))
+        };
         if let Some(input) = &config.test_hint {
             let Some(hint) = help.hint(input) else {
                 #[cfg(unix)]
@@ -180,8 +194,8 @@ fn run() -> io::Result<u8> {
             redis_cli_rs::cli_println!();
             return Ok(0);
         }
-        if let Some(filename) = &config.test_hint_file {
-            return hint_suite(&help, filename, config.verbose);
+        if let Some(mut file) = hint_file {
+            return hint_suite(&help, &hint_file_bytes(&mut file), config.verbose);
         }
     }
     if config.command.is_empty() && config.eval.is_none() {
@@ -561,16 +575,28 @@ fn legacy_help(session: &mut Session) -> Help {
     help
 }
 
-fn hint_suite(help: &Help, filename: &[u8], verbose: bool) -> io::Result<u8> {
-    let data = match std::fs::read(modes::path(filename)) {
-        Ok(data) => data,
-        Err(error) => {
-            write!(redis_cli_rs::stdio::stderr(), "Can't open file '")?;
-            redis_cli_rs::stdio::stderr().write_all(c_string(filename))?;
-            writeln!(redis_cli_rs::stdio::stderr(), "': {}", error_text(&error))?;
-            return Ok(255);
+fn open_hint_file_then<T>(
+    filename: &[u8],
+    initialize: impl FnOnce() -> T,
+) -> io::Result<(std::fs::File, T)> {
+    let file = std::fs::File::open(modes::path(c_string(filename)))?;
+    Ok((file, initialize()))
+}
+
+fn hint_file_bytes(reader: &mut impl io::Read) -> Vec<u8> {
+    let mut data = Vec::new();
+    let mut buffer = [0; 1024];
+    // fgets treats an I/O error as end of input; the suite does not inspect ferror.
+    while let Ok(count) = reader.read(&mut buffer) {
+        if count == 0 {
+            break;
         }
-    };
+        data.extend_from_slice(&buffer[..count]);
+    }
+    data
+}
+
+fn hint_suite(help: &Help, data: &[u8], verbose: bool) -> io::Result<u8> {
     let mut passed = 0u32;
     let mut failed = 0u32;
     // fgets uses a 256-byte array, preserving oversized-line fragmentation.
@@ -1467,6 +1493,25 @@ fn repeat_delay_micros(seconds: f64) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_hint_file_does_not_initialize_metadata() {
+        let result = open_hint_file_then(b"/dev/null/missing-hint-file", || {
+            panic!("metadata initialized before fopen failed")
+        });
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn hint_file_read_error_is_an_empty_fgets_suite() {
+        struct Failed;
+        impl std::io::Read for Failed {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::from_raw_os_error(libc::EISDIR))
+            }
+        }
+        assert!(hint_file_bytes(&mut Failed).is_empty());
+    }
+
     #[test]
     fn exit_error_diagnostic_uses_c_string_bytes() {
         let mut output = Vec::new();
