@@ -919,17 +919,46 @@ mod tests {
     #[test]
     fn native_service_and_sockaddr_preserve_hiredis_port_semantics() {
         assert_eq!(&tcp_service(200017), b"20001\0");
+        assert_eq!(&tcp_service(85537), b"85537\0");
         assert_eq!(&tcp_service(-1), b"-1\0\0\0\0");
         assert_eq!(&tcp_service(i32::MIN), b"-2147\0");
         assert_eq!(&tcp_service(i32::MAX), b"21474\0");
-        for (host, port) in [(&b"127.0.0.1"[..], 85537), (b"::1", 200017)] {
-            let addresses = tcp_addresses(host, port).unwrap();
+        // Native C oracle 48986331368 confirms 200017 -> service/port 20001
+        // on both Macs. This valid numeric truncation control stays all-Unix.
+        for host in [&b"127.0.0.1"[..], b"::1"] {
+            let addresses = tcp_addresses(host, 200017).unwrap();
             assert!(!addresses.is_empty());
             assert!(addresses.iter().all(|address| address.port() == 20001));
             assert!(addresses.iter().all(|address| address.ip().is_loopback()));
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn native_service_preserves_linux_out_of_range_and_negative_diagnostics() {
+        // Original glibc observations: five-digit 85537 wraps to port 20001;
+        // its negative-service diagnostic is not a cross-libc literal.
+        let addresses = tcp_addresses(b"127.0.0.1", 85537).unwrap();
+        assert!(!addresses.is_empty());
+        assert!(addresses.iter().all(|address| address.port() == 20001));
+        assert!(addresses.iter().all(|address| address.ip().is_loopback()));
         let error = tcp_addresses(b"127.0.0.1", -1).unwrap_err();
         assert_eq!(error_text(&error), "Servname not supported for ai_socktype");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_service_preserves_darwin_out_of_range_rejection() {
+        // Native C oracle 48986331368 observes this literal for numeric 85537
+        // with AI_NUMERICHOST. The first Rust CI also observed this flags=0
+        // error. This does not establish general flags=0/NSS or -1 behavior.
+        for host in [&b"127.0.0.1"[..], b"::1"] {
+            let error = tcp_addresses(host, 85537).unwrap_err();
+            assert_eq!(
+                error_text(&error),
+                "nodename nor servname provided, or not known"
+            );
+        }
     }
 
     // Pinned hiredis net.c snprintf(_port,6,"%d",port): six decimal
@@ -1258,9 +1287,15 @@ mod tests {
 
     #[test]
     fn connect_timeout_uses_libc_diagnostic_capitalization() {
+        // Native C oracle 48986331368: ETIMEDOUT=60 on Darwin, with this
+        // exact strerror text. Other targets retain their existing assertion.
+        #[cfg(target_os = "macos")]
+        let expected = "Operation timed out";
+        #[cfg(not(target_os = "macos"))]
+        let expected = "Connection timed out";
         assert_eq!(
             error_text(&io::Error::from(io::ErrorKind::TimedOut)),
-            "Connection timed out"
+            expected
         );
     }
     #[cfg(windows)]

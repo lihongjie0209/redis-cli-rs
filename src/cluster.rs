@@ -4562,7 +4562,14 @@ mod tests {
         }
         fn path_bytes(&self) -> Vec<u8> {
             use std::os::unix::ffi::OsStrExt;
-            [self.0.as_os_str().as_bytes(), b"/nodes-\xff.json"].concat()
+            // Native C oracle 48986331368 (both Macs): raw FF paths fail
+            // EILSEQ. Keep generic physical file tests on valid non-ASCII UTF-8
+            // there; Linux retains the original raw-byte filesystem coverage.
+            #[cfg(target_os = "macos")]
+            let leaf = &b"/nodes-\xc3\xa9.json"[..];
+            #[cfg(not(target_os = "macos"))]
+            let leaf = &b"/nodes-\xff.json"[..];
+            [self.0.as_os_str().as_bytes(), leaf].concat()
         }
     }
     #[cfg(unix)]
@@ -4606,6 +4613,21 @@ mod tests {
         backup_save_nodes(&path, b"long previous contents").unwrap();
         backup_save_nodes(&path, b"[]\0not written by fputs").unwrap();
         assert_eq!(std::fs::read(crate::modes::path(&path)).unwrap(), b"[]");
+    }
+
+    // Native C oracle 48986331368, source d7444701: mkdir/fopen on raw FF
+    // fail with errno 92 (EILSEQ) on both Darwin architectures. This is separate
+    // from the unchanged pure raw-byte formatting assertions below.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn backup_nodes_raw_ff_path_has_native_darwin_eilseq() {
+        use std::os::unix::ffi::OsStrExt;
+        let fixture = BackupJsonFixture::new();
+        let path = [fixture.0.as_os_str().as_bytes(), b"/nodes-\xff.json"].concat();
+        let directory_error = std::fs::create_dir(crate::modes::path(&path)).unwrap_err();
+        assert_eq!(directory_error.raw_os_error(), Some(libc::EILSEQ));
+        let file_error = backup_save_nodes(&path, b"[]").unwrap_err();
+        assert_eq!(file_error.raw_os_error(), Some(libc::EILSEQ));
     }
 
     // Pinned redis-cli.c clusterManagerCommandBackup8693–8775 formats raw %s.
