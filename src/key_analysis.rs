@@ -250,7 +250,7 @@ fn no_touch<C: Commands>(session: &mut C) -> Result<()> {
     let _ = session.command(&args(&[b"CLIENT", b"NO-TOUCH", b"ON"]))?;
     Ok(())
 }
-fn scan_cursor(position: &[u8]) -> u64 {
+pub(crate) fn scan_cursor(position: &[u8]) -> u64 {
     let prefix = cstr(position);
     let mut end = 0;
     while end < prefix.len() && matches!(prefix[end], b' ' | b'\t' | b'\r' | b'\n' | 11 | 12) {
@@ -667,11 +667,14 @@ static CANCELLED: AtomicBool = AtomicBool::new(false);
 extern "C" fn interrupt(_: libc::c_int) {
     CANCELLED.store(true, Ordering::Relaxed);
 }
-struct InterruptGuard {
+pub(crate) struct InterruptGuard {
     previous: libc::sighandler_t,
 }
 impl InterruptGuard {
-    fn new() -> Self {
+    pub(crate) fn cancelled(&self) -> bool {
+        CANCELLED.load(Ordering::Relaxed)
+    }
+    pub(crate) fn new() -> Self {
         CANCELLED.store(false, Ordering::Relaxed);
         // SAFETY: handler uses only a lock-free atomic store; signature is SIGINT-compatible.
         let previous =

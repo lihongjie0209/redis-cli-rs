@@ -42,6 +42,7 @@ fn eval_arguments(script: Vec<u8>, arguments: &[Vec<u8>]) -> Vec<Vec<u8>> {
 }
 
 pub fn scan(session: &mut Session, config: &Config, standard: bool) -> io::Result<u8> {
+    let guard = crate::key_analysis::InterruptGuard::new();
     let mut cursor = 0u64;
     loop {
         let mut command = vec![b"SCAN".to_vec(), cursor.to_string().into_bytes()];
@@ -78,7 +79,7 @@ pub fn scan(session: &mut Session, config: &Config, standard: bool) -> io::Resul
             }
         }
         sleep_interval(config.interval);
-        if cursor == 0 {
+        if cursor == 0 || guard.cancelled() {
             return Ok(0);
         }
     }
@@ -99,9 +100,7 @@ fn scan_page(reply: Reply) -> Result<(u64, Vec<Vec<u8>>), Vec<u8>> {
     let (Some(Reply::Bulk(cursor)), Some(Reply::Array(keys))) = (cursor, keys) else {
         return Err(b"Invalid SCAN response types\n".to_vec());
     };
-    let next = String::from_utf8_lossy(c_string(&cursor))
-        .parse()
-        .unwrap_or(0);
+    let next = crate::key_analysis::scan_cursor(&cursor);
     let keys = keys
         .into_iter()
         .map(|key| match key {
@@ -349,8 +348,12 @@ pub fn pipe(session: &mut Session, config: &Config) -> io::Result<u8> {
 }
 
 fn sleep_interval(seconds: f64) {
-    if seconds > 0.0 && seconds.is_finite() {
-        std::thread::sleep(Duration::from_micros((seconds * 1_000_000.0) as u64));
+    let micros = (seconds * 1_000_000.0) as i64 as u32;
+    if micros != 0 {
+        // SAFETY: match source useconds_t conversion and interrupted sleep.
+        unsafe {
+            libc::usleep(micros);
+        }
     }
 }
 
@@ -618,6 +621,17 @@ mod tests {
             .unwrap(),
             (12, vec![b"a\0b".to_vec()])
         );
+    }
+    #[test]
+    fn scan_cursor_accepts_c_unsigned_prefixes() {
+        for (cursor, expected) in [
+            (b"12tail".as_slice(), 12),
+            (b"\x0b +12tail", 12),
+            (b"-1tail", u64::MAX),
+        ] {
+            let page = Reply::Array(vec![Reply::Bulk(cursor.to_vec()), Reply::Array(vec![])]);
+            assert_eq!(scan_page(page).unwrap().0, expected);
+        }
     }
     #[test]
     fn scan_server_diagnostic_is_not_normal_reply_output() {
